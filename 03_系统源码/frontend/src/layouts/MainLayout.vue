@@ -1,0 +1,52 @@
+<template>
+  <el-container class="layout">
+    <el-aside width="210px" class="aside">
+      <div class="logo">请假管理系统</div>
+      <el-menu :default-active="active" router background-color="#1f2d3d" text-color="#cfd8dc" active-text-color="#409eff">
+        <el-menu-item index="/dashboard"><el-icon><HomeFilled /></el-icon><span>首页</span></el-menu-item>
+        <template v-if="isStudent">
+          <el-menu-item index="/apply"><el-icon><EditPen /></el-icon><span>新建请假</span></el-menu-item>
+          <el-menu-item index="/my"><el-icon><Document /></el-icon><span>我的请假</span></el-menu-item>
+        </template>
+        <template v-if="isTeacher">
+          <el-menu-item index="/pending"><el-icon><Checked /></el-icon><span>审批待办</span></el-menu-item>
+        </template>
+      </el-menu>
+    </el-aside>
+    <el-container>
+      <el-header class="header">
+        <span>{{ user?.realName }}（{{ roleLabel }}）</span>
+        <el-button text @click="onLogout">退出登录</el-button>
+      </el-header>
+      <el-main><router-view /></el-main>
+    </el-container>
+  </el-container>
+</template>
+
+<script setup>
+import { computed } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
+import { useUserStore } from '../store/user'
+
+const store = useUserStore()
+const router = useRouter()
+const route = useRoute()
+const user = computed(() => store.user)
+const isStudent = computed(() => store.role === 'STUDENT')
+const isTeacher = computed(() => ['TEACHER', 'ADMIN'].includes(store.role))
+const active = computed(() => route.path)
+const roleLabel = computed(() => ({ STUDENT: '学生', TEACHER: '审批教师', ADMIN: '系统管理员' }[store.role] || store.role))
+
+function onLogout() {
+  store.logout()
+  router.push('/login')
+}
+</script>
+
+<style scoped>
+.layout { height: 100vh; }
+.aside { background: #1f2d3d; }
+.logo { color: #fff; text-align: center; padding: 18px 0; font-weight: 600; }
+.el-menu { border-right: none; }
+.header { display: flex; justify-content: space-between; align-items: center; background: #fff; border-bottom: 1px solid #eee; }
+</style>

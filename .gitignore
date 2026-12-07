@@ -1,0 +1,37 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+**/application-local.yml
+**/application-local.yaml
+**/application-local.properties
+
+# Build outputs and dependencies
+node_modules/
+dist/
+target/
+build/
+.gradle/
+.idea/
+.vscode/
+*.iml
+
+# Runtime and user-uploaded files
+**/uploads/**
+**/user-uploads/**
+*.log
+
+# Local database and temporary files
+*.sqlite
+*.db
+*.tmp
+*.bak
+
+# Runtime logs and helper classpath files
+run.log
+dev.log
+cp.txt
+.DS_Store
+Thumbs.db
+
+# Keep real personal data, medical materials, and private credentials out of Git.

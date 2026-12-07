@@ -1,0 +1,71 @@
+package com.leave.approval.security;
+
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.util.Base64;
+import java.util.Map;
+
+/**
+ * 演示用轻量 HMAC-SHA256 签名令牌（自包含，无状态）。
+ * 仅用于毕业设计本地演示；生产环境应替换为成熟的 JWT/会话方案。
+ *
+ * 结构：base64(payload).base64(signature)
+ * payload: userId|username|role|expireEpochSeconds
+ */
+public class TokenService {
+
+    private final String secret;
+    private final long expireMillis;
+
+    public TokenService(String secret, long expireHours) {
+        this.secret = secret;
+        this.expireMillis = expireHours * 3600_000L;
+    }
+
+    public String issue(Long userId, String username, String role) {
+        long expireAt = System.currentTimeMillis() + expireMillis;
+        String payload = userId + "|" + username + "|" + role + "|" + expireAt;
+        String body = Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+        String sig = sign(body);
+        return body + "." + sig;
+    }
+
+    /** 校验并解析；非法/过期返回 null。 */
+    public Map<String, Object> verify(String token) {
+        if (token == null || !token.contains(".")) return null;
+        int idx = token.lastIndexOf('.');
+        String body = token.substring(0, idx);
+        String sig = token.substring(idx + 1);
+        if (!sign(body).equals(sig)) return null;
+        String payload = new String(Base64.getUrlDecoder().decode(body), StandardCharsets.UTF_8);
+        String[] parts = payload.split("\\|", 4);
+        if (parts.length != 4) return null;
+        long expireAt;
+        try {
+            expireAt = Long.parseLong(parts[3]);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        if (System.currentTimeMillis() > expireAt) return null;
+        return Map.of(
+                "userId", Long.parseLong(parts[0]),
+                "username", parts[1],
+                "role", parts[2],
+                "expireAt", expireAt
+        );
+    }
+
+    private String sign(String body) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            SecretKeySpec key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+            mac.init(key);
+            byte[] raw = mac.doFinal(body.getBytes(StandardCharsets.UTF_8));
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
+        } catch (Exception e) {
+            throw new IllegalStateException("token sign error", e);
+        }
+    }
+}

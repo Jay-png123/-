@@ -1,0 +1,80 @@
+<template>
+  <el-card>
+    <h3>审批待办</h3>
+    <el-table :data="list" stripe>
+      <el-table-column prop="requestNo" label="单号" width="170" />
+      <el-table-column prop="typeName" label="假别" width="90" />
+      <el-table-column prop="startTime" label="开始" width="170" />
+      <el-table-column prop="endTime" label="结束" width="170" />
+      <el-table-column prop="days" label="天数" width="80" />
+      <el-table-column label="状态" width="110">
+        <template #default="{ row }">
+          <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="200">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">处理</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+  </el-card>
+
+  <el-dialog v-model="dialog" title="审批处理" width="520px">
+    <el-descriptions :column="1" border v-if="detail">
+      <el-descriptions-item label="单号">{{ detail.requestNo }}</el-descriptions-item>
+      <el-descriptions-item label="开始">{{ detail.startTime }}</el-descriptions-item>
+      <el-descriptions-item label="结束">{{ detail.endTime }}</el-descriptions-item>
+      <el-descriptions-item label="原因">{{ detail.reason }}</el-descriptions-item>
+    </el-descriptions>
+    <el-form style="margin-top:16px" label-width="80px">
+      <el-form-item label="审批意见">
+        <el-input v-model="comment" type="textarea" :rows="3" maxlength="500" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button type="success" @click="onApprove('APPROVE')">通过</el-button>
+      <el-button type="danger" @click="onApprove('REJECT')">驳回</el-button>
+      <el-button type="warning" @click="onApprove('RETURN')">退回补充</el-button>
+    </template>
+  </el-dialog>
+</template>
+
+<script setup>
+import { ref, onMounted } from 'vue'
+import { ElMessage } from 'element-plus'
+import { pendingRequests, requestDetail, approveRequest } from '../api/leave'
+
+const list = ref([])
+const dialog = ref(false)
+const detail = ref(null)
+const comment = ref('')
+const currentId = ref(null)
+
+const statusMap = {
+  PENDING: ['审批中', 'warning'], APPROVED: ['已批准', 'success'], REJECTED: ['已驳回', 'danger'],
+  RETURNED: ['退回补充', 'info'], REVOKED: ['已撤销', 'info'], COMPLETED: ['已销假', 'success'], ARCHIVED: ['已归档', 'info']
+}
+const statusLabel = (s) => statusMap[s]?.[0] || s
+const statusType = (s) => statusMap[s]?.[1] || 'info'
+
+async function load() {
+  const res = await pendingRequests()
+  list.value = res.data || []
+}
+onMounted(load)
+
+async function openDetail(row) {
+  detail.value = (await requestDetail(row.id)).data
+  currentId.value = row.id
+  comment.value = ''
+  dialog.value = true
+}
+
+async function onApprove(action) {
+  await approveRequest(currentId.value, { action, comment: comment.value })
+  ElMessage.success('已提交审批结果')
+  dialog.value = false
+  load()
+}
+</script>
