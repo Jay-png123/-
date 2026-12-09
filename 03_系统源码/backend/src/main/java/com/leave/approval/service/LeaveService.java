@@ -287,12 +287,113 @@ public class LeaveService {
         return viewOf(req, rev, me);
     }
 
-    /** 审批步骤记录：与详情同一套授权判断。 */
+    /** 审批步骤记录：与详情同一套授权判断；返回全部轮次，便于看到退回重提的历史。 */
     public List<ApprovalStep> steps(LoginUser login, Long requestId) {
         SysUser me = requireCurrentUser(login);
         LeaveRequest req = mustGet(requestId);
         assertCanView(me, req, revisionOf(req));
-        return stepsOf(requestId, req.getCurrentRoundNo());
+        return stepsOf(requestId);
+    }
+
+    // ===================== 退回后重新提交 =====================
+
+    /**
+     * 退回补充后，学生修改内容并重新提交。
+     *
+     * <p>语义：生成新版本（revision_no + 1）与新审批轮次（round_no + 1），
+     * 按新内容重新计算时长与审批链，从第 1 级重新审批；上一轮的审批节点保留为历史。
+     */
+    @Transactional
+    public void resubmit(LoginUser login, Long requestId, LeaveRequestDto dto) {
+        SysUser me = requireCurrentUser(login);
+        if (!"STUDENT".equals(me.getRoleCode())) {
+            throw new BusinessException(403, "仅学生可重新提交申请");
+        }
+        LeaveRequest req = mustGet(requestId);
+        if (!req.getStudentId().equals(me.getId())) {
+            throw new BusinessException(403, "只能重新提交本人申请");
+        }
+        if (!"RETURNED".equals(req.getStatus())) {
+            throw new BusinessException(409, "仅被退回补充的申请可重新提交");
+        }
+        if (dto.getEndTime().isBefore(dto.getStartTime())) {
+            throw new BusinessException("结束时间不能早于开始时间");
+        }
+        int days = naturalDays(dto.getStartTime(), dto.getEndTime());
+        LeaveType type = typeMapper.selectById(dto.getLeaveTypeId());
+        if (type == null || !Integer.valueOf(1).equals(type.getEnabled())) {
+            throw new BusinessException("假别不存在或已停用");
+        }
+        Long classId = me.getClassId();
+        if (classId == null) {
+            throw new BusinessException(400, "当前账号未配置班级范围，无法提交申请");
+        }
+        OrgClass org = orgClassMapper.selectById(classId);
+        if (org == null) {
+            throw new BusinessException(400, "当前账号的班级不存在");
+        }
+        OrgCollege college = orgCollegeMapper.selectById(org.getCollegeId());
+        RouteChain chain = routeChain(days, type.getId());
+
+        int newRevisionNo = req.getCurrentRevisionNo() == null ? 1 : req.getCurrentRevisionNo() + 1;
+        int newRoundNo = req.getCurrentRoundNo() == null ? 1 : req.getCurrentRoundNo() + 1;
+
+        LeaveRequestRevision rev = new LeaveRequestRevision();
+        rev.setRequestId(req.getId());
+        rev.setRevisionNo(newRevisionNo);
+        rev.setStudentNameSnapshot(me.getRealName());
+        rev.setStudentNoSnapshot(me.getStudentNo());
+        rev.setCollegeIdSnapshot(org.getCollegeId());
+        rev.setCollegeNameSnapshot(college == null ? "" : college.getName());
+        rev.setClassIdSnapshot(org.getId());
+        rev.setClassNameSnapshot(org.getName());
+        rev.setLeaveTypeId(type.getId());
+        rev.setLeaveTypeCodeSnapshot(type.getCode());
+        rev.setLeaveTypeNameSnapshot(type.getName());
+        rev.setStartTime(dto.getStartTime());
+        rev.setEndTime(dto.getEndTime());
+        rev.setDurationDays(days);
+        rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
+        rev.setPeriodCount(dto.getPeriodCount());
+        rev.setLeaveCourses(dto.getLeaveCourses());
+        ReasonCipherService.Ciphertext encrypted = requireCipher()
+                .encrypt(dto.getReason().getBytes(StandardCharsets.UTF_8), req.getId(), newRevisionNo);
+        rev.setReasonCiphertext(encrypted.data());
+        rev.setReasonNonce(encrypted.nonce());
+        rev.setReasonKeyVersion(ReasonCipherService.KEY_VERSION);
+        rev.setSubmittedBy(me.getId());
+        rev.setSubmittedAt(now());
+        revisionMapper.insert(rev);
+
+        int stepNo = 1;
+        for (ApprovalRule tier : chain.tiers()) {
+            ApprovalStep step = new ApprovalStep();
+            step.setRequestId(req.getId());
+            step.setRevisionId(rev.getId());
+            step.setRoundNo(newRoundNo);
+            step.setStepNo(stepNo++);
+            step.setRuleId(tier.getId());
+            step.setRuleSetVersion(tier.getRuleSetVersion());
+            step.setApproverRoleId(tier.getApproverRoleId());
+            step.setApproverRoleCodeSnapshot(roleCodeOf(tier.getApproverRoleId()));
+            step.setVisibleReason(tier.getVisibleReason());
+            step.setVisibleAttachment(tier.getVisibleAttachment());
+            step.setAssignedAt(now());
+            stepMapper.insert(step);
+        }
+
+        int rows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getId, req.getId())
+                .eq(LeaveRequest::getStatus, "RETURNED")
+                .set(LeaveRequest::getStatus, "PENDING")
+                .set(LeaveRequest::getCurrentRevisionNo, newRevisionNo)
+                .set(LeaveRequest::getCurrentRoundNo, newRoundNo)
+                .set(LeaveRequest::getCurrentStepNo, 1));
+        if (rows == 0) {
+            throw new BusinessException(409, "申请状态已变更，请刷新后重试");
+        }
+        audit(me, "LEAVE_RESUBMIT", req.getId(), "SUCCESS",
+                "第 " + newRoundNo + " 轮提交，版本 v" + newRevisionNo + "，时长 " + days + " 自然日");
     }
 
     // ===================== 审批 =====================
@@ -753,10 +854,9 @@ public class LeaveService {
         return acted.isEmpty() ? null : acted.get(0).getComment();
     }
 
-    private List<ApprovalStep> stepsOf(Long requestId, Integer roundNo) {
+    private List<ApprovalStep> stepsOf(Long requestId) {
         return stepMapper.selectList(new LambdaQueryWrapper<ApprovalStep>()
                 .eq(ApprovalStep::getRequestId, requestId)
-                .eq(roundNo != null, ApprovalStep::getRoundNo, roundNo)
                 .orderByAsc(ApprovalStep::getRoundNo)
                 .orderByAsc(ApprovalStep::getStepNo));
     }

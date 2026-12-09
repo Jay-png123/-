@@ -347,6 +347,73 @@ class LeaveServiceTest {
         stubRules();
         assertEquals("REFERRED", service.nextStatusAfterApprove(43, 2L, false));
     }
+    // ---------------- 退回后重新提交 ----------------
+
+    private LeaveRequest returnedRequest() {
+        LeaveRequest req = new LeaveRequest();
+        req.setId(100L);
+        req.setRequestNo("LV-TEST-100");
+        req.setStudentId(1L);
+        req.setStatus("RETURNED");
+        req.setCurrentRevisionNo(1);
+        req.setCurrentRoundNo(1);
+        req.setCurrentStepNo(1);
+        when(requestMapper.selectById(100L)).thenReturn(req);
+        return req;
+    }
+
+    @Test
+    @DisplayName("RS-01 重新提交生成新版本与新轮次，并从第 1 级重审")
+    void resubmitCreatesNewRevisionAndRound() {
+        stubRules();
+        returnedRequest();
+        when(requestMapper.update(any(), any())).thenReturn(1);
+
+        service.resubmit(login(1L), 100L, dto("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
+
+        ArgumentCaptor<LeaveRequestRevision> revCaptor = ArgumentCaptor.forClass(LeaveRequestRevision.class);
+        verify(revisionMapper).insert(revCaptor.capture());
+        assertEquals(2, revCaptor.getValue().getRevisionNo(), "新版本号应为 2");
+
+        List<ApprovalStep> steps = capturedSteps();
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER"), capturedRoles());
+        for (ApprovalStep step : steps) {
+            assertEquals(2, step.getRoundNo(), "新节点应属于第 2 轮");
+        }
+        assertEquals(1, steps.get(0).getStepNo());
+        verify(requestMapper).update(any(), any());
+    }
+
+    @Test
+    @DisplayName("RS-02 非本人不能重新提交")
+    void resubmitRejectsNonOwner() {
+        stubRules();
+        returnedRequest();
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.resubmit(login(2L), 100L, dto("2026-12-15T09:00:00", "2026-12-15T18:00:00")));
+        assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("RS-03 只有退回补充状态可以重新提交")
+    void resubmitRejectsOtherStatus() {
+        stubRules();
+        LeaveRequest req = returnedRequest();
+        req.setStatus("PENDING");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.resubmit(login(1L), 100L, dto("2026-12-15T09:00:00", "2026-12-15T18:00:00")));
+        assertEquals(409, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("RS-04 重新提交时内容变化会影响新的审批链")
+    void resubmitRecomputesChain() {
+        stubRules();
+        returnedRequest();
+        when(requestMapper.update(any(), any())).thenReturn(1);
+        service.resubmit(login(1L), 100L, dto("2026-12-15T09:00:00", "2026-12-22T18:00:00"));
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN"), capturedRoles());
+    }
     // ---------------- 提交校验 ----------------
 
     @Test

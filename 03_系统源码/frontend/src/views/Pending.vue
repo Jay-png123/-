@@ -39,7 +39,7 @@
 
     <template v-if="steps.length">
       <el-divider content-position="left">
-        审批流程（当前第 {{ currentIndex }} 级，共 {{ steps.length }} 级）
+        审批流程（第 {{ detail?.roundNo }} 轮，当前第 {{ currentIndex }} 级 / 共 {{ currentRoundSteps.length }} 级）
       </el-divider>
       <el-timeline class="chain">
         <el-timeline-item
@@ -48,7 +48,7 @@
           :type="stepType(s)"
           :hollow="!s.action"
         >
-          <span class="step-title">第 {{ s.stepNo }} 级 · {{ roleLabel(s.approverRoleCodeSnapshot) }}</span>
+          <span class="step-title">{{ s.roundNo }} 轮 · 第 {{ s.stepNo }} 级 · {{ roleLabel(s.approverRoleCodeSnapshot) }}</span>
           <span class="step-state" :class="{ active: !s.action && s.stepNo === currentIndex }">
             {{ stepState(s) }}
           </span>
@@ -120,14 +120,22 @@ const statusMap = {
 const statusLabel = (s) => statusMap[s]?.[0] || s
 const statusType = (s) => statusMap[s]?.[1] || 'info'
 
-/** 当前待处理的是第几级（没有待处理节点时等于总级数）。 */
+/** 当前轮次的节点；退回重提后上一轮节点作为历史展示。 */
+const currentRoundSteps = computed(
+  () => steps.value.filter((s) => s.roundNo === detail.value?.roundNo)
+)
+
+/** 当前待处理的是本轮第几级（没有待处理节点时等于本轮总级数）。 */
 const currentIndex = computed(() => {
-  const i = steps.value.findIndex((s) => !s.action)
-  return i >= 0 ? i + 1 : steps.value.length
+  const i = currentRoundSteps.value.findIndex((s) => !s.action)
+  return i >= 0 ? i + 1 : currentRoundSteps.value.length
 })
 
 const actionLabels = { APPROVE: '已通过', REJECT: '已驳回', RETURN: '退回补充' }
 function stepState(s) {
+  if (s.roundNo !== detail.value?.roundNo) {
+    return s.action ? `上一轮：${actionLabels[s.action] || s.action}` : '上一轮未处理'
+  }
   if (s.action) return actionLabels[s.action] || s.action
   return s.stepNo === currentIndex.value ? '待本级处理' : '未开始'
 }

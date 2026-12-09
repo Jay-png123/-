@@ -28,6 +28,7 @@
       <el-table-column label="操作" width="200">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row)">详情</el-button>
+          <el-button v-if="row.status === 'RETURNED'" link type="success" @click="onResubmit(row)">修改重提</el-button>
           <el-button v-if="canRevoke(row)" link type="warning" @click="onRevoke(row)">撤销</el-button>
           <el-button v-if="canCheckIn(row)" link type="success" @click="onCheckIn(row)">销假</el-button>
         </template>
@@ -163,6 +164,11 @@ async function onRevoke(row) {
   await revokeRequest(row.id)
   ElMessage.success('已撤销')
   load()
+}
+
+/** 退回补充后修改重提：跳到申请页并带上原单 ID。 */
+function onResubmit(row) {
+  router.push({ path: '/apply', query: { resubmit: row.id } })
 }
 
 function onCheckIn(row) {

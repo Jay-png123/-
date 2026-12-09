@@ -1,6 +1,14 @@
 <template>
   <el-card>
-    <h3 style="margin-top:0">学生请（续）假申请</h3>
+    <h3 style="margin-top:0">{{ isResubmit ? '修改并重新提交申请' : '学生请（续）假申请' }}</h3>
+    <el-alert
+      v-if="isResubmit"
+      type="warning"
+      :closable="false"
+      show-icon
+      title="该申请被退回补充：修改后重新提交，审批将从第 1 级重新开始"
+      style="margin-bottom:12px"
+    />
 
     <el-descriptions :column="2" border class="header-info">
       <el-descriptions-item label="学号">{{ user?.studentNo || '—' }}</el-descriptions-item>
@@ -19,12 +27,12 @@
         <div v-if="needAttachment" class="tip">病假需提供校医疗所认可的县（区）级以上医院诊断证明</div>
       </el-form-item>
 
-      <el-form-item label="是否续假">
+      <el-form-item v-if="!isResubmit" label="是否续假">
         <el-switch v-model="isRenew" />
         <span class="tip" style="margin-left:12px">续假需关联本人已批准的请假单</span>
       </el-form-item>
 
-      <el-form-item v-if="isRenew" label="原请假单">
+      <el-form-item v-if="!isResubmit && isRenew" label="原请假单">
         <el-select v-model="form.parentId" placeholder="选择要续期的请假单" style="width:100%">
           <el-option
             v-for="r in renewable"
@@ -81,7 +89,9 @@
       </el-form-item>
 
       <el-form-item>
-        <el-button type="primary" :loading="loading" @click="onSubmit">提交申请</el-button>
+        <el-button type="primary" :loading="loading" @click="onSubmit">
+          {{ isResubmit ? '重新提交' : '提交申请' }}
+        </el-button>
         <el-button @click="router.back()">取消</el-button>
       </el-form-item>
     </el-form>
@@ -98,13 +108,17 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listTypes, myRequests, submitRequest, uploadAttachment } from '../api/leave'
+import { listTypes, myRequests, submitRequest, resubmitRequest, requestDetail, uploadAttachment } from '../api/leave'
 import { useUserStore } from '../store/user'
 import { fmtTime } from '../utils/format'
 
 const router = useRouter()
+const route = useRoute()
+/** 带 resubmit=<申请ID> 进入时，页面处于“退回后修改重提”模式。 */
+const resubmitId = route.query.resubmit ? Number(route.query.resubmit) : null
+const isResubmit = computed(() => !!resubmitId)
 const store = useUserStore()
 const user = computed(() => store.user)
 
@@ -148,6 +162,15 @@ onMounted(async () => {
   types.value = res.data || []
   const mineRes = await myRequests()
   mine.value = mineRes.data || []
+  if (resubmitId) {
+    // 用当前版本内容回填，学生在此基础上修改
+    const detail = (await requestDetail(resubmitId)).data
+    form.leaveTypeId = detail.leaveTypeId
+    form.periodCount = detail.periodCount ?? 0
+    form.leaveCourses = detail.leaveCourses || ''
+    form.reason = detail.reason || ''
+    if (detail.startTime && detail.endTime) range.value = [detail.startTime, detail.endTime]
+  }
 })
 
 async function onSubmit() {
@@ -155,21 +178,29 @@ async function onSubmit() {
   if (!range.value?.length) return ElMessage.warning('请选择请假时间')
   if (range.value[1] < range.value[0]) return ElMessage.warning('结束时间不能早于开始时间')
   if (form.periodCount === null || form.periodCount === undefined) return ElMessage.warning('请填写节数（无排课填 0）')
-  if (!form.reason.trim()) return ElMessage.warning('请填写请假理由')
-  if (isRenew.value && !form.parentId) return ElMessage.warning('请选择要续期的原请假单')
+  if (form.reason.trim() === '') return ElMessage.warning('请填写请假理由')
+  if (!isResubmit.value && isRenew.value && !form.parentId) return ElMessage.warning('请选择要续期的原请假单')
 
   loading.value = true
   try {
-    const res = await submitRequest({
+    const payload = {
       leaveTypeId: form.leaveTypeId,
       startTime: range.value[0],
       endTime: range.value[1],
       reason: form.reason,
       periodCount: form.periodCount,
       leaveCourses: form.leaveCourses || null,
-      parentId: isRenew.value ? form.parentId : null
-    })
-    const requestId = res.data
+      parentId: !isResubmit.value && isRenew.value ? form.parentId : null
+    }
+    let requestId
+    if (isResubmit.value) {
+      await resubmitRequest(resubmitId, payload)
+      requestId = resubmitId
+      ElMessage.success('已重新提交，审批将从第 1 级重新开始')
+    } else {
+      const res = await submitRequest(payload)
+      requestId = res.data
+    }
     const failed = []
     for (const item of files.value) {
       try {
@@ -180,7 +211,7 @@ async function onSubmit() {
     }
     if (failed.length) {
       ElMessage.warning(`申请已提交，但附件上传失败：${failed.join('、')}；可在“我的请假”详情里重新上传`)
-    } else {
+    } else if (!isResubmit.value) {
       ElMessage.success('提交成功，等待审批')
     }
     router.push('/my')

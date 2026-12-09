@@ -72,6 +72,13 @@ public class LeaveRequestController {
         return Result.ok();
     }
 
+    /** 退回补充后重新提交：生成新版本与新审批轮次，从第 1 级重审。 */
+    @PostMapping("/{id}/resubmit")
+    public Result<Void> resubmit(@PathVariable Long id, @Valid @RequestBody LeaveRequestDto dto) {
+        leaveService.resubmit(userContext.current(), id, dto);
+        return Result.ok();
+    }
+
     /** 撤销。 */
     @PostMapping("/{id}/revoke")
     public Result<Void> revoke(@PathVariable Long id) {
