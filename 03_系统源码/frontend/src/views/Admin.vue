@@ -40,7 +40,9 @@
         <el-table :data="users.items" stripe v-loading="loading" size="small">
           <el-table-column prop="username" label="账号" width="120" />
           <el-table-column prop="realName" label="姓名" width="110" />
-          <el-table-column prop="studentNo" label="学号" width="120" />
+          <el-table-column label="学号/工号" width="130">
+            <template #default="{ row }">{{ row.studentNo || row.username }}</template>
+          </el-table-column>
           <el-table-column label="角色" width="170">
             <template #default="{ row }">
               <el-select :model-value="row.roles[0]" size="small" @change="(v) => onRoleChange(row, v)">
@@ -159,7 +161,7 @@
       <el-tab-pane label="审计日志" name="audit">
         <div class="bar">
           <el-select v-model="action" placeholder="全部动作" clearable style="width:220px" @change="loadLogs">
-            <el-option v-for="a in actions" :key="a" :label="a" :value="a" />
+            <el-option v-for="a in actions" :key="a" :label="auditActionLabel(a)" :value="a" />
           </el-select>
           <el-button :loading="loading" @click="loadLogs">刷新</el-button>
         </div>
@@ -170,14 +172,14 @@
           <el-table-column label="操作人角色" width="130">
             <template #default="{ row }">{{ roleLabel(row.operatorRoleCode) }}</template>
           </el-table-column>
-          <el-table-column prop="actionCode" label="动作" width="200" show-overflow-tooltip />
+          <el-table-column label="动作" width="200" show-overflow-tooltip>
+            <template #default="{ row }">{{ auditActionLabel(row.actionCode) }}</template>
+          </el-table-column>
           <el-table-column prop="targetType" label="对象" width="130" />
           <el-table-column prop="targetId" label="对象ID" width="90" />
-          <el-table-column prop="result" label="结果" width="100">
+          <el-table-column label="结果" width="100">
             <template #default="{ row }">
-              <el-tag :type="row.result === 'SUCCESS' ? 'success' : (row.result === 'DENIED' ? 'danger' : 'info')" size="small">
-                {{ row.result }}
-              </el-tag>
+              <el-tag :type="auditResultType(row.result)" size="small">{{ auditResultLabel(row.result) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="说明" min-width="200" show-overflow-tooltip>
@@ -204,8 +206,6 @@
             <el-option v-for="c in colleges" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
         </el-form-item>
-        <el-form-item>
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="scopeDialog = false">取消</el-button>
@@ -230,8 +230,6 @@
         <el-form-item label="启用">
           <el-switch v-model="ruleForm.enabled" />
         </el-form-item>
-        <el-form-item>
-        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="ruleDialog = false">取消</el-button>
@@ -251,7 +249,7 @@ import {
   getStats, fetchExport
 } from '../api/admin'
 import { archiveRequest } from '../api/leave'
-import { fmtTime, roleLabel } from '../utils/format'
+import { ROLE_LABELS, fmtTime, roleLabel } from '../utils/format'
 import { saveBlob } from '../utils/download'
 
 const tab = ref('archivable')
@@ -270,14 +268,42 @@ const stats = ref(null)
 const classes = ref([])
 const colleges = ref([])
 
-const roleOptions = [
-  { code: 'STUDENT', label: '学生' },
-  { code: 'COUNSELOR', label: '辅导员' },
-  { code: 'COLLEGE_LEADER', label: '学院分管领导' },
-  { code: 'DEAN', label: '院长' },
-  { code: 'PARTY_COMMITTEE', label: '党政联席会' },
-  { code: 'ADMIN', label: '管理员' }
-]
+// 角色选项直接取自 ROLE_LABELS：数据库里 TEACHER/DORM 也是正式角色，
+// 之前手写 6 项会导致管理员无法指派教师/查寝人员，已有账号也会因选项缺失显示为空。
+const roleOptions = Object.entries(ROLE_LABELS).map(([code, label]) => ({ code, label }))
+
+/**
+ * 审计动作码由后端写入，直接显示英文常量管理员看不懂。
+ * 筛选下拉传的是前缀（后端按 likeRight 匹配），因此前缀也要有中文名。
+ */
+const AUDIT_ACTION_LABELS = {
+  LEAVE_SUBMIT: '提交请假',
+  LEAVE_RESUBMIT: '修改后重提',
+  LEAVE_APPROVE: '审批处理',
+  LEAVE_APPROVE_APPROVE: '审批通过',
+  LEAVE_APPROVE_REJECT: '审批驳回',
+  LEAVE_APPROVE_RETURN: '退回补充',
+  LEAVE_RENEW_EXTEND: '续假延长',
+  LEAVE_REVOKE: '撤销申请',
+  LEAVE_ARCHIVE: '归档',
+  LEAVE_EXPORT: '导出统计',
+  CHECKIN_: '返校销假',
+  CHECKIN_STUDENT_CONFIRMED: '学生确认返校',
+  CHECKIN_COUNSELOR_VERIFIED: '辅导员核验通过',
+  CHECKIN_FOLLOW_UP: '销假跟进',
+  ATTACHMENT_: '附件访问',
+  ATTACHMENT_UPLOAD: '上传附件',
+  ATTACHMENT_DOWNLOAD: '下载附件'
+}
+const auditActionLabel = (code) => AUDIT_ACTION_LABELS[code] || code || '—'
+
+const AUDIT_RESULTS = {
+  SUCCESS: { label: '成功', type: 'success' },
+  DENIED: { label: '拒绝', type: 'danger' },
+  FAIL: { label: '失败', type: 'danger' }
+}
+const auditResultLabel = (result) => AUDIT_RESULTS[result]?.label || result || '—'
+const auditResultType = (result) => AUDIT_RESULTS[result]?.type || 'info'
 
 const scopeDialog = ref(false)
 const scopeRow = ref(null)

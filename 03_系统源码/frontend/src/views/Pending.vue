@@ -106,6 +106,7 @@ import { ElMessage } from 'element-plus'
 import { pendingRequests, requestDetail, requestSteps, approveRequest,
   listAttachments, fetchAttachmentBlob } from '../api/leave'
 import { fmtTime, roleLabel } from '../utils/format'
+import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 import { saveBlob } from '../utils/download'
 
 const list = ref([])
@@ -116,14 +117,6 @@ const detail = ref(null)
 const comment = ref('')
 const currentId = ref(null)
 const submitting = ref(false)
-
-const statusMap = {
-  PENDING: ['审批中', 'warning'], APPROVED: ['已批准', 'success'], REJECTED: ['已驳回', 'danger'],
-  RETURNED: ['退回补充', 'info'], REVOKED: ['已撤销', 'info'], REFERRED: ['转休学办理', 'warning'],
-  COMPLETED: ['已销假', 'success'], ARCHIVED: ['已归档', 'info']
-}
-const statusLabel = (s) => statusMap[s]?.[0] || s
-const statusType = (s) => statusMap[s]?.[1] || 'info'
 
 /** 当前轮次的节点；退回重提后上一轮节点作为历史展示。 */
 const currentRoundSteps = computed(

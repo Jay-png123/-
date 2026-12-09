@@ -11,21 +11,22 @@
             {{ info.realName }}
             <el-tag v-for="(r, i) in info.roleNames" :key="i" size="small" class="role">{{ r }}</el-tag>
           </div>
-          <div class="meta">
-            <template v-if="info.studentNo">
-              <span>学号 {{ info.studentNo }}</span>
-              <span v-if="info.username !== info.studentNo" class="dot">·</span>
-              <span v-if="info.username !== info.studentNo">账号 {{ info.username }}</span>
-            </template>
-            <span v-else>账号 {{ info.username }}</span>
-          </div>
         </div>
         <el-button type="primary" @click="dialog = true">修改密码</el-button>
       </div>
+
+      <el-descriptions :column="2" border class="detail">
+        <el-descriptions-item :label="idLabel">{{ idValue }}</el-descriptions-item>
+        <el-descriptions-item label="角色">{{ info.roleNames?.join('、') || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="isStudent" label="学院">{{ info.collegeName || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="isStudent" label="年级">{{ info.grade || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="isStudent" label="班级">{{ info.className || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="!isStudent && info.phone" label="联系电话">{{ info.phone }}</el-descriptions-item>
+      </el-descriptions>
     </el-card>
 
-    <el-card class="section">
-      <template #header><span class="title">我的范围</span></template>
+    <el-card v-if="!isStudent" class="section">
+      <template #header><span class="title">经办范围</span></template>
 
       <div v-if="hasScope" class="scope">
         <div v-if="info.classes?.length" class="row">
@@ -51,12 +52,12 @@
         <el-table-column prop="className" label="班级" min-width="140" />
       </el-table>
 
-      <el-empty v-if="!hasScope && !info.courses?.length" description="暂无数据范围" :image-size="60" />
+      <el-empty v-if="!hasScope && !info.courses?.length" description="暂无经办范围" :image-size="60" />
     </el-card>
   </div>
 
   <el-dialog v-model="dialog" :title="forced ? '首次登录：修改密码' : '修改密码'" width="420px"
-               :show-close="!forced" :close-on-click-modal="false" :close-on-press-escape="!forced">
+             :show-close="!forced" :close-on-click-modal="false" :close-on-press-escape="!forced">
     <el-form label-width="90px">
       <el-form-item label="原密码">
         <el-input v-model="form.oldPassword" type="password" show-password />
@@ -92,6 +93,18 @@ const weekdays = ['', '一', '二', '三', '四', '五', '六', '日']
 
 const initial = computed(() => (info.value.realName || '?').slice(0, 1))
 const forced = computed(() => store.user?.mustChangePassword === true)
+
+const roles = computed(() => info.value.roles || [])
+const isStudent = computed(() => roles.value.includes('STUDENT'))
+const isAdmin = computed(() => roles.value.includes('ADMIN') && roles.value.length === 1)
+
+/** 学生显示学号，管理员显示账号，其余教职工显示工号（当前用工号即登录账号）。 */
+const idLabel = computed(() => (isStudent.value ? '学号' : (isAdmin.value ? '账号' : '工号')))
+const idValue = computed(() => {
+  if (isStudent.value) return info.value.studentNo || '—'
+  return info.value.username || '—'
+})
+
 const hasScope = computed(() =>
   !!(info.value.classes?.length || info.value.colleges?.length || info.value.buildings?.length))
 
@@ -137,7 +150,7 @@ onMounted(async () => {
 .name { font-size: 18px; font-weight: 600; }
 .role { margin-left: 8px; }
 .meta { color: #909399; font-size: 13px; margin-top: 4px; }
-.dot { margin: 0 6px; }
+.detail { margin-top: 16px; }
 .section { margin-top: 16px; }
 .title { font-weight: 600; }
 .row { display: flex; align-items: center; margin-bottom: 10px; }

@@ -127,6 +127,24 @@ public class ProfileService {
         }
 
         Map<String, Object> data = new LinkedHashMap<>();
+        // 资料卡展示用：取第一个班级对应的学院与年级
+        String className = classes.isEmpty() ? null : (String) classes.get(0).get("name");
+        String grade = classes.isEmpty() ? null : String.valueOf(classes.get(0).get("grade"));
+        String collegeName = colleges.isEmpty() ? null : (String) colleges.get(0).get("name");
+        // 学生/辅导员只有班级范围，学院要顺着班级的 college_id 推出来
+        if (collegeName == null && !classes.isEmpty()) {
+            Object cid = classes.get(0).get("id");
+            if (cid instanceof Number n) {
+                OrgClass org = classMapper.selectById(n.longValue());
+                if (org != null && org.getCollegeId() != null) {
+                    OrgCollege c = collegeMapper.selectById(org.getCollegeId());
+                    collegeName = c == null ? null : c.getName();
+                }
+            }
+        }
+        data.put("className", className);
+        data.put("grade", grade);
+        data.put("collegeName", collegeName);
         data.put("id", me.getId());
         data.put("username", me.getUsername());
         data.put("realName", me.getRealName());

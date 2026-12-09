@@ -257,7 +257,46 @@ public class LeaveService {
                 .eq(LeaveRequest::getStudentId, me.getId())
                 .orderByDesc(LeaveRequest::getCreatedAt)
                 .orderByDesc(LeaveRequest::getId));
-        return toViews(list, me);
+        List<Map<String, Object>> views = toViews(list, me);
+        attachCheckInStatus(views);
+        return views;
+    }
+
+    /**
+     * 本人列表补充销假进度。
+     *
+     * <p>学生确认返校后申请状态仍是 APPROVED/ON_LEAVE，要到辅导员核验通过才变 COMPLETED。
+     * 前端只看申请状态会把“已确认、等核验”的单子一直当成“待销假”提醒，
+     * 所以这里把 return_record 的状态一并带出，供首页判断该不该催学生操作。
+     * 一次 IN 查询覆盖整页，避免逐条查库。
+     */
+    private void attachCheckInStatus(List<Map<String, Object>> views) {
+        if (views.isEmpty()) {
+            return;
+        }
+        List<Long> ids = new ArrayList<>(views.size());
+        for (Map<String, Object> view : views) {
+            Object id = view.get("id");
+            if (id instanceof Number number) {
+                ids.add(number.longValue());
+            }
+        }
+        if (ids.isEmpty()) {
+            return;
+        }
+        List<ReturnRecord> records = recordMapper.selectList(new LambdaQueryWrapper<ReturnRecord>()
+                .in(ReturnRecord::getRequestId, ids));
+        Map<Long, ReturnRecord> byRequest = new HashMap<>();
+        for (ReturnRecord record : records) {
+            byRequest.put(record.getRequestId(), record);
+        }
+        for (Map<String, Object> view : views) {
+            Object id = view.get("id");
+            ReturnRecord record = id instanceof Number number ? byRequest.get(number.longValue()) : null;
+            view.put("checkInStatus", record == null ? null : record.getStatus());
+            view.put("studentConfirmedAt", record == null ? null : record.getStudentConfirmedAt());
+            view.put("actualReturnTime", record == null ? null : record.getActualReturnTime());
+        }
     }
 
     /** 审批人待办：当前节点未处理、角色与数据范围匹配、申请处于审批中。 */

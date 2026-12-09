@@ -121,6 +121,7 @@ import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { checkInPending, checkInProgress, verifyCheckInRequest, checkInOverdue } from '../api/leave'
 import { fmtTime } from '../utils/format'
+import { checkInStatusLabel as statusLabel, checkInStatusType as statusType } from '../utils/leaveStatus'
 
 const tab = ref('verify')
 const list = ref([])
@@ -137,14 +138,6 @@ const overduePageSize = ref(20)
 const overdueTotal = ref(0)
 const dialog = ref(false)
 const current = ref(null)
-
-const statusMap = {
-  WAITING_COUNSELOR: ['待核验', 'warning'],
-  FOLLOW_UP: ['跟进中', 'info'],
-  COMPLETED: ['已销假', 'success']
-}
-const statusLabel = (s) => statusMap[s]?.[0] || s
-const statusType = (s) => statusMap[s]?.[1] || 'info'
 
 const eventTypeMap = {
   STUDENT_CONFIRMED: '学生确认返校',

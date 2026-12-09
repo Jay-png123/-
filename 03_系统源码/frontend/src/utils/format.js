@@ -19,6 +19,16 @@ export function fmtMinute(value) {
   return s === '—' ? s : s.slice(0, 16)
 }
 
+/**
+ * 当前本地时间，格式与 el-date-picker 的 value-format="YYYY-MM-DDTHH:mm:ss" 对齐。
+ * 后端按本地时间（Asia/Shanghai）存 LocalDateTime，不能用 toISOString() 的 UTC 值。
+ */
+export function nowInput() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
+}
+
 export const ROLE_LABELS = {
   STUDENT: '学生',
   COUNSELOR: '辅导员',

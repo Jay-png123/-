@@ -47,6 +47,8 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -634,5 +636,43 @@ class LeaveServiceTest {
         pendingRequest(2L, "COUNSELOR", "PENDING");
         Map<String, Object> detail = service.detail(login(1L), 100L);
         assertEquals(100L, detail.get("id"));
+    }
+
+    // ---------------- 本人列表：销假进度 ----------------
+
+    @Test
+    @DisplayName("M-01 本人列表带出销假状态，避免把已确认返校的单子继续当待销假")
+    void myRequestsCarriesCheckInStatus() {
+        LeaveRequest req = pendingRequest(2L, "COUNSELOR", "ON_LEAVE");
+        when(requestMapper.selectList(any())).thenReturn(List.of(req));
+
+        ReturnRecord record = new ReturnRecord();
+        record.setId(500L);
+        record.setRequestId(100L);
+        record.setStatus("WAITING_COUNSELOR");
+        record.setStudentConfirmedBy(1L);
+        record.setStudentConfirmedAt(LocalDateTime.of(2026, 12, 3, 10, 0));
+        when(recordMapper.selectList(any())).thenReturn(List.of(record));
+
+        List<Map<String, Object>> views = service.myRequests(login(1L));
+
+        assertEquals(1, views.size());
+        // 申请状态仍是休假中，销假进度必须单独带出，前端才能区分“待销假”和“待核验”
+        assertEquals("ON_LEAVE", views.get(0).get("status"));
+        assertEquals("WAITING_COUNSELOR", views.get(0).get("checkInStatus"));
+        assertNotNull(views.get(0).get("studentConfirmedAt"));
+    }
+
+    @Test
+    @DisplayName("M-02 未发起销假时 checkInStatus 为 null")
+    void myRequestsWithoutCheckInIsNull() {
+        LeaveRequest req = pendingRequest(2L, "COUNSELOR", "ON_LEAVE");
+        when(requestMapper.selectList(any())).thenReturn(List.of(req));
+        when(recordMapper.selectList(any())).thenReturn(List.of());
+
+        List<Map<String, Object>> views = service.myRequests(login(1L));
+
+        assertEquals(1, views.size());
+        assertNull(views.get(0).get("checkInStatus"));
     }
 }

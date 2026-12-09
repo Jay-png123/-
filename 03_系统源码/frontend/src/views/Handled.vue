@@ -45,6 +45,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { handledRequests } from '../api/leave'
 import { fmtTime } from '../utils/format'
+import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 
 const loading = ref(false)
 const data = reactive({ items: [], page: 1, pageSize: 15, total: 0 })
@@ -59,14 +60,6 @@ const resultType = (row) => {
   if (row.kind === 'CHECKIN') return row.action === 'RETURNED' ? 'success' : 'warning'
   return row.action === 'APPROVE' ? 'success' : (row.action === 'REJECT' ? 'danger' : 'warning')
 }
-
-const statusMap = {
-  PENDING: ['审批中', 'warning'], APPROVED: ['已批准', 'success'], REJECTED: ['已驳回', 'danger'],
-  RETURNED: ['退回补充', 'info'], REVOKED: ['已撤销', 'info'], REFERRED: ['转休学', 'warning'],
-  COMPLETED: ['已销假', 'success'], ARCHIVED: ['已归档', 'info']
-}
-const statusLabel = (s) => statusMap[s]?.[0] || s
-const statusType = (s) => statusMap[s]?.[1] || 'info'
 
 async function load() {
   loading.value = true

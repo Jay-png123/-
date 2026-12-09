@@ -10,11 +10,11 @@
       style="margin-bottom:12px"
     />
 
-    <el-descriptions :column="2" border class="header-info">
+    <el-descriptions :column="3" border class="header-info">
+      <el-descriptions-item label="申请人">{{ user?.realName || '—' }}</el-descriptions-item>
       <el-descriptions-item label="学号">{{ user?.studentNo || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="姓名">{{ user?.realName || '—' }}</el-descriptions-item>
       <el-descriptions-item label="学院">{{ user?.collegeName || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="年级班级">
+      <el-descriptions-item label="年级班级" :span="3">
         {{ [user?.grade, user?.className].filter(Boolean).join(' · ') || '—' }}
       </el-descriptions-item>
     </el-descriptions>

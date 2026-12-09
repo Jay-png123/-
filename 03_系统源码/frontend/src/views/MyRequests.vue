@@ -104,7 +104,8 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest,
   listAttachments, uploadAttachment, fetchAttachmentBlob } from '../api/leave'
-import { fmtTime, roleLabel } from '../utils/format'
+import { fmtTime, nowInput, roleLabel } from '../utils/format'
+import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 import { saveBlob } from '../utils/download'
 
 const router = useRouter()
@@ -118,14 +119,6 @@ const checkInSubmitting = ref(false)
 const checkInRow = ref(null)
 const checkInForm = reactive({ actualReturnTime: '', note: '' })
 
-const statusMap = {
-  PENDING: ['审批中', 'warning'], APPROVED: ['已批准', 'success'], REJECTED: ['已驳回', 'danger'],
-  RETURNED: ['退回补充', 'info'], REVOKED: ['已撤销', 'info'], ON_LEAVE: ['休假中', 'warning'],
-  REFERRED: ['转休学办理', 'warning'],
-  COMPLETED: ['已销假', 'success'], ARCHIVED: ['已归档', 'info']
-}
-const statusLabel = (s) => statusMap[s]?.[0] || s
-const statusType = (s) => statusMap[s]?.[1] || 'info'
 const actionLabel = (a) => ({ APPROVE: '通过', REJECT: '驳回', RETURN: '退回补充' }[a] || '待处理')
 
 async function load() {
@@ -185,7 +178,7 @@ function onResubmit(row) {
 
 function onCheckIn(row) {
   checkInRow.value = row
-  checkInForm.actualReturnTime = formatNow()
+  checkInForm.actualReturnTime = nowInput()
   checkInForm.note = ''
   checkInDialog.value = true
 }
@@ -207,12 +200,6 @@ async function submitCheckIn() {
   } finally {
     checkInSubmitting.value = false
   }
-}
-
-function formatNow() {
-  const d = new Date()
-  const p = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 </script>
 
