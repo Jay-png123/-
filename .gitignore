@@ -35,3 +35,13 @@ cp.txt
 Thumbs.db
 
 # Keep real personal data, medical materials, and private credentials out of Git.
+
+# 本地演示密钥，禁止提交
+**/.demo-key
+
+# 本地临时工作区（构建工具、抓取中间文件、脚本调试产物）
+/tmp/
+
+# 原始文献 PDF：已下载到本地用于阅读与引用，但涉及版权与仓库体积，
+# 不进 Git；最终项目材料包按学院要求单独打包。
+/02_参考文献/原始文献PDF/
