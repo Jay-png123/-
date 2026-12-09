@@ -1,10 +1,12 @@
 package com.leave.approval.config;
 
 import com.leave.approval.security.AuthFilter;
+import com.leave.approval.security.ReasonCipherService;
 import com.leave.approval.security.TokenService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -30,6 +32,16 @@ public class SecurityConfig {
     public TokenService tokenService(@Value("${app.token.secret}") String secret,
                                      @Value("${app.token.expire-hours}") long expireHours) {
         return new TokenService(secret, expireHours);
+    }
+
+    /**
+     * 演示原因加密 Bean 仅在显式启用 demo profile 时注册；非 demo 上下文不创建该 Bean，
+     * 不因缺少演示密钥而启动失败。demo profile 下缺少或非法密钥仍由构造器失败关闭。
+     */
+    @Bean
+    @Profile("demo")
+    public ReasonCipherService reasonCipherService(@Value("${app.reason.key-v1:#{null}}") String demoKey) {
+        return new ReasonCipherService(demoKey);
     }
 
     @Bean

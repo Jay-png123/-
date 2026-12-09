@@ -2,9 +2,10 @@ package com.leave.approval.controller;
 
 import com.leave.approval.common.Result;
 import com.leave.approval.dto.ApprovalDto;
+import com.leave.approval.dto.CheckInDto;
 import com.leave.approval.dto.LeaveRequestDto;
+import com.leave.approval.dto.VerifyReturnDto;
 import com.leave.approval.entity.ApprovalStep;
-import com.leave.approval.entity.LeaveRequest;
 import com.leave.approval.security.LoginUser;
 import com.leave.approval.security.UserContext;
 import com.leave.approval.service.LeaveService;
@@ -45,16 +46,23 @@ public class LeaveRequestController {
         return Result.ok(leaveService.pendingForTeacher(userContext.current()));
     }
 
-    /** 申请详情。 */
-    @GetMapping("/{id}")
-    public Result<LeaveRequest> detail(@PathVariable Long id) {
-        return Result.ok(leaveService.detail(id));
+    /** 辅导员销假待办（服务端按班级辅导员范围鉴权，有界分页）。 */
+    @GetMapping("/check-in/pending")
+    public Result<Map<String, Object>> checkInPending(@RequestParam(required = false) Integer page,
+                                                       @RequestParam(required = false) Integer pageSize) {
+        return Result.ok(leaveService.checkInPending(userContext.current(), page, pageSize));
     }
 
-    /** 审批步骤记录。 */
+    /** 申请详情（服务端对象级鉴权，无权不返回敏感字段）。 */
+    @GetMapping("/{id}")
+    public Result<Map<String, Object>> detail(@PathVariable Long id) {
+        return Result.ok(leaveService.detail(userContext.current(), id));
+    }
+
+    /** 审批步骤记录（服务端对象级鉴权）。 */
     @GetMapping("/{id}/steps")
     public Result<List<ApprovalStep>> steps(@PathVariable Long id) {
-        return Result.ok(leaveService.steps(id));
+        return Result.ok(leaveService.steps(userContext.current(), id));
     }
 
     /** 审批。 */
@@ -71,11 +79,22 @@ public class LeaveRequestController {
         return Result.ok();
     }
 
-    /** 销假/返校登记。 */
+    /** 阶段一：学生本人确认返校。 */
     @PostMapping("/{id}/check-in")
-    public Result<Void> checkIn(@PathVariable Long id) {
-        leaveService.checkIn(userContext.current(), id);
-        return Result.ok();
+    public Result<Map<String, Object>> checkIn(@PathVariable Long id, @Valid @RequestBody CheckInDto dto) {
+        return Result.ok(leaveService.confirmReturn(userContext.current(), id, dto));
+    }
+
+    /** 阶段二：所属班级辅导员核验。 */
+    @PostMapping("/{id}/check-in/verify")
+    public Result<Map<String, Object>> verifyCheckIn(@PathVariable Long id, @Valid @RequestBody VerifyReturnDto dto) {
+        return Result.ok(leaveService.verifyReturn(userContext.current(), id, dto));
+    }
+
+    /** 销假进度查询。 */
+    @GetMapping("/{id}/check-in")
+    public Result<Map<String, Object>> checkInProgress(@PathVariable Long id) {
+        return Result.ok(leaveService.checkInProgress(userContext.current(), id));
     }
 
     /** 归档。 */

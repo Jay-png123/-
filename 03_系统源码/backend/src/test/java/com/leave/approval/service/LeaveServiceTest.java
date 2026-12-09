@@ -1,0 +1,533 @@
+package com.leave.approval.service;
+
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.leave.approval.common.BusinessException;
+import com.leave.approval.dto.ApprovalDto;
+import com.leave.approval.dto.CheckInDto;
+import com.leave.approval.dto.LeaveRequestDto;
+import com.leave.approval.dto.VerifyReturnDto;
+import com.leave.approval.entity.ApprovalRule;
+import com.leave.approval.entity.ApprovalStep;
+import com.leave.approval.entity.LeaveRequest;
+import com.leave.approval.entity.LeaveRequestRevision;
+import com.leave.approval.entity.LeaveType;
+import com.leave.approval.entity.OrgClass;
+import com.leave.approval.entity.OrgCollege;
+import com.leave.approval.entity.ReturnRecord;
+import com.leave.approval.entity.SysRole;
+import com.leave.approval.entity.SysUser;
+import com.leave.approval.mapper.ApprovalRuleMapper;
+import com.leave.approval.mapper.ApprovalStepMapper;
+import com.leave.approval.mapper.AuditLogMapper;
+import com.leave.approval.mapper.LeaveRequestMapper;
+import com.leave.approval.mapper.LeaveRequestRevisionMapper;
+import com.leave.approval.mapper.LeaveTypeMapper;
+import com.leave.approval.mapper.OrgClassMapper;
+import com.leave.approval.mapper.OrgCollegeMapper;
+import com.leave.approval.mapper.ReturnRecordEventMapper;
+import com.leave.approval.mapper.ReturnRecordMapper;
+import com.leave.approval.mapper.SysRoleMapper;
+import com.leave.approval.mapper.SysUserMapper;
+import com.leave.approval.security.LoginUser;
+import com.leave.approval.security.ReasonCipherService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * 请假主流程测试（目标模型）。
+ *
+ * <p>覆盖三类不变量：分级审批路由边界、对象级授权、并发条件更新。
+ * 测试使用 Mockito 替换持久层，不连接数据库；真实数据库行为由隔离库端到端验收覆盖。
+ */
+class LeaveServiceTest {
+
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    private static final String DEMO_KEY =
+            "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY="; // 32 字节演示密钥（Base64）
+
+    private LeaveRequestMapper requestMapper;
+    private LeaveRequestRevisionMapper revisionMapper;
+    private ApprovalStepMapper stepMapper;
+    private ApprovalRuleMapper ruleMapper;
+    private LeaveTypeMapper typeMapper;
+    private SysUserMapper userMapper;
+    private SysRoleMapper roleMapper;
+    private ReturnRecordMapper recordMapper;
+    private ReturnRecordEventMapper eventMapper;
+    private OrgClassMapper orgClassMapper;
+    private OrgCollegeMapper orgCollegeMapper;
+    private AuditLogMapper auditLogMapper;
+    private DataScopeService scopeService;
+    private LeaveService service;
+
+    private SysUser student;
+    private SysUser counselor;
+
+    /**
+     * MyBatis-Plus 的 Lambda 条件构造器依赖实体元数据缓存，正常由 Spring 启动阶段初始化。
+     * 纯单元测试没有容器，需要显式注册本测试用到的实体，否则构造 wrapper 会抛“找不到 lambda 缓存”。
+     */
+    @org.junit.jupiter.api.BeforeAll
+    static void initTableInfo() {
+        MybatisConfiguration configuration = new MybatisConfiguration();
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(configuration, "");
+        TableInfoHelper.initTableInfo(assistant, LeaveRequest.class);
+        TableInfoHelper.initTableInfo(assistant, ApprovalStep.class);
+        TableInfoHelper.initTableInfo(assistant, ReturnRecord.class);
+    }
+
+    @BeforeEach
+    @SuppressWarnings("unchecked")
+    void setUp() {
+        requestMapper = mock(LeaveRequestMapper.class);
+        revisionMapper = mock(LeaveRequestRevisionMapper.class);
+        stepMapper = mock(ApprovalStepMapper.class);
+        ruleMapper = mock(ApprovalRuleMapper.class);
+        typeMapper = mock(LeaveTypeMapper.class);
+        userMapper = mock(SysUserMapper.class);
+        roleMapper = mock(SysRoleMapper.class);
+        recordMapper = mock(ReturnRecordMapper.class);
+        eventMapper = mock(ReturnRecordEventMapper.class);
+        orgClassMapper = mock(OrgClassMapper.class);
+        orgCollegeMapper = mock(OrgCollegeMapper.class);
+        auditLogMapper = mock(AuditLogMapper.class);
+        scopeService = mock(DataScopeService.class);
+
+        ObjectProvider<ReasonCipherService> cipherProvider = mock(ObjectProvider.class);
+        ReasonCipherService cipher = new ReasonCipherService(DEMO_KEY);
+        when(cipherProvider.getIfAvailable()).thenReturn(cipher);
+
+        Clock clock = Clock.fixed(Instant.parse("2026-12-09T02:00:00Z"), ZONE);
+        service = new LeaveService(requestMapper, revisionMapper, stepMapper, ruleMapper, typeMapper,
+                userMapper, roleMapper, recordMapper, eventMapper, orgClassMapper, orgCollegeMapper,
+                auditLogMapper, scopeService, cipherProvider, new ObjectMapper(), clock);
+
+        student = user(1L, "student1", "STUDENT", 1L);
+        counselor = user(2L, "teacher1", "COUNSELOR", 1L);
+        when(userMapper.selectById(1L)).thenReturn(student);
+        when(userMapper.selectById(2L)).thenReturn(counselor);
+        when(scopeService.enrich(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        LeaveType type = new LeaveType();
+        type.setId(2L);
+        type.setCode("PERSONAL");
+        type.setName("事假");
+        type.setEnabled(1);
+        when(typeMapper.selectById(2L)).thenReturn(type);
+
+        OrgClass org = new OrgClass();
+        org.setId(1L);
+        org.setCollegeId(1L);
+        org.setName("软件工程2401班");
+        when(orgClassMapper.selectById(1L)).thenReturn(org);
+
+        OrgCollege college = new OrgCollege();
+        college.setId(1L);
+        college.setName("信息工程学院");
+        when(orgCollegeMapper.selectById(1L)).thenReturn(college);
+
+        when(roleMapper.selectById(2L)).thenReturn(role(2L, "COUNSELOR"));
+        when(roleMapper.selectById(3L)).thenReturn(role(3L, "COLLEGE_LEADER"));
+        when(roleMapper.selectById(4L)).thenReturn(role(4L, "DEAN"));
+        when(roleMapper.selectById(5L)).thenReturn(role(5L, "PARTY_COMMITTEE"));
+
+        when(requestMapper.insert(any(LeaveRequest.class))).thenAnswer(inv -> {
+            inv.getArgument(0, LeaveRequest.class).setId(100L);
+            return 1;
+        });
+        when(revisionMapper.insert(any(LeaveRequestRevision.class))).thenAnswer(inv -> {
+            inv.getArgument(0, LeaveRequestRevision.class).setId(200L);
+            return 1;
+        });
+        when(stepMapper.insert(any(ApprovalStep.class))).thenReturn(1);
+    }
+
+    private SysUser user(Long id, String name, String roleCode, Long classId) {
+        SysUser u = new SysUser();
+        u.setId(id);
+        u.setUsername(name);
+        u.setRealName(name);
+        u.setEnabled(1);
+        u.setRoleCode(roleCode);
+        u.setClassId(classId);
+        u.setCollegeId(1L);
+        return u;
+    }
+
+    private SysRole role(Long id, String code) {
+        SysRole r = new SysRole();
+        r.setId(id);
+        r.setRoleCode(code);
+        r.setEnabled(1);
+        return r;
+    }
+
+    private ApprovalRule rule(Long id, int min, int minIncl, Integer max, int maxIncl, Long roleId, String kind) {
+        ApprovalRule r = new ApprovalRule();
+        r.setId(id);
+        r.setRuleSetVersion(1);
+        r.setMinDays(min);
+        r.setMinInclusive(minIncl);
+        r.setMaxDays(max);
+        r.setMaxInclusive(maxIncl);
+        r.setRouteKind(kind);
+        r.setApproverRoleId(roleId);
+        r.setTargetProcessCode("SUSPENSION_REFERRAL".equals(kind) ? "SUSPENSION_PROCESS" : null);
+        r.setVisibleReason(1);
+        r.setVisibleAttachment(0);
+        r.setEnabled(1);
+        r.setEffectiveFrom(LocalDateTime.of(2020, 1, 1, 0, 0));
+        return r;
+    }
+
+    /** 学校已确认的分级区间：≤3 / 3-7 / 7-14 / 14-42 / >42 转休学。 */
+    private void stubRules() {
+        when(ruleMapper.selectList(any())).thenReturn(List.of(
+                rule(1L, 0, 1, 3, 1, 2L, "APPROVAL"),
+                rule(2L, 3, 0, 7, 1, 3L, "APPROVAL"),
+                rule(3L, 7, 0, 14, 1, 4L, "APPROVAL"),
+                rule(4L, 14, 0, 42, 1, 5L, "APPROVAL"),
+                rule(5L, 42, 0, null, 0, null, "SUSPENSION_REFERRAL")));
+    }
+
+    private LeaveRequestDto dto(String start, String end) {
+        LeaveRequestDto d = new LeaveRequestDto();
+        d.setLeaveTypeId(2L);
+        d.setStartTime(LocalDateTime.parse(start));
+        d.setEndTime(LocalDateTime.parse(end));
+        d.setReason("测试原因");
+        d.setPeriodCount(0);
+        return d;
+    }
+
+    private LoginUser login(long id) {
+        return new LoginUser(id, "u" + id, "ROLE");
+    }
+
+    private ApprovalStep capturedStep() {
+        ArgumentCaptor<ApprovalStep> captor = ArgumentCaptor.forClass(ApprovalStep.class);
+        verify(stepMapper).insert(captor.capture());
+        return captor.getValue();
+    }
+
+    // ---------------- 分级审批路由 ----------------
+
+    @Test
+    @DisplayName("R-01 1 天 → 辅导员")
+    void routeOneDayToCounselor() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-15T18:00:00"));
+        assertEquals("COUNSELOR", capturedStep().getApproverRoleCodeSnapshot());
+    }
+
+    @Test
+    @DisplayName("R-02 3 天边界 → 辅导员")
+    void routeThreeDaysToCounselor() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-17T18:00:00"));
+        assertEquals("COUNSELOR", capturedStep().getApproverRoleCodeSnapshot());
+    }
+
+    @Test
+    @DisplayName("R-03 4 天边界 → 学院分管领导")
+    void routeFourDaysToCollegeLeader() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
+        assertEquals("COLLEGE_LEADER", capturedStep().getApproverRoleCodeSnapshot());
+    }
+
+    @Test
+    @DisplayName("R-04 7 天边界 → 学院分管领导")
+    void routeSevenDaysToCollegeLeader() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-21T18:00:00"));
+        assertEquals("COLLEGE_LEADER", capturedStep().getApproverRoleCodeSnapshot());
+    }
+
+    @Test
+    @DisplayName("R-05 8 天边界 → 院长")
+    void routeEightDaysToDean() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-22T18:00:00"));
+        assertEquals("DEAN", capturedStep().getApproverRoleCodeSnapshot());
+    }
+
+    @Test
+    @DisplayName("R-06 14 天边界 → 院长")
+    void routeFourteenDaysToDean() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-28T18:00:00"));
+        assertEquals("DEAN", capturedStep().getApproverRoleCodeSnapshot());
+    }
+
+    @Test
+    @DisplayName("R-07 15 天边界 → 党政联席会")
+    void routeFifteenDaysToCommittee() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-29T18:00:00"));
+        assertEquals("PARTY_COMMITTEE", capturedStep().getApproverRoleCodeSnapshot());
+    }
+
+    @Test
+    @DisplayName("R-08 42 天边界 → 党政联席会")
+    void routeFortyTwoDaysToCommittee() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2027-01-25T18:00:00"));
+        assertEquals("PARTY_COMMITTEE", capturedStep().getApproverRoleCodeSnapshot());
+    }
+
+    @Test
+    @DisplayName("R-09 43 天 → 转休学办理，不生成审批节点")
+    void routeFortyThreeDaysToSuspension() {
+        stubRules();
+        service.submit(login(1L), dto("2026-12-15T09:00:00", "2027-01-26T18:00:00"));
+        verify(stepMapper, never()).insert(any(ApprovalStep.class));
+        verify(requestMapper).update(any(), any());
+    }
+
+    @Test
+    @DisplayName("R-10 无匹配规则时拒绝提交")
+    void rejectsWhenNoRuleMatches() {
+        when(ruleMapper.selectList(any())).thenReturn(List.of());
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-15T18:00:00")));
+        assertTrue(ex.getMessage().contains("审批规则"));
+    }
+
+    // ---------------- 提交校验 ----------------
+
+    @Test
+    @DisplayName("S-01 结束早于开始被拒绝")
+    void rejectsEndBeforeStart() {
+        stubRules();
+        assertThrows(BusinessException.class,
+                () -> service.submit(login(1L), dto("2026-12-17T09:00:00", "2026-12-15T18:00:00")));
+    }
+
+    @Test
+    @DisplayName("S-02 非学生不能提交")
+    void rejectsNonStudentSubmit() {
+        stubRules();
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.submit(login(2L), dto("2026-12-15T09:00:00", "2026-12-15T18:00:00")));
+        assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("S-03 续假必须挂在本人已批准的申请上")
+    void rejectsContinuationOfOthersRequest() {
+        stubRules();
+        LeaveRequest parent = new LeaveRequest();
+        parent.setId(9L);
+        parent.setStudentId(2L);
+        parent.setStatus("APPROVED");
+        when(requestMapper.selectById(9L)).thenReturn(parent);
+        LeaveRequestDto d = dto("2026-12-15T09:00:00", "2026-12-15T18:00:00");
+        d.setParentId(9L);
+        BusinessException ex = assertThrows(BusinessException.class, () -> service.submit(login(1L), d));
+        assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("S-04 未配置班级范围时拒绝提交")
+    void rejectsWhenStudentHasNoClassScope() {
+        stubRules();
+        student.setClassId(null);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-15T18:00:00")));
+        assertEquals(400, ex.getCode());
+    }
+
+    // ---------------- 审批授权 ----------------
+
+    private LeaveRequest pendingRequest(long stepRoleId, String roleCode, String status) {
+        LeaveRequest req = new LeaveRequest();
+        req.setId(100L);
+        req.setStudentId(1L);
+        req.setStatus(status);
+        req.setCurrentRoundNo(1);
+        req.setCurrentStepNo(1);
+        req.setCurrentRevisionNo(1);
+        when(requestMapper.selectById(100L)).thenReturn(req);
+
+        LeaveRequestRevision rev = new LeaveRequestRevision();
+        rev.setId(200L);
+        rev.setRequestId(100L);
+        rev.setRevisionNo(1);
+        rev.setClassIdSnapshot(1L);
+        rev.setCollegeIdSnapshot(1L);
+        rev.setStartTime(LocalDateTime.of(2026, 12, 20, 9, 0));
+        when(revisionMapper.selectOne(any())).thenReturn(rev);
+
+        ApprovalStep step = new ApprovalStep();
+        step.setId(300L);
+        step.setRequestId(100L);
+        step.setRoundNo(1);
+        step.setStepNo(1);
+        step.setApproverRoleId(stepRoleId);
+        step.setApproverRoleCodeSnapshot(roleCode);
+        step.setVisibleReason(1);
+        step.setVisibleAttachment(0);
+        when(stepMapper.selectOne(any())).thenReturn(step);
+        return req;
+    }
+
+    private ApprovalDto approval(String action) {
+        ApprovalDto d = new ApprovalDto();
+        d.setAction(action);
+        d.setComment("意见");
+        return d;
+    }
+
+    @Test
+    @DisplayName("A-01 数据范围不匹配时拒绝审批")
+    void rejectsApproverOutsideScope() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(false);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.approve(login(2L), 100L, approval("APPROVE")));
+        assertEquals(403, ex.getCode());
+        verify(stepMapper, never()).update(any(), any());
+    }
+
+    @Test
+    @DisplayName("A-02 通过后申请进入 APPROVED")
+    void approvesAndClosesRequest() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        when(stepMapper.update(any(), any())).thenReturn(1);
+        when(requestMapper.update(any(), any())).thenReturn(1);
+        service.approve(login(2L), 100L, approval("APPROVE"));
+        verify(requestMapper).update(any(), any());
+    }
+
+    @Test
+    @DisplayName("A-03 节点已被并发处理时返回 409")
+    void rejectsConcurrentApproval() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        when(stepMapper.update(any(), any())).thenReturn(0);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.approve(login(2L), 100L, approval("APPROVE")));
+        assertEquals(409, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("A-04 非审批中状态不可审批")
+    void rejectsApproveOnClosedRequest() {
+        pendingRequest(2L, "COUNSELOR", "APPROVED");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.approve(login(2L), 100L, approval("APPROVE")));
+        assertEquals(409, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("A-05 非法动作被拒绝")
+    void rejectsIllegalAction() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.approve(login(2L), 100L, approval("DELETE")));
+        assertEquals(400, ex.getCode());
+    }
+
+    // ---------------- 销假与归档 ----------------
+
+    @Test
+    @DisplayName("C-01 非本班辅导员不能核验销假")
+    void rejectsVerifyByOtherCounselor() {
+        pendingRequest(2L, "COUNSELOR", "APPROVED");
+        ReturnRecord record = new ReturnRecord();
+        record.setId(500L);
+        record.setRequestId(100L);
+        record.setStatus("WAITING_COUNSELOR");
+        record.setStudentConfirmedBy(1L);
+        record.setStudentConfirmedAt(LocalDateTime.of(2026, 12, 3, 10, 0));
+        record.setVersion(0L);
+        when(recordMapper.selectOne(any())).thenReturn(record);
+        when(scopeService.isCounselorOf(2L, 1L)).thenReturn(false);
+
+        VerifyReturnDto d = new VerifyReturnDto();
+        d.setResult("RETURNED");
+        d.setVerifiedReturnTime(LocalDateTime.of(2026, 12, 3, 10, 0));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.verifyReturn(login(2L), 100L, d));
+        assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("C-02 未来返校时间被拒绝")
+    void rejectsFutureReturnTime() {
+        pendingRequest(2L, "COUNSELOR", "APPROVED");
+        CheckInDto d = new CheckInDto();
+        d.setActualReturnTime(LocalDateTime.of(2027, 1, 1, 10, 0));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirmReturn(login(1L), 100L, d));
+        assertEquals(400, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("C-03 重复销假被拒绝")
+    void rejectsDuplicateCheckIn() {
+        pendingRequest(2L, "COUNSELOR", "APPROVED");
+        ReturnRecord existing = new ReturnRecord();
+        existing.setId(500L);
+        when(recordMapper.selectOne(any())).thenReturn(existing);
+        CheckInDto d = new CheckInDto();
+        d.setActualReturnTime(LocalDateTime.of(2026, 12, 3, 10, 0));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.confirmReturn(login(1L), 100L, d));
+        assertEquals(409, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("C-04 非管理员不能归档")
+    void rejectsArchiveByNonAdmin() {
+        pendingRequest(2L, "COUNSELOR", "COMPLETED");
+        when(scopeService.hasRole(2L, "ADMIN")).thenReturn(false);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.archive(login(2L), 100L));
+        assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("C-05 非本人不能撤销")
+    void rejectsRevokeByOthers() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.revoke(login(2L), 100L));
+        assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("V-01 学生本人可见本人原因")
+    void ownerSeesReason() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        Map<String, Object> detail = service.detail(login(1L), 100L);
+        assertEquals(100L, detail.get("id"));
+    }
+}

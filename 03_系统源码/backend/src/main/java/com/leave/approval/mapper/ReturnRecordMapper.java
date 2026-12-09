@@ -1,0 +1,63 @@
+package com.leave.approval.mapper;
+
+import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import com.leave.approval.entity.ReturnRecord;
+import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.annotations.Select;
+
+import java.util.List;
+import java.util.Map;
+
+public interface ReturnRecordMapper extends BaseMapper<ReturnRecord> {
+
+    /**
+     * 辅导员销假待办：只返回本人所带班级、已有学生确认、待核验或跟进中的记录。
+     * 班级范围由调用方从 user_class_scope 解析后传入，SQL 内不做角色推断。
+     */
+    @Select("<script>" +
+            "SELECT r.id AS recordId, r.request_id AS requestId, req.request_no AS requestNo, " +
+            "u.real_name AS studentName, u.student_no AS studentNo, c.name AS className, " +
+            "t.name AS leaveTypeName, rev.start_time AS leaveStartTime, rev.end_time AS leaveEndTime, " +
+            "r.student_reported_return_time AS studentReportedReturnTime, " +
+            "r.student_confirmed_at AS studentConfirmedAt, r.status AS checkInStatus, " +
+            "r.verification_result AS latestVerificationResult, r.counselor_note AS latestCounselorNote " +
+            "FROM return_record r " +
+            "JOIN leave_request req ON req.id = r.request_id " +
+            "JOIN leave_request_revision rev ON rev.request_id = req.id " +
+            "     AND rev.revision_no = req.current_revision_no " +
+            "JOIN sys_user u ON u.id = req.student_id " +
+            "JOIN org_class c ON c.id = rev.class_id_snapshot " +
+            "LEFT JOIN leave_type t ON t.id = rev.leave_type_id " +
+            "WHERE req.status IN ('APPROVED', 'ON_LEAVE') " +
+            "AND r.status IN ('WAITING_COUNSELOR', 'FOLLOW_UP') " +
+            "AND r.verification_mode = 'STUDENT_AND_COUNSELOR' " +
+            "AND r.student_confirmed_at IS NOT NULL " +
+            "AND r.student_confirmed_by = req.student_id " +
+            "AND rev.class_id_snapshot IN " +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " +
+            "ORDER BY r.student_confirmed_at ASC, r.id ASC " +
+            "LIMIT #{offset}, #{pageSize}" +
+            "</script>")
+    List<Map<String, Object>> selectCheckInPending(@Param("classIds") List<Long> classIds,
+                                                    @Param("offset") long offset,
+                                                    @Param("pageSize") int pageSize);
+
+    /** 销假待办总数，条件与列表查询一致。 */
+    @Select("<script>" +
+            "SELECT COUNT(*) " +
+            "FROM return_record r " +
+            "JOIN leave_request req ON req.id = r.request_id " +
+            "JOIN leave_request_revision rev ON rev.request_id = req.id " +
+            "     AND rev.revision_no = req.current_revision_no " +
+            "JOIN sys_user u ON u.id = req.student_id " +
+            "JOIN org_class c ON c.id = rev.class_id_snapshot " +
+            "WHERE req.status IN ('APPROVED', 'ON_LEAVE') " +
+            "AND r.status IN ('WAITING_COUNSELOR', 'FOLLOW_UP') " +
+            "AND r.verification_mode = 'STUDENT_AND_COUNSELOR' " +
+            "AND r.student_confirmed_at IS NOT NULL " +
+            "AND r.student_confirmed_by = req.student_id " +
+            "AND rev.class_id_snapshot IN " +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "</script>")
+    long countCheckInPending(@Param("classIds") List<Long> classIds);
+}

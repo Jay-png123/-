@@ -1,255 +1,868 @@
 package com.leave.approval.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leave.approval.common.BusinessException;
 import com.leave.approval.dto.ApprovalDto;
+import com.leave.approval.dto.CheckInDto;
 import com.leave.approval.dto.LeaveRequestDto;
-import com.leave.approval.entity.*;
-import com.leave.approval.mapper.*;
+import com.leave.approval.dto.VerifyReturnDto;
+import com.leave.approval.entity.ApprovalRule;
+import com.leave.approval.entity.ApprovalStep;
+import com.leave.approval.entity.AuditLog;
+import com.leave.approval.entity.LeaveRequest;
+import com.leave.approval.entity.LeaveRequestRevision;
+import com.leave.approval.entity.LeaveType;
+import com.leave.approval.entity.OrgClass;
+import com.leave.approval.entity.OrgCollege;
+import com.leave.approval.entity.ReturnRecord;
+import com.leave.approval.entity.ReturnRecordEvent;
+import com.leave.approval.entity.SysRole;
+import com.leave.approval.entity.SysUser;
+import com.leave.approval.mapper.ApprovalRuleMapper;
+import com.leave.approval.mapper.ApprovalStepMapper;
+import com.leave.approval.mapper.AuditLogMapper;
+import com.leave.approval.mapper.LeaveRequestMapper;
+import com.leave.approval.mapper.LeaveRequestRevisionMapper;
+import com.leave.approval.mapper.LeaveTypeMapper;
+import com.leave.approval.mapper.OrgClassMapper;
+import com.leave.approval.mapper.OrgCollegeMapper;
+import com.leave.approval.mapper.ReturnRecordEventMapper;
+import com.leave.approval.mapper.ReturnRecordMapper;
+import com.leave.approval.mapper.SysRoleMapper;
+import com.leave.approval.mapper.SysUserMapper;
 import com.leave.approval.security.LoginUser;
+import com.leave.approval.security.ReasonCipherService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Duration;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ThreadLocalRandom;
 
+/**
+ * 请假主流程服务（目标模型实现）。
+ *
+ * <p>数据结构遵循 DDL v1.3：申请主表只存流程状态，业务内容（起止时间、自然日、节数、
+ * 组织与假别快照、加密原因）存于 leave_request_revision；审批节点按轮次 + 节点序号定位；
+ * 授权从 sys_user_role / user_*_scope 解析。
+ *
+ * <p>审批路由：按请假自然日匹配 approval_rule 的区间（min/max + 是否含边界），
+ * 命中 APPROVAL 生成审批节点，命中 SUSPENSION_REFERRAL 则转休学办理（REFERRED）。
+ */
 @Service
 public class LeaveService {
 
+    /** 审批类路由。 */
+    private static final String ROUTE_APPROVAL = "APPROVAL";
+    /** 超时长转休学办理。 */
+    private static final String ROUTE_SUSPENSION = "SUSPENSION_REFERRAL";
+    private static final DateTimeFormatter NO_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+
     private final LeaveRequestMapper requestMapper;
+    private final LeaveRequestRevisionMapper revisionMapper;
     private final ApprovalStepMapper stepMapper;
     private final ApprovalRuleMapper ruleMapper;
     private final LeaveTypeMapper typeMapper;
     private final SysUserMapper userMapper;
+    private final SysRoleMapper roleMapper;
+    private final ReturnRecordMapper recordMapper;
+    private final ReturnRecordEventMapper eventMapper;
+    private final OrgClassMapper orgClassMapper;
+    private final OrgCollegeMapper orgCollegeMapper;
+    private final AuditLogMapper auditLogMapper;
+    private final DataScopeService scopeService;
+    private final ObjectProvider<ReasonCipherService> cipherProvider;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
 
-    public LeaveService(LeaveRequestMapper requestMapper, ApprovalStepMapper stepMapper,
-                        ApprovalRuleMapper ruleMapper, LeaveTypeMapper typeMapper,
-                        SysUserMapper userMapper) {
+    public LeaveService(LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
+                        ApprovalStepMapper stepMapper, ApprovalRuleMapper ruleMapper,
+                        LeaveTypeMapper typeMapper, SysUserMapper userMapper, SysRoleMapper roleMapper,
+                        ReturnRecordMapper recordMapper, ReturnRecordEventMapper eventMapper,
+                        OrgClassMapper orgClassMapper, OrgCollegeMapper orgCollegeMapper,
+                        AuditLogMapper auditLogMapper, DataScopeService scopeService,
+                        ObjectProvider<ReasonCipherService> cipherProvider,
+                        ObjectMapper objectMapper, Clock clock) {
         this.requestMapper = requestMapper;
+        this.revisionMapper = revisionMapper;
         this.stepMapper = stepMapper;
         this.ruleMapper = ruleMapper;
         this.typeMapper = typeMapper;
         this.userMapper = userMapper;
+        this.roleMapper = roleMapper;
+        this.recordMapper = recordMapper;
+        this.eventMapper = eventMapper;
+        this.orgClassMapper = orgClassMapper;
+        this.orgCollegeMapper = orgCollegeMapper;
+        this.auditLogMapper = auditLogMapper;
+        this.scopeService = scopeService;
+        this.cipherProvider = cipherProvider;
+        this.objectMapper = objectMapper;
+        this.clock = clock;
     }
 
-    /** 学生提交请假申请（或续假）。 */
+    private LocalDateTime now() {
+        return LocalDateTime.now(clock);
+    }
+
+    // ===================== 学生提交 =====================
+
+    /** 学生提交请假申请或续假。 */
     @Transactional
-    public Long submit(LoginUser user, LeaveRequestDto dto) {
+    public Long submit(LoginUser login, LeaveRequestDto dto) {
+        SysUser me = requireCurrentUser(login);
+        if (!"STUDENT".equals(me.getRoleCode())) {
+            throw new BusinessException(403, "仅学生可提交请假申请");
+        }
         if (dto.getEndTime().isBefore(dto.getStartTime())) {
             throw new BusinessException("结束时间不能早于开始时间");
         }
-        SysUser student = userMapper.selectById(user.getUserId());
-        if (student == null) throw new BusinessException(401, "用户信息不存在");
+        int days = naturalDays(dto.getStartTime(), dto.getEndTime());
+
+        LeaveType type = typeMapper.selectById(dto.getLeaveTypeId());
+        if (type == null || !Integer.valueOf(1).equals(type.getEnabled())) {
+            throw new BusinessException("假别不存在或已停用");
+        }
+
+        Long parentId = dto.getParentId();
+        if (parentId != null) {
+            LeaveRequest parent = requestMapper.selectById(parentId);
+            if (parent == null) {
+                throw new BusinessException("续假关联的原申请不存在");
+            }
+            // 归属校验：只能对本人已批准的申请发起续假，防止把他人的申请挂成本人的父单
+            if (!parent.getStudentId().equals(me.getId())) {
+                throw new BusinessException(403, "只能对本人申请发起续假");
+            }
+            if (!List.of("APPROVED", "ON_LEAVE").contains(parent.getStatus())) {
+                throw new BusinessException(409, "仅已批准的申请可发起续假");
+            }
+        }
+
+        Long classId = me.getClassId();
+        if (classId == null) {
+            throw new BusinessException(400, "当前账号未配置班级范围，无法提交申请");
+        }
+        OrgClass org = orgClassMapper.selectById(classId);
+        if (org == null) {
+            throw new BusinessException(400, "当前账号的班级不存在");
+        }
+        OrgCollege college = orgCollegeMapper.selectById(org.getCollegeId());
+        String collegeName = college == null ? "" : college.getName();
+
+        ApprovalRule rule = routeRule(days, type.getId());
 
         LeaveRequest req = new LeaveRequest();
         req.setRequestNo(generateNo());
-        req.setStudentId(student.getId());
-        req.setClassId(student.getClassId());
-        req.setLeaveTypeId(dto.getLeaveTypeId());
-        req.setStartTime(dto.getStartTime());
-        req.setEndTime(dto.getEndTime());
-        req.setDays(calcDays(dto.getStartTime(), dto.getEndTime()));
-        req.setReason(dto.getReason());
+        req.setStudentId(me.getId());
+        req.setParentRequestId(parentId);
+        req.setCurrentRevisionNo(1);
         req.setStatus("PENDING");
-        req.setCurrentStep(1);
-        req.setParentId(dto.getParentId());
-        req.setArchived(0);
+        req.setCurrentRoundNo(1);
+        req.setCurrentStepNo(1);
         requestMapper.insert(req);
 
-        // 依据审批规则生成待处理节点（演示规则；级数/顺序待确认 Q4）
-        List<ApprovalRule> rules = ruleMapper.selectList(
-                new LambdaQueryWrapper<ApprovalRule>()
-                        .eq(ApprovalRule::getEnabled, 1)
-                        .and(w -> w.isNull(ApprovalRule::getLeaveTypeId)
-                                .or().eq(ApprovalRule::getLeaveTypeId, dto.getLeaveTypeId()))
-                        .orderByAsc(ApprovalRule::getStepNo));
-        if (rules.isEmpty()) {
-            // 兜底：单节点，任意 TEACHER 可审
-            ApprovalStep step = new ApprovalStep();
-            step.setRequestId(req.getId());
-            step.setStepNo(1);
-            step.setVisibleReason(1);
-            step.setVisibleAttachment(0);
-            stepMapper.insert(step);
-        } else {
-            for (ApprovalRule rule : rules) {
-                ApprovalStep step = new ApprovalStep();
-                step.setRequestId(req.getId());
-                step.setStepNo(rule.getStepNo());
-                step.setApproverId(rule.getApproverUserId());
-                step.setVisibleReason(rule.getVisibleReason());
-                step.setVisibleAttachment(rule.getVisibleAttachment());
-                stepMapper.insert(step);
-            }
+        LeaveRequestRevision rev = new LeaveRequestRevision();
+        rev.setRequestId(req.getId());
+        rev.setRevisionNo(1);
+        rev.setStudentNameSnapshot(me.getRealName());
+        rev.setStudentNoSnapshot(me.getStudentNo());
+        rev.setCollegeIdSnapshot(org.getCollegeId());
+        rev.setCollegeNameSnapshot(collegeName);
+        rev.setClassIdSnapshot(org.getId());
+        rev.setClassNameSnapshot(org.getName());
+        rev.setLeaveTypeId(type.getId());
+        rev.setLeaveTypeCodeSnapshot(type.getCode());
+        rev.setLeaveTypeNameSnapshot(type.getName());
+        rev.setStartTime(dto.getStartTime());
+        rev.setEndTime(dto.getEndTime());
+        rev.setDurationDays(days);
+        rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
+        rev.setPeriodCount(dto.getPeriodCount());
+        ReasonCipherService.Ciphertext encrypted = requireCipher()
+                .encrypt(dto.getReason().getBytes(StandardCharsets.UTF_8), req.getId(), 1);
+        rev.setReasonCiphertext(encrypted.data());
+        rev.setReasonNonce(encrypted.nonce());
+        rev.setReasonKeyVersion(ReasonCipherService.KEY_VERSION);
+        rev.setSubmittedBy(me.getId());
+        rev.setSubmittedAt(now());
+        revisionMapper.insert(rev);
+
+        if (ROUTE_SUSPENSION.equals(rule.getRouteKind())) {
+            requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                    .eq(LeaveRequest::getId, req.getId())
+                    .set(LeaveRequest::getStatus, "REFERRED")
+                    .set(LeaveRequest::getCurrentStepNo, null));
+            audit(me, "LEAVE_SUBMIT_REFERRED", req.getId(), "SUCCESS",
+                    "时长 " + days + " 自然日，转 " + rule.getTargetProcessCode());
+            return req.getId();
         }
+
+        ApprovalStep step = new ApprovalStep();
+        step.setRequestId(req.getId());
+        step.setRevisionId(rev.getId());
+        step.setRoundNo(1);
+        step.setStepNo(1);
+        step.setRuleId(rule.getId());
+        step.setRuleSetVersion(rule.getRuleSetVersion());
+        step.setApproverRoleId(rule.getApproverRoleId());
+        step.setApproverRoleCodeSnapshot(roleCodeOf(rule.getApproverRoleId()));
+        step.setVisibleReason(rule.getVisibleReason());
+        step.setVisibleAttachment(rule.getVisibleAttachment());
+        step.setAssignedAt(now());
+        stepMapper.insert(step);
+
+        audit(me, "LEAVE_SUBMIT", req.getId(), "SUCCESS",
+                "时长 " + days + " 自然日，路由至 " + step.getApproverRoleCodeSnapshot());
         return req.getId();
     }
 
+    // ===================== 查询 =====================
+
     /** 学生查看本人申请列表。 */
-    public List<Map<String, Object>> myRequests(LoginUser user) {
-        List<LeaveRequest> list = requestMapper.selectList(
-                new LambdaQueryWrapper<LeaveRequest>()
-                        .eq(LeaveRequest::getStudentId, user.getUserId())
-                        .orderByDesc(LeaveRequest::getCreatedAt));
-        return toViewList(list, true);
+    public List<Map<String, Object>> myRequests(LoginUser login) {
+        SysUser me = requireCurrentUser(login);
+        List<LeaveRequest> list = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getStudentId, me.getId())
+                .orderByDesc(LeaveRequest::getCreatedAt)
+                .orderByDesc(LeaveRequest::getId));
+        return toViews(list, me);
     }
 
-    /** 教师查看待办（待本人/本角色处理）与已办。 */
-    public List<Map<String, Object>> pendingForTeacher(LoginUser user) {
-        List<ApprovalStep> steps = stepMapper.selectList(
-                new LambdaQueryWrapper<ApprovalStep>()
-                        .isNull(ApprovalStep::getAction)
-                        .orderByAsc(ApprovalStep::getRequestId));
-        List<Long> requestIds = steps.stream().map(ApprovalStep::getRequestId).distinct().toList();
-        List<LeaveRequest> list = requestMapper.selectBatchIds(requestIds);
-        return toViewList(list, false);
-    }
-
-    /** 审批处理。 */
-    @Transactional
-    public void approve(LoginUser user, Long requestId, ApprovalDto dto) {
-        LeaveRequest req = requestMapper.selectById(requestId);
-        if (req == null) throw new BusinessException("申请不存在");
-        if (!"PENDING".equals(req.getStatus())) throw new BusinessException("当前状态不可审批");
-
-        ApprovalStep step = stepMapper.selectOne(
-                new LambdaQueryWrapper<ApprovalStep>()
-                        .eq(ApprovalStep::getRequestId, requestId)
-                        .eq(ApprovalStep::getStepNo, req.getCurrentStep())
-                        .last("limit 1"));
-        if (step == null) throw new BusinessException("当前审批节点不存在");
-        if (step.getApproverId() != null && !step.getApproverId().equals(user.getUserId())) {
-            throw new BusinessException(403, "该节点不由您审批");
+    /** 审批人待办：当前节点未处理、角色与数据范围匹配、申请处于审批中。 */
+    public List<Map<String, Object>> pendingForTeacher(LoginUser login) {
+        SysUser me = requireCurrentUser(login);
+        List<ApprovalStep> openSteps = stepMapper.selectList(new LambdaQueryWrapper<ApprovalStep>()
+                .isNull(ApprovalStep::getAction));
+        if (openSteps.isEmpty()) {
+            return List.of();
         }
+        Map<Long, List<ApprovalStep>> byRequest = new HashMap<>();
+        for (ApprovalStep s : openSteps) {
+            byRequest.computeIfAbsent(s.getRequestId(), k -> new ArrayList<>()).add(s);
+        }
+        List<LeaveRequest> pending = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
+                .in(LeaveRequest::getId, byRequest.keySet())
+                .eq(LeaveRequest::getStatus, "PENDING"));
+        List<LeaveRequest> mine = new ArrayList<>();
+        for (LeaveRequest req : pending) {
+            ApprovalStep step = currentStepOf(req);
+            if (step == null) {
+                continue;
+            }
+            LeaveRequestRevision rev = revisionOf(req);
+            if (rev == null) {
+                continue;
+            }
+            if (scopeService.canHandleStep(me.getId(), step.getApproverRoleCodeSnapshot(),
+                    step.getAssignedUserId(), rev.getClassIdSnapshot(), rev.getCollegeIdSnapshot())) {
+                mine.add(req);
+            }
+        }
+        return toViews(mine, me);
+    }
 
+    /** 申请详情：本人、当前审批人、该班级辅导员或管理员可见。 */
+    public Map<String, Object> detail(LoginUser login, Long requestId) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        LeaveRequestRevision rev = revisionOf(req);
+        assertCanView(me, req, rev);
+        return viewOf(req, rev, me);
+    }
+
+    /** 审批步骤记录：与详情同一套授权判断。 */
+    public List<ApprovalStep> steps(LoginUser login, Long requestId) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        assertCanView(me, req, revisionOf(req));
+        return stepsOf(requestId, req.getCurrentRoundNo());
+    }
+
+    // ===================== 审批 =====================
+
+    /** 审批处理：校验身份、角色、数据范围、当前节点，条件更新保证并发唯一结果。 */
+    @Transactional
+    public void approve(LoginUser login, Long requestId, ApprovalDto dto) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        if (!"PENDING".equals(req.getStatus())) {
+            throw new BusinessException(409, "当前状态不可审批");
+        }
+        ApprovalStep step = currentStepOf(req);
+        if (step == null) {
+            throw new BusinessException(409, "当前无可处理节点");
+        }
+        LeaveRequestRevision rev = revisionOf(req);
+        if (rev == null) {
+            throw new BusinessException(409, "申请版本缺失，无法审批");
+        }
+        if (!scopeService.canHandleStep(me.getId(), step.getApproverRoleCodeSnapshot(),
+                step.getAssignedUserId(), rev.getClassIdSnapshot(), rev.getCollegeIdSnapshot())) {
+            throw new BusinessException(403, "无权处理该申请");
+        }
         String action = dto.getAction();
         if (!List.of("APPROVE", "REJECT", "RETURN").contains(action)) {
             throw new BusinessException("审批动作非法");
         }
-        step.setApproverId(user.getUserId());
-        step.setAction(action);
-        step.setComment(dto.getComment());
-        step.setActedAt(LocalDateTime.now());
-        stepMapper.updateById(step);
 
+        ApprovalStep stepUpdate = new ApprovalStep();
+        stepUpdate.setId(step.getId());
+        stepUpdate.setAssignedUserId(me.getId());
+        stepUpdate.setAction(action);
+        stepUpdate.setComment(dto.getComment());
+        stepUpdate.setActedAt(now());
+        int stepRows = stepMapper.update(stepUpdate, new LambdaUpdateWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getId, step.getId())
+                .isNull(ApprovalStep::getAction));
+        if (stepRows == 0) {
+            throw new BusinessException(409, "节点已被处理，请勿重复操作");
+        }
+
+        String newStatus;
+        Integer newStepNo = req.getCurrentStepNo();
         switch (action) {
-            case "REJECT" -> {
-                req.setStatus("REJECTED");
-                req.setRejectReason(dto.getComment());
-            }
-            case "RETURN" -> {
-                req.setStatus("RETURNED");
-                req.setRejectReason(dto.getComment());
-            }
+            case "REJECT" -> newStatus = "REJECTED";
+            case "RETURN" -> newStatus = "RETURNED";
             case "APPROVE" -> {
-                long total = countSteps(requestId);
-                if (req.getCurrentStep() >= total) {
-                    req.setStatus("APPROVED");
+                ApprovalStep next = nextOpenStep(req);
+                if (next == null) {
+                    newStatus = "APPROVED";
+                    newStepNo = null;
                 } else {
-                    req.setCurrentStep(req.getCurrentStep() + 1);
+                    newStatus = "PENDING";
+                    newStepNo = next.getStepNo();
                 }
             }
+            default -> throw new BusinessException("审批动作非法");
         }
-        requestMapper.updateById(req);
+
+        LambdaUpdateWrapper<LeaveRequest> reqWrapper = new LambdaUpdateWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getId, req.getId())
+                .eq(LeaveRequest::getStatus, "PENDING")
+                .set(LeaveRequest::getStatus, newStatus)
+                .set(LeaveRequest::getCurrentStepNo, newStepNo);
+        int reqRows = requestMapper.update(null, reqWrapper);
+        if (reqRows == 0) {
+            throw new BusinessException(409, "申请状态已变更，请刷新后重试");
+        }
+        audit(me, "LEAVE_APPROVE_" + action, req.getId(), "SUCCESS",
+                "节点 " + step.getStepNo() + " 处理为 " + action);
     }
+
+    // ===================== 撤销 / 归档 =====================
 
     /** 请假开始前撤销。 */
     @Transactional
-    public void revoke(LoginUser user, Long requestId) {
-        LeaveRequest req = requestMapper.selectById(requestId);
-        if (req == null) throw new BusinessException("申请不存在");
-        if (!req.getStudentId().equals(user.getUserId())) throw new BusinessException(403, "只能撤销本人申请");
+    public void revoke(LoginUser login, Long requestId) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        if (!req.getStudentId().equals(me.getId())) {
+            throw new BusinessException(403, "只能撤销本人申请");
+        }
         if (!List.of("PENDING", "APPROVED").contains(req.getStatus())) {
-            throw new BusinessException("当前状态不可撤销");
+            throw new BusinessException(409, "当前状态不可撤销");
         }
-        if (!req.getStartTime().isAfter(LocalDateTime.now())) {
-            throw new BusinessException("请假已开始，不能撤销");
+        LeaveRequestRevision rev = revisionOf(req);
+        if (rev == null || !rev.getStartTime().isAfter(now())) {
+            throw new BusinessException(409, "请假已开始，不能撤销");
         }
-        req.setStatus("REVOKED");
-        requestMapper.updateById(req);
+        int rows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getId, req.getId())
+                .in(LeaveRequest::getStatus, List.of("PENDING", "APPROVED"))
+                .set(LeaveRequest::getStatus, "REVOKED"));
+        if (rows == 0) {
+            throw new BusinessException(409, "申请状态已变更，请刷新后重试");
+        }
+        audit(me, "LEAVE_REVOKE", req.getId(), "SUCCESS", "开始前撤销");
     }
 
-    /** 返校销假登记。 */
+    /** 归档已销假申请，仅管理员。 */
     @Transactional
-    public void checkIn(LoginUser user, Long requestId) {
-        LeaveRequest req = requestMapper.selectById(requestId);
-        if (req == null) throw new BusinessException("申请不存在");
-        if (!req.getStudentId().equals(user.getUserId()) && !"TEACHER".equals(user.getRole())
-                && !"ADMIN".equals(user.getRole())) {
-            throw new BusinessException(403, "无权办理该销假");
+    public void archive(LoginUser login, Long requestId) {
+        SysUser me = requireCurrentUser(login);
+        if (!scopeService.hasRole(me.getId(), "ADMIN")) {
+            throw new BusinessException(403, "仅管理员可归档");
+        }
+        LeaveRequest req = mustGet(requestId);
+        if (!"COMPLETED".equals(req.getStatus())) {
+            throw new BusinessException(409, "仅已销假申请可归档");
+        }
+        int rows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getId, req.getId())
+                .eq(LeaveRequest::getStatus, "COMPLETED")
+                .set(LeaveRequest::getStatus, "ARCHIVED"));
+        if (rows == 0) {
+            throw new BusinessException(409, "申请状态已变更，请刷新后重试");
+        }
+        audit(me, "LEAVE_ARCHIVE", req.getId(), "SUCCESS", "销假完成后归档");
+    }
+
+    // ===================== 销假 =====================
+
+    /** 阶段一：学生本人确认返校。 */
+    @Transactional
+    public Map<String, Object> confirmReturn(LoginUser login, Long requestId, CheckInDto dto) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        if (!req.getStudentId().equals(me.getId())) {
+            throw new BusinessException(403, "只能由本人确认返校");
         }
         if (!List.of("APPROVED", "ON_LEAVE").contains(req.getStatus())) {
-            throw new BusinessException("当前状态不可销假");
+            throw new BusinessException(409, "当前状态不可办理销假");
         }
-        req.setStatus("COMPLETED");
-        requestMapper.updateById(req);
+        LocalDateTime reported = dto.getActualReturnTime();
+        if (reported.isAfter(now())) {
+            throw new BusinessException("返校时间不能晚于当前时间");
+        }
+        ReturnRecord existing = recordOf(req.getId());
+        if (existing != null) {
+            throw new BusinessException(409, "该申请已存在销假记录，请勿重复提交");
+        }
+        ReturnRecord record = new ReturnRecord();
+        record.setRequestId(req.getId());
+        record.setStatus("WAITING_COUNSELOR");
+        record.setVerificationMode("STUDENT_AND_COUNSELOR");
+        record.setStudentReportedReturnTime(reported);
+        record.setStudentConfirmedBy(me.getId());
+        record.setStudentConfirmedAt(now());
+        record.setStudentNote(dto.getNote());
+        record.setCreatedBy(me.getId());
+        record.setVersion(0L);
+        try {
+            recordMapper.insert(record);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(409, "该申请已存在销假记录，请勿重复提交");
+        }
+        appendEvent(record, "STUDENT_CONFIRMED", me, null, reported, dto.getNote());
+        audit(me, "CHECKIN_STUDENT_CONFIRMED", req.getId(), "SUCCESS", "学生确认返校，等待辅导员核验");
+        Map<String, Object> data = new HashMap<>();
+        data.put("returnRecordId", record.getId());
+        data.put("status", record.getStatus());
+        return data;
     }
 
-    /** 归档（已完成且销假的申请）。 */
+    /** 阶段二：所属班级辅导员核验。 */
     @Transactional
-    public void archive(LoginUser user, Long requestId) {
-        LeaveRequest req = requestMapper.selectById(requestId);
-        if (req == null) throw new BusinessException("申请不存在");
-        if (!"COMPLETED".equals(req.getStatus())) throw new BusinessException("仅已销假申请可归档");
-        req.setArchived(1);
-        req.setStatus("ARCHIVED");
-        requestMapper.updateById(req);
+    public Map<String, Object> verifyReturn(LoginUser login, Long requestId, VerifyReturnDto dto) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        if (!List.of("APPROVED", "ON_LEAVE").contains(req.getStatus())) {
+            throw new BusinessException(409, "当前状态不可办理销假");
+        }
+        LeaveRequestRevision rev = revisionOf(req);
+        Long classId = rev == null ? null : rev.getClassIdSnapshot();
+        if (!scopeService.isCounselorOf(me.getId(), classId)) {
+            throw new BusinessException(403, "仅该班级辅导员可核验");
+        }
+        ReturnRecord record = recordOf(req.getId());
+        if (record == null) {
+            throw new BusinessException(409, "尚无待核验的销假记录");
+        }
+        if (!List.of("WAITING_COUNSELOR", "FOLLOW_UP").contains(record.getStatus())) {
+            throw new BusinessException(409, "该销假记录已处理");
+        }
+        if (record.getStudentConfirmedBy() == null || record.getStudentConfirmedAt() == null) {
+            throw new BusinessException(409, "记录缺少学生确认信息，不可核验");
+        }
+        if (!record.getStudentConfirmedBy().equals(req.getStudentId())) {
+            throw new BusinessException(409, "记录确认人与申请学生不一致，不可核验");
+        }
+        String result = dto.getResult();
+        if (!List.of("RETURNED", "NOT_RETURNED", "UNABLE_TO_VERIFY", "DATE_DISCREPANCY").contains(result)) {
+            throw new BusinessException("核验结果非法");
+        }
+        LocalDateTime verifiedTime = dto.getVerifiedReturnTime();
+        if ("RETURNED".equals(result) && verifiedTime == null) {
+            throw new BusinessException("确认已返校必须提供核实返校时间");
+        }
+        if (verifiedTime != null && verifiedTime.isAfter(now())) {
+            throw new BusinessException("核实返校时间不能晚于当前时间");
+        }
+
+        boolean completed = "RETURNED".equals(result);
+        ReturnRecord update = new ReturnRecord();
+        update.setId(record.getId());
+        update.setVerificationResult(result);
+        update.setCounselorId(me.getId());
+        update.setCounselorVerifiedAt(now());
+        update.setCounselorNote(dto.getNote());
+        update.setStatus(completed ? "COMPLETED" : "FOLLOW_UP");
+        update.setVersion(record.getVersion() == null ? 1L : record.getVersion() + 1);
+        if (completed) {
+            update.setActualReturnTime(verifiedTime);
+        }
+        int rows = recordMapper.update(update, new LambdaUpdateWrapper<ReturnRecord>()
+                .eq(ReturnRecord::getId, record.getId())
+                .eq(ReturnRecord::getVersion, record.getVersion())
+                .in(ReturnRecord::getStatus, List.of("WAITING_COUNSELOR", "FOLLOW_UP")));
+        if (rows == 0) {
+            throw new BusinessException(409, "销假记录已被处理，请勿重复操作");
+        }
+        if (completed) {
+            int reqRows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                    .eq(LeaveRequest::getId, req.getId())
+                    .in(LeaveRequest::getStatus, List.of("APPROVED", "ON_LEAVE"))
+                    .set(LeaveRequest::getStatus, "COMPLETED"));
+            if (reqRows == 0) {
+                throw new BusinessException(409, "申请状态已变更，请刷新后重试");
+            }
+        }
+        appendEvent(record, completed ? "COUNSELOR_VERIFIED" : "FOLLOW_UP_RECORDED", me, result,
+                verifiedTime != null ? verifiedTime : record.getStudentReportedReturnTime(), dto.getNote());
+        if (completed) {
+            appendEvent(record, "RETURN_COMPLETED", me, result, verifiedTime, null);
+        }
+        audit(me, completed ? "CHECKIN_COUNSELOR_VERIFIED" : "CHECKIN_FOLLOW_UP", req.getId(), "SUCCESS",
+                completed ? "辅导员确认已返校，销假完成" : "辅导员登记跟进结果，申请未结案");
+        Map<String, Object> data = new HashMap<>();
+        data.put("returnRecordId", record.getId());
+        data.put("status", update.getStatus());
+        if (completed) {
+            data.put("requestStatus", "COMPLETED");
+        }
+        return data;
     }
 
-    public LeaveRequest detail(Long requestId) {
+    /** 销假进度：本人或该班级辅导员可读。 */
+    public Map<String, Object> checkInProgress(LoginUser login, Long requestId) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        LeaveRequestRevision rev = revisionOf(req);
+        boolean own = req.getStudentId().equals(me.getId());
+        boolean counselor = !own && scopeService.isCounselorOf(me.getId(),
+                rev == null ? null : rev.getClassIdSnapshot());
+        if (!own && !counselor) {
+            throw new BusinessException(403, "无权查看销假进度");
+        }
+        ReturnRecord record = recordOf(req.getId());
+        Map<String, Object> m = new HashMap<>();
+        m.put("requestId", req.getId());
+        if (record == null) {
+            m.put("status", null);
+            return m;
+        }
+        m.put("returnRecordId", record.getId());
+        m.put("status", record.getStatus());
+        m.put("studentReportedReturnTime", record.getStudentReportedReturnTime());
+        m.put("studentConfirmedAt", record.getStudentConfirmedAt());
+        m.put("verificationResult", record.getVerificationResult());
+        m.put("counselorId", record.getCounselorId());
+        m.put("counselorVerifiedAt", record.getCounselorVerifiedAt());
+        if (counselor) {
+            m.put("events", eventsOf(record.getId()));
+        }
+        return m;
+    }
+
+    /** 辅导员销假待办：仅本人所带班级，有界分页。 */
+    public Map<String, Object> checkInPending(LoginUser login, Integer pageParam, Integer pageSizeParam) {
+        SysUser me = requireCurrentUser(login);
+        int page = pageParam == null ? 1 : pageParam;
+        int pageSize = pageSizeParam == null ? 20 : pageSizeParam;
+        if (page < 1 || pageSize < 1 || pageSize > 100) {
+            throw new BusinessException(400, "分页参数非法");
+        }
+        long offset = (long) (page - 1) * pageSize;
+        if (offset > 10_000_000L) {
+            throw new BusinessException(400, "分页页码超出范围");
+        }
+        Set<Long> classIds = scopeService.classIds(me.getId());
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (!scopeService.hasRole(me.getId(), "COUNSELOR") || classIds.isEmpty()) {
+            data.put("items", List.of());
+            data.put("page", page);
+            data.put("pageSize", pageSize);
+            data.put("total", 0L);
+            return data;
+        }
+        data.put("items", recordMapper.selectCheckInPending(new ArrayList<>(classIds), offset, pageSize));
+        data.put("page", page);
+        data.put("pageSize", pageSize);
+        data.put("total", recordMapper.countCheckInPending(new ArrayList<>(classIds)));
+        return data;
+    }
+
+    // ===================== 内部：路由与视图 =====================
+
+    /** 自然日含首尾：同日为 1 天，周末与法定节假日不扣除。 */
+    private int naturalDays(LocalDateTime start, LocalDateTime end) {
+        return (int) (ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1);
+    }
+
+    /** 命中当前时长区间的审批规则；区间按 min/max 与含边界标记判断。 */
+    private ApprovalRule routeRule(int days, Long leaveTypeId) {
+        LocalDateTime now = now();
+        List<ApprovalRule> rules = ruleMapper.selectList(new LambdaQueryWrapper<ApprovalRule>()
+                .eq(ApprovalRule::getEnabled, 1)
+                .and(w -> w.isNull(ApprovalRule::getLeaveTypeId).or()
+                        .eq(ApprovalRule::getLeaveTypeId, leaveTypeId))
+                .le(ApprovalRule::getEffectiveFrom, now)
+                .and(w -> w.isNull(ApprovalRule::getEffectiveTo)
+                        .or().gt(ApprovalRule::getEffectiveTo, now)));
+        return rules.stream()
+                .filter(r -> inRange(r, days))
+                .sorted(Comparator.comparing(ApprovalRule::getMinDays).reversed()
+                        .thenComparing(Comparator.comparing(ApprovalRule::getRuleSetVersion).reversed()))
+                .findFirst()
+                .orElseThrow(() -> new BusinessException(400, "没有匹配当前请假时长的审批规则"));
+    }
+
+    private boolean inRange(ApprovalRule rule, int days) {
+        boolean minOk = Integer.valueOf(1).equals(rule.getMinInclusive())
+                ? days >= rule.getMinDays()
+                : days > rule.getMinDays();
+        if (!minOk) {
+            return false;
+        }
+        if (rule.getMaxDays() == null) {
+            return true;
+        }
+        return Integer.valueOf(1).equals(rule.getMaxInclusive())
+                ? days <= rule.getMaxDays()
+                : days < rule.getMaxDays();
+    }
+
+    private String roleCodeOf(Long roleId) {
+        if (roleId == null) {
+            return null;
+        }
+        SysRole role = roleMapper.selectById(roleId);
+        return role == null ? null : role.getRoleCode();
+    }
+
+    private List<Map<String, Object>> toViews(List<LeaveRequest> list, SysUser me) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (LeaveRequest req : list) {
+            out.add(viewOf(req, revisionOf(req), me));
+        }
+        return out;
+    }
+
+    private Map<String, Object> viewOf(LeaveRequest req, LeaveRequestRevision rev, SysUser me) {
+        boolean own = req.getStudentId().equals(me.getId());
+        ApprovalStep current = own ? null : currentStepOf(req);
+        Long classId = rev == null ? null : rev.getClassIdSnapshot();
+        // 原因可见性只由“本人 / 本班辅导员 / 当前节点且该节点允许看原因”三种身份决定，
+        // 不借用其他层级节点的 visible_reason 标记。
+        boolean counselorOfClass = !own && scopeService.isCounselorOf(me.getId(), classId);
+        boolean handlerOfStep = !own && current != null && Integer.valueOf(1).equals(current.getVisibleReason())
+                && scopeService.canHandleStep(me.getId(), current.getApproverRoleCodeSnapshot(),
+                        current.getAssignedUserId(), classId,
+                        rev == null ? null : rev.getCollegeIdSnapshot());
+        boolean reasonVisible = own || counselorOfClass || handlerOfStep;
+        Map<String, Object> m = new HashMap<>();
+        m.put("id", req.getId());
+        m.put("requestNo", req.getRequestNo());
+        m.put("studentId", req.getStudentId());
+        m.put("status", req.getStatus());
+        m.put("currentStep", req.getCurrentStepNo());
+        m.put("roundNo", req.getCurrentRoundNo());
+        m.put("parentId", req.getParentRequestId());
+        m.put("createdAt", req.getCreatedAt());
+        if (rev != null) {
+            m.put("studentName", rev.getStudentNameSnapshot());
+            m.put("className", rev.getClassNameSnapshot());
+            m.put("leaveTypeId", rev.getLeaveTypeId());
+            m.put("typeName", rev.getLeaveTypeNameSnapshot());
+            m.put("startTime", rev.getStartTime());
+            m.put("endTime", rev.getEndTime());
+            m.put("days", rev.getDurationDays());
+            m.put("periodCount", rev.getPeriodCount());
+            m.put("reason", reasonVisible ? decryptReason(rev) : null);
+        }
+        m.put("rejectReason", lastRejectComment(req.getId()));
+        return m;
+    }
+
+    private String decryptReason(LeaveRequestRevision rev) {
+        ReasonCipherService cipher = cipherProvider.getIfAvailable();
+        if (cipher == null || rev.getReasonCiphertext() == null) {
+            return null;
+        }
+        try {
+            byte[] plain = cipher.decrypt(
+                    new ReasonCipherService.Ciphertext(rev.getReasonCiphertext(), rev.getReasonNonce()),
+                    rev.getRequestId(), rev.getRevisionNo());
+            return new String(plain, StandardCharsets.UTF_8);
+        } catch (RuntimeException e) {
+            // 单条密文无法解密（如演示密钥更换过）时只隐藏该条原因，
+            // 不因一条历史数据让整个列表或详情接口失败。
+            return null;
+        }
+    }
+
+    private String lastRejectComment(Long requestId) {
+        List<ApprovalStep> acted = stepMapper.selectList(new LambdaQueryWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getRequestId, requestId)
+                .in(ApprovalStep::getAction, List.of("REJECT", "RETURN"))
+                .orderByDesc(ApprovalStep::getActedAt));
+        return acted.isEmpty() ? null : acted.get(0).getComment();
+    }
+
+    private List<ApprovalStep> stepsOf(Long requestId, Integer roundNo) {
+        return stepMapper.selectList(new LambdaQueryWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getRequestId, requestId)
+                .eq(roundNo != null, ApprovalStep::getRoundNo, roundNo)
+                .orderByAsc(ApprovalStep::getRoundNo)
+                .orderByAsc(ApprovalStep::getStepNo));
+    }
+
+    private ApprovalStep currentStepOf(LeaveRequest req) {
+        if (req.getCurrentStepNo() == null) {
+            return null;
+        }
+        return stepMapper.selectOne(new LambdaQueryWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getRequestId, req.getId())
+                .eq(ApprovalStep::getRoundNo, req.getCurrentRoundNo())
+                .eq(ApprovalStep::getStepNo, req.getCurrentStepNo())
+                .isNull(ApprovalStep::getAction)
+                .last("limit 1"));
+    }
+
+    private ApprovalStep nextOpenStep(LeaveRequest req) {
+        return stepMapper.selectOne(new LambdaQueryWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getRequestId, req.getId())
+                .eq(ApprovalStep::getRoundNo, req.getCurrentRoundNo())
+                .gt(ApprovalStep::getStepNo, req.getCurrentStepNo())
+                .isNull(ApprovalStep::getAction)
+                .orderByAsc(ApprovalStep::getStepNo)
+                .last("limit 1"));
+    }
+
+    private LeaveRequestRevision revisionOf(LeaveRequest req) {
+        if (req.getCurrentRevisionNo() == null) {
+            return null;
+        }
+        return revisionMapper.selectOne(new LambdaQueryWrapper<LeaveRequestRevision>()
+                .eq(LeaveRequestRevision::getRequestId, req.getId())
+                .eq(LeaveRequestRevision::getRevisionNo, req.getCurrentRevisionNo())
+                .last("limit 1"));
+    }
+
+    private ReturnRecord recordOf(Long requestId) {
+        return recordMapper.selectOne(new LambdaQueryWrapper<ReturnRecord>()
+                .eq(ReturnRecord::getRequestId, requestId));
+    }
+
+    private List<Map<String, Object>> eventsOf(Long returnRecordId) {
+        List<ReturnRecordEvent> events = eventMapper.selectList(new LambdaQueryWrapper<ReturnRecordEvent>()
+                .eq(ReturnRecordEvent::getReturnRecordId, returnRecordId)
+                .orderByAsc(ReturnRecordEvent::getOccurredAt));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (ReturnRecordEvent e : events) {
+            Map<String, Object> em = new HashMap<>();
+            em.put("eventType", e.getEventType());
+            em.put("result", e.getResult());
+            em.put("reportedReturnTime", e.getReportedReturnTime());
+            em.put("note", e.getNote());
+            em.put("occurredAt", e.getOccurredAt());
+            em.put("operatorRole", e.getOperatorRoleCode());
+            out.add(em);
+        }
+        return out;
+    }
+
+    private void assertCanView(SysUser me, LeaveRequest req, LeaveRequestRevision rev) {
+        if (req.getStudentId().equals(me.getId())) {
+            return;
+        }
+        Long classId = rev == null ? null : rev.getClassIdSnapshot();
+        Long collegeId = rev == null ? null : rev.getCollegeIdSnapshot();
+        ApprovalStep current = currentStepOf(req);
+        if (current != null && scopeService.canHandleStep(me.getId(),
+                current.getApproverRoleCodeSnapshot(), current.getAssignedUserId(), classId, collegeId)) {
+            return;
+        }
+        if (scopeService.isCounselorOf(me.getId(), classId)) {
+            return;
+        }
+        if (scopeService.hasRole(me.getId(), "ADMIN")) {
+            return;
+        }
+        throw new BusinessException(403, "无权查看该申请");
+    }
+
+    private SysUser requireCurrentUser(LoginUser login) {
+        SysUser me = userMapper.selectById(login.getUserId());
+        if (me == null || (me.getEnabled() != null && me.getEnabled() == 0)) {
+            throw new BusinessException(401, "账号不可用或登录已过期");
+        }
+        return scopeService.enrich(me);
+    }
+
+    private LeaveRequest mustGet(Long requestId) {
         LeaveRequest req = requestMapper.selectById(requestId);
-        if (req == null) throw new BusinessException("申请不存在");
+        if (req == null) {
+            throw new BusinessException("申请不存在");
+        }
         return req;
     }
 
-    public List<ApprovalStep> steps(Long requestId) {
-        return stepMapper.selectList(
-                new LambdaQueryWrapper<ApprovalStep>()
-                        .eq(ApprovalStep::getRequestId, requestId)
-                        .orderByAsc(ApprovalStep::getStepNo));
-    }
-
-    private long countSteps(Long requestId) {
-        return stepMapper.selectCount(
-                new LambdaQueryWrapper<ApprovalStep>().eq(ApprovalStep::getRequestId, requestId));
+    private ReasonCipherService requireCipher() {
+        ReasonCipherService cipher = cipherProvider.getIfAvailable();
+        if (cipher == null) {
+            throw new BusinessException(503, "原因加密未配置：请以 demo profile 启动并提供 DEMO_REASON_KEY_V1");
+        }
+        return cipher;
     }
 
     private String generateNo() {
-        return "LV" + System.currentTimeMillis();
+        return "LV" + LocalDateTime.now(clock).format(NO_FORMAT)
+                + String.format("%04d", ThreadLocalRandom.current().nextInt(10000));
     }
 
-    private BigDecimal calcDays(LocalDateTime start, LocalDateTime end) {
-        long minutes = Duration.between(start, end).toMinutes();
-        if (minutes <= 0) return BigDecimal.ONE;
-        BigDecimal days = BigDecimal.valueOf(minutes)
-                .divide(BigDecimal.valueOf(60 * 24), 1, RoundingMode.UP);
-        return days.max(BigDecimal.ONE);
+    private void appendEvent(ReturnRecord record, String eventType, SysUser me, String result,
+                             LocalDateTime time, String note) {
+        ReturnRecordEvent event = new ReturnRecordEvent();
+        event.setReturnRecordId(record.getId());
+        event.setEventType(eventType);
+        event.setOperatorId(me == null ? null : me.getId());
+        event.setOperatorRoleCode(me == null ? null : me.getRoleCode());
+        event.setResult(result);
+        event.setReportedReturnTime(time);
+        event.setNote(note);
+        event.setOccurredAt(now());
+        eventMapper.insert(event);
     }
 
-    private List<Map<String, Object>> toViewList(List<LeaveRequest> list, boolean maskOther) {
-        return list.stream().map(req -> {
-            Map<String, Object> m = new HashMap<>();
-            m.put("id", req.getId());
-            m.put("requestNo", req.getRequestNo());
-            m.put("leaveTypeId", req.getLeaveTypeId());
-            m.put("startTime", req.getStartTime());
-            m.put("endTime", req.getEndTime());
-            m.put("days", req.getDays());
-            m.put("status", req.getStatus());
-            m.put("currentStep", req.getCurrentStep());
-            m.put("parentId", req.getParentId());
-            m.put("rejectReason", req.getRejectReason());
-            m.put("createdAt", req.getCreatedAt());
-            LeaveType type = typeMapper.selectById(req.getLeaveTypeId());
-            m.put("typeName", type == null ? "" : type.getName());
-            // 原因按权限脱敏：非本人视图不返回原始原因（最小化原则）
-            m.put("reason", maskOther || true ? req.getReason() : "");
-            return m;
-        }).toList();
+    /** 审计：detail 以 JSON 存储，键值固定，避免把自由文本拼进 JSON 造成非法内容。 */
+    private void audit(SysUser me, String actionCode, Long targetId, String result, String note) {
+        AuditLog log = new AuditLog();
+        log.setOperatorId(me == null ? null : me.getId());
+        log.setOperatorRoleCode(me == null ? null : me.getRoleCode());
+        log.setActionCode(actionCode);
+        log.setTargetType("LEAVE_REQUEST");
+        log.setTargetId(targetId);
+        log.setResult(result);
+        if (note != null) {
+            try {
+                log.setDetailJson(objectMapper.writeValueAsString(Map.of("note", note)));
+            } catch (Exception e) {
+                log.setDetailJson(null);
+            }
+        }
+        log.setOccurredAt(now());
+        auditLogMapper.insert(log);
+    }
+
+    /** 供测试与后续切片复用：判断两个请求是否同一学生（续假归属校验）。 */
+    static boolean sameStudent(LeaveRequest a, LeaveRequest b) {
+        return a != null && b != null && Objects.equals(a.getStudentId(), b.getStudentId());
     }
 }

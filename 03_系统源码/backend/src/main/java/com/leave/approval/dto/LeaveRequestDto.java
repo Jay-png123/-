@@ -1,5 +1,6 @@
 package com.leave.approval.dto;
 
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 
@@ -22,6 +23,11 @@ public class LeaveRequestDto {
     /** 续假时关联的原申请ID，首次申请为空。 */
     private Long parentId;
 
+    /** 申请人单独填报的课表节次数；非负整数，不由天数推算，不参与审批路由。 */
+    @NotNull(message = "节数不能为空")
+    @Min(value = 0, message = "节数必须为非负整数")
+    private Integer periodCount;
+
     public Long getLeaveTypeId() { return leaveTypeId; }
     public void setLeaveTypeId(Long leaveTypeId) { this.leaveTypeId = leaveTypeId; }
     public LocalDateTime getStartTime() { return startTime; }
@@ -32,4 +38,6 @@ public class LeaveRequestDto {
     public void setReason(String reason) { this.reason = reason; }
     public Long getParentId() { return parentId; }
     public void setParentId(Long parentId) { this.parentId = parentId; }
+    public Integer getPeriodCount() { return periodCount; }
+    public void setPeriodCount(Integer periodCount) { this.periodCount = periodCount; }
 }

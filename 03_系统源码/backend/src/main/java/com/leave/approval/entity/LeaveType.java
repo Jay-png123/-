@@ -13,6 +13,7 @@ public class LeaveType {
     private String code;
     private String name;
     private Integer needAttachment;
+    private Integer enabled;
     private Integer sortNo;
 
     public Long getId() { return id; }
@@ -23,6 +24,8 @@ public class LeaveType {
     public void setName(String name) { this.name = name; }
     public Integer getNeedAttachment() { return needAttachment; }
     public void setNeedAttachment(Integer needAttachment) { this.needAttachment = needAttachment; }
+    public Integer getEnabled() { return enabled; }
+    public void setEnabled(Integer enabled) { this.enabled = enabled; }
     public Integer getSortNo() { return sortNo; }
     public void setSortNo(Integer sortNo) { this.sortNo = sortNo; }
 }
