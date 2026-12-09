@@ -14,6 +14,9 @@
         <template v-if="isCounselor">
           <el-menu-item index="/check-in-pending"><el-icon><Clock /></el-icon><span>销假待办</span></el-menu-item>
         </template>
+        <template v-if="isAdmin">
+          <el-menu-item index="/admin"><el-icon><Setting /></el-icon><span>管理</span></el-menu-item>
+        </template>
       </el-menu>
     </el-aside>
     <el-container>
@@ -39,6 +42,7 @@ const isStudent = computed(() => store.role === 'STUDENT')
 /** 审批角色：辅导员按所带班级，学院领导/院长/党政联席会按学院；管理员可查看但无审批节点。 */
 const isApprover = computed(() => ['COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'].includes(store.role))
 const isCounselor = computed(() => store.role === 'COUNSELOR')
+const isAdmin = computed(() => store.role === 'ADMIN')
 const active = computed(() => route.path)
 const roleLabel = computed(() => ({
   STUDENT: '学生',

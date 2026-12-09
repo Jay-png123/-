@@ -16,7 +16,8 @@ const routes = [
         component: () => import('../views/Pending.vue'),
         meta: { title: '审批待办', roles: ['COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'] }
       },
-      { path: 'check-in-pending', component: () => import('../views/CheckInPending.vue'), meta: { title: '销假待办', roles: ['COUNSELOR'] } }
+      { path: 'check-in-pending', component: () => import('../views/CheckInPending.vue'), meta: { title: '销假待办', roles: ['COUNSELOR'] } },
+      { path: 'admin', component: () => import('../views/Admin.vue'), meta: { title: '管理', roles: ['ADMIN'] } }
     ]
   }
 ]
