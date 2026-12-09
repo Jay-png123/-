@@ -16,13 +16,13 @@
       </div>
 
       <el-descriptions :column="2" border class="detail">
+        <el-descriptions-item label="姓名">{{ info.realName || '—' }}</el-descriptions-item>
         <el-descriptions-item v-if="isStudent" label="学号">{{ info.studentNo || '—' }}</el-descriptions-item>
         <el-descriptions-item v-else :label="idLabel">{{ idValue }}</el-descriptions-item>
-        <el-descriptions-item label="角色">{{ info.roleNames?.join('、') || '—' }}</el-descriptions-item>
         <el-descriptions-item v-if="isStudent" label="学院">{{ info.collegeName || '—' }}</el-descriptions-item>
         <el-descriptions-item v-if="isStudent" label="年级">{{ info.grade ? info.grade + ' 级' : '—' }}</el-descriptions-item>
         <el-descriptions-item v-if="isStudent" label="班级" :span="2">{{ info.className || '—' }}</el-descriptions-item>
-        <el-descriptions-item v-if="!isStudent && info.phone" label="联系电话">{{ info.phone }}</el-descriptions-item>
+        <el-descriptions-item v-if="!isStudent && info.phone" label="联系电话" :span="2">{{ info.phone }}</el-descriptions-item>
       </el-descriptions>
     </el-card>
 
