@@ -188,9 +188,9 @@ if (-not $NoFrontend) {
     Write-Host '前端已启动：http://localhost:5173'
 }
 
-Step '演示账号（口令 = 用户名，均为虚构数据）'
+Step '演示账号（默认密码均为 12345678，均为虚构数据）'
 Write-Host @'
-  学生    student1 / student2 / student3（也可用学号 2024001001 登录）
+  学生    2024001001 / 2024001002 / 2024002003（学号即账号）
   辅导员  teacher1（软件工程2401班） / teacher2（2402班）
   院领导  leader1（审批 4-7 天） / dean1（8-14 天） / committee1（15-42 天）
   任课教师 teacher3（我的课程，按课表看请假学生）

@@ -33,15 +33,15 @@ INSERT INTO sys_role (id, role_code, role_name, enabled) VALUES
 
 -- ---------- 账号（口令均为用户名本身，仅演示） ----------
 INSERT INTO sys_user (id, username, password_hash, real_name, student_no, enabled) VALUES
-(1, 'student1',   '$2a$10$XR/Kc/x0HyqR05wJNAouJ.fgSEgljX9H/PwWPDHw.vCMOS2CCG7KW', '张伟',     '2024001001', 1),
-(2, 'teacher1',   '$2a$10$0ggipp84dHuKs6paxB8p1uP/ZiVMT62WDZF2m7rSAiuF09N9mGSfa', '李娜', NULL, 1),
-(3, 'leader1',    '$2a$10$In.8cF.6GR74eEWWZyvtMOKm7U/qTl4gQiKV71Fnj0ufTHVUxH5SC', '王建国', NULL, 1),
-(4, 'dean1',      '$2a$10$p/NFxwjeLg4X0qbjp8VEXupH2rsMxwhiMJ91DJ.djonfAwaI8rXI2', '赵敏',   NULL, 1),
-(5, 'committee1', '$2a$10$vxp34d1UyToxYfKH.HqpEugUyeODaHJ7/YGOh2PVkBpElziXO826e', '党政联席会', NULL, 1),
-(6, 'admin1',     '$2a$10$BS4HLhMZ.kGSZUGZFK1HaeRS3PMGaIKTMhFMXU57vei/hIqyRl1Gq', '系统管理员', NULL, 1),
-(7, 'student2',   '$2a$10$EAhW6ZsBJSYDD2XVHVEk3Oz0w3UN9PAjBO4/0ApDIffZbOGjVrkHq', '陈晓东',   '2024001002', 1),
-(8, 'teacher2',   '$2a$10$Il0EahREgPKZ4rD5rCI2TeUTxwcdPPS7tLJryh2xDYK3norwRJ6OS', '孙丽', NULL, 1),
-(9, 'student3',   '$2a$10$5TZYm1fWqNye5Tm.gpib2erBQJ5brGxnLZ1vJoFl8CN4Ullt8lu8e', '周涛',     '2024002003', 1);
+(1, '2024001001',   '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '张伟',     '2024001001', 1),
+(2, 'teacher1',   '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '李娜', NULL, 1),
+(3, 'leader1',    '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '王建国', NULL, 1),
+(4, 'dean1',      '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '赵敏',   NULL, 1),
+(5, 'committee1', '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '党政联席会', NULL, 1),
+(6, 'admin1',     '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '系统管理员', NULL, 1),
+(7, '2024001002',   '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '陈晓东',   '2024001002', 1),
+(8, 'teacher2',   '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '孙丽', NULL, 1),
+(9, '2024002003',   '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '周涛',     '2024002003', 1);
 
 -- ---------- 角色授予 ----------
 INSERT INTO sys_user_role (id, user_id, role_id, effective_from) VALUES
@@ -95,8 +95,8 @@ INSERT INTO sys_role (id, role_code, role_name, enabled) VALUES
 (8, 'DORM',    '查寝人员', 1);
 
 INSERT INTO sys_user (id, username, password_hash, real_name, student_no, enabled) VALUES
-(10, 'teacher3', '$2a$10$LdmiwAPqcKuIKnf5eZkNT.SmQVK/WTmCCzQ.Lu3rvkTzr7Yj1fKZm', '张启明', NULL, 1),
-(11, 'dorm1',    '$2a$10$YkYuGPpD0aRIS7aLeoa57.tHsyDx2cIYObe2na7HfuceYXo2sTl3K', '吴海燕', NULL, 1);
+(10, 'teacher3', '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '张启明', NULL, 1),
+(11, 'dorm1',    '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '吴海燕', NULL, 1);
 
 INSERT INTO sys_user_role (id, user_id, role_id, effective_from) VALUES
 (10, 10, 7, '2020-01-01 00:00:00'),

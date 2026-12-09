@@ -9,9 +9,12 @@
             <el-tag v-for="(r, i) in info.roleNames" :key="i" size="small" class="role">{{ r }}</el-tag>
           </div>
           <div class="meta">
-            <span v-if="info.studentNo">学号 {{ info.studentNo }}</span>
-            <span v-if="info.studentNo" class="dot">·</span>
-            <span>账号 {{ info.username }}</span>
+            <template v-if="info.studentNo">
+              <span>学号 {{ info.studentNo }}</span>
+              <span v-if="info.username !== info.studentNo" class="dot">·</span>
+              <span v-if="info.username !== info.studentNo">账号 {{ info.username }}</span>
+            </template>
+            <span v-else>账号 {{ info.username }}</span>
           </div>
         </div>
         <el-button type="primary" @click="dialog = true">修改密码</el-button>

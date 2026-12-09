@@ -7,7 +7,7 @@ import os
 import random
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "scale_data.sql")
-HASH = "$2a$10$8XHML/IUvZziAa/I1c1G3OBt26DZuMjudxUbFACyzQarWs4sWPEWC"  # 123456
+HASH = "$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2"  # 12345678
 
 COLLEGES = 18
 CLASSES = 430

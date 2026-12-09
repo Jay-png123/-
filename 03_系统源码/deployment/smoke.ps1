@@ -55,7 +55,7 @@ function Api($method, $path, $body, $token) {
 }
 
 function Login($name) {
-    $r = Api 'POST' '/api/auth/login' "{`"username`":`"$name`",`"password`":`"$name`"}" $null
+    $r = Api 'POST' '/api/auth/login' "{`"username`":`"$name`",`"password`":`"12345678`"}" $null
     if ($r.code -ne 0) { throw "登录失败: $name -> $($r.code) $($r.message)" }
     return $r.data.token
 }
@@ -104,7 +104,7 @@ if ($StartServer) {
 
 try {
     Write-Host "`n== 1. 登录与身份 ==" -ForegroundColor Cyan
-    $st = Login 'student1'
+    $st = Login '2024001001'
     $te = Login 'teacher1'
     $ad = Login 'admin1'
     Check '学生/辅导员/管理员均可登录' ($st -and $te -and $ad) 'token 为空'
@@ -138,7 +138,7 @@ try {
 
     Write-Host "`n== 3. 权限隔离 ==" -ForegroundColor Cyan
     $other = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-20T09:00:00",' +
-        '"endTime":"2026-12-21T18:00:00","reason":"越权续假","periodCount":0,"parentId":' + $id3 + '}') (Login 'student2')
+        '"endTime":"2026-12-21T18:00:00","reason":"越权续假","periodCount":0,"parentId":' + $id3 + '}') (Login '2024001002')
     Check '他人申请不能作为续假父单（403）' ($other.code -eq 403) "$($other.code) $($other.message)"
 
     Write-Host "`n== 4. 逐级审批 ==" -ForegroundColor Cyan
@@ -187,7 +187,7 @@ try {
     $dlCode = curl.exe -s -o $outFile -w "%{http_code}" "http://127.0.0.1:8080/api/attachments/$attachmentId" -H "Authorization: Bearer $st" 2>$null
     Check '本人可下载附件' ("$dlCode" -eq '200') "HTTP $dlCode"
 
-    $s2 = Login 'student2'
+    $s2 = Login '2024001002'
     $denyJson = curl.exe -s "http://127.0.0.1:8080/api/attachments/$attachmentId" -H "Authorization: Bearer $s2" 2>$null
     Check '他人下载附件被拒绝（业务码 403）' ($denyJson -match '"code":403') "响应 $denyJson"
 

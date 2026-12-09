@@ -44,10 +44,11 @@ const store = useUserStore()
 const form = reactive({ username: '', password: '' })
 const loading = ref(false)
 
-/** 演示账号与角色一一对应，点击后直接填入账号和同名口令。 */
+/** 演示账号：学生用学号登录，所有账号默认密码均为 12345678。 */
+const DEFAULT_PASSWORD = '12345678'
 const accounts = [
-  { label: '学生', username: 'student1' },
-  { label: '学生(2班)', username: 'student2' },
+  { label: '学生', username: '2024001001' },
+  { label: '学生(2班)', username: '2024001002' },
   { label: '辅导员', username: 'teacher1' },
   { label: '学院领导', username: 'leader1' },
   { label: '院长', username: 'dean1' },
@@ -59,7 +60,7 @@ const accounts = [
 
 function fill(account) {
   form.username = account.username
-  form.password = account.username
+  form.password = DEFAULT_PASSWORD
 }
 
 async function onLogin() {

@@ -20,7 +20,7 @@ mysql -uroot -p leave_approval_scale < scale_data.sql
 |---|---|
 | 学院 | 18 |
 | 班级 | 430 |
-| 学生账号（学号登录，默认密码 123456） | 17,000 |
+| 学生账号（学号即账号，默认密码 12345678） | 17,000 |
 | 教职工账号（辅导员 430 + 院领导/院长 36 + 任课教师 934） | 1,400 |
 | 课程 | 2,000 |
 | 选课记录 | 102,000 |
@@ -31,7 +31,7 @@ mysql -uroot -p leave_approval_scale < scale_data.sql
 
 | 接口 | 响应时间 | 数据量 |
 |---|---|---|
-| 学生登录（学号 + 123456） | 0.9 s（含 BCrypt 与冷启动） | — |
+| 学生登录（学号 + 12345678） | 0.9 s（含 BCrypt 与冷启动） | — |
 | 我的申请 `GET /api/requests/mine` | 74 ms | 每人十余条 |
 | 辅导员待办 `GET /api/requests/pending` | 47 ms | 430 个班级范围 |
 | 教师课程 `GET /api/duty/teacher/schedule` | 109 ms | 2000 门课 |
