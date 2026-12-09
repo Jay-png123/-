@@ -262,6 +262,7 @@ CREATE TABLE leave_request_revision (
     duration_days            INT UNSIGNED NOT NULL,
     duration_policy_version  VARCHAR(40) NOT NULL,
     period_count             INT UNSIGNED NOT NULL,
+    schedule_missing         TINYINT NOT NULL DEFAULT 0 COMMENT '课表数据缺失：1 表示未导入选课',
     leave_courses            VARCHAR(500) NULL COMMENT '请假课程（对齐学校请假单，DDL v1.3 之外的项目增补字段）',
     reason_ciphertext        MEDIUMBLOB NOT NULL,
     reason_nonce             VARBINARY(12) NOT NULL,

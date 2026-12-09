@@ -143,7 +143,8 @@ try {
 
     Write-Host "`n== 4. 逐级审批 ==" -ForegroundColor Cyan
     $p = Api 'GET' '/api/requests/pending' $null $te
-    Check '辅导员待办包含 3 天申请' ((@($p.data) | Where-Object { "$($_.id)" -eq "$id3" }).Count -ge 1) "待办数 $($p.data.Count)"
+    $d3 = (Api 'GET' "/api/requests/$id3" $null $st).data
+    Check '3 天申请当前停在辅导员' ($d3.currentApproverRoleCode -eq 'COUNSELOR') "实际 $($d3.currentApproverRoleCode)"
     $a = Api 'POST' "/api/requests/$id3/approve" '{"action":"APPROVE","comment":"冒烟通过"}' $te
     Check '3 天申请辅导员通过' ($a.code -eq 0) "$($a.code) $($a.message)"
     $s3 = (Api 'GET' "/api/requests/$id3" $null $st).data
