@@ -497,6 +497,10 @@ CREATE TABLE course (
     weekday       TINYINT      NOT NULL,
     start_period  TINYINT      NOT NULL,
     end_period    TINYINT      NOT NULL,
+    classroom     VARCHAR(50)  NULL COMMENT '上课教室',
+    start_week    TINYINT      NULL COMMENT '起始周',
+    end_week      TINYINT      NULL COMMENT '结束周',
+    parity        VARCHAR(4)   NULL DEFAULT 'ALL' COMMENT 'ALL/ODD/EVEN 单双周',
     enabled       TINYINT      NOT NULL DEFAULT 1,
     created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id),
@@ -540,3 +544,24 @@ CREATE TABLE user_building_scope (
     KEY idx_building_scope_role (user_role_id),
     CONSTRAINT fk_building_scope_user_role FOREIGN KEY (user_role_id) REFERENCES sys_user_role (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='查寝人员的楼栋范围';
+
+-- 作息时间：第几节对应几点到几点（学校统一，用于按时间重叠计算受影响节次）
+CREATE TABLE academic_section (
+    period_no  TINYINT     NOT NULL,
+    start_time TIME        NOT NULL,
+    end_time   TIME        NOT NULL,
+    label      VARCHAR(20) NULL,
+    PRIMARY KEY (period_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='作息时间';
+
+-- 学生选课：每个学生的课表可能不同，请假影响面按个人课表计算
+CREATE TABLE student_course (
+    id         BIGINT NOT NULL AUTO_INCREMENT,
+    student_id BIGINT NOT NULL,
+    course_id  BIGINT NOT NULL,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_student_course (student_id, course_id),
+    KEY idx_student_course_course (course_id),
+    CONSTRAINT fk_sc_student FOREIGN KEY (student_id) REFERENCES sys_user (id),
+    CONSTRAINT fk_sc_course FOREIGN KEY (course_id) REFERENCES course (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学生选课（个人课表）';

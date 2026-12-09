@@ -80,6 +80,9 @@ public class LeaveService {
     private final ApprovalStepMapper stepMapper;
     private final ApprovalRuleMapper ruleMapper;
     private final CourseMapper courseMapper;
+    private final com.leave.approval.mapper.StudentCourseMapper studentCourseMapper;
+    private final com.leave.approval.mapper.AcademicSectionMapper sectionMapper;
+    private final com.leave.approval.config.TermCalendar termCalendar;
     private final LeaveTypeMapper typeMapper;
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
@@ -95,6 +98,9 @@ public class LeaveService {
 
     public LeaveService(LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
                         ApprovalStepMapper stepMapper, ApprovalRuleMapper ruleMapper, CourseMapper courseMapper,
+                           com.leave.approval.mapper.StudentCourseMapper studentCourseMapper,
+                           com.leave.approval.mapper.AcademicSectionMapper sectionMapper,
+                           com.leave.approval.config.TermCalendar termCalendar,
                         LeaveTypeMapper typeMapper, SysUserMapper userMapper, SysRoleMapper roleMapper,
                         ReturnRecordMapper recordMapper, ReturnRecordEventMapper eventMapper,
                         OrgClassMapper orgClassMapper, OrgCollegeMapper orgCollegeMapper,
@@ -106,6 +112,9 @@ public class LeaveService {
         this.stepMapper = stepMapper;
         this.ruleMapper = ruleMapper;
         this.courseMapper = courseMapper;
+        this.studentCourseMapper = studentCourseMapper;
+        this.sectionMapper = sectionMapper;
+        this.termCalendar = termCalendar;
         this.typeMapper = typeMapper;
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
@@ -201,7 +210,7 @@ public class LeaveService {
         rev.setEndTime(dto.getEndTime());
         rev.setDurationDays(days);
         rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
-        PeriodSummary summary = summarizePeriods(org.getId(), dto.getStartTime(), dto.getEndTime());
+        PeriodSummary summary = summarizePeriods(me.getId(), dto.getStartTime(), dto.getEndTime());
         rev.setPeriodCount(summary.periods());
         rev.setLeaveCourses(summary.courseNames());
         ReasonCipherService.Ciphertext encrypted = requireCipher()
@@ -359,7 +368,7 @@ public class LeaveService {
         rev.setEndTime(dto.getEndTime());
         rev.setDurationDays(days);
         rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
-        PeriodSummary summary = summarizePeriods(classId, dto.getStartTime(), dto.getEndTime());
+        PeriodSummary summary = summarizePeriods(me.getId(), dto.getStartTime(), dto.getEndTime());
         rev.setPeriodCount(summary.periods());
         rev.setLeaveCourses(summary.courseNames());
         ReasonCipherService.Ciphertext encrypted = requireCipher()
@@ -766,33 +775,93 @@ public class LeaveService {
      * <p>口径：逐日判断，若当天是某门课的固定上课日，则该门课计入一次，
      * 节数按该课表时段的节次跨度累加。学生不再手工填写节数与课程。
      */
-    private PeriodSummary summarizePeriods(Long classId, LocalDateTime start, LocalDateTime end) {
-        List<Course> courses = courseMapper.selectList(new LambdaQueryWrapper<Course>()
-                .eq(Course::getClassId, classId)
-                .eq(Course::getEnabled, 1));
+    /**
+     * 按「学生个人课表 + 学校作息时间」计算请假区间内受影响的课程与节数。
+     *
+     * <p>口径：
+     * <ul>
+     *   <li>不同学生选课不同，因此以 student_course 为准，而不是按班级统一课表；</li>
+     *   <li>逐日、逐节判断：某节课的时间段与请假时间段有重叠，才计入节数；</li>
+     *   <li>按 start_week/end_week/parity 过滤周次与单双周，学期第一周由 TermCalendar 给出；</li>
+     *   <li>同一天只对同一门课计一次课程名称，节数按实际重叠的节次累加。</li>
+     * </ul>
+     */
+    private PeriodSummary summarizePeriods(Long studentId, LocalDateTime start, LocalDateTime end) {
+        List<com.leave.approval.entity.StudentCourse> enrollments = studentCourseMapper.selectList(
+                new LambdaQueryWrapper<com.leave.approval.entity.StudentCourse>()
+                        .eq(com.leave.approval.entity.StudentCourse::getStudentId, studentId));
+        if (enrollments.isEmpty()) {
+            return new PeriodSummary(0, null);
+        }
+        List<Long> courseIds = enrollments.stream()
+                .map(com.leave.approval.entity.StudentCourse::getCourseId).toList();
+        List<Course> courses = courseMapper.selectBatchIds(courseIds).stream()
+                .filter(c -> c.getEnabled() == null || c.getEnabled() == 1)
+                .toList();
         if (courses.isEmpty()) {
             return new PeriodSummary(0, null);
+        }
+        Map<Integer, com.leave.approval.entity.AcademicSection> sections = new HashMap<>();
+        for (com.leave.approval.entity.AcademicSection s : sectionMapper.selectList(null)) {
+            sections.put(s.getPeriodNo(), s);
         }
         Map<Integer, List<Course>> byWeekday = new HashMap<>();
         for (Course c : courses) {
             byWeekday.computeIfAbsent(c.getWeekday(), k -> new ArrayList<>()).add(c);
         }
+
         int periods = 0;
         java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
         java.time.LocalDate d = start.toLocalDate();
         java.time.LocalDate last = end.toLocalDate();
         while (!d.isAfter(last)) {
             List<Course> todays = byWeekday.get(d.getDayOfWeek().getValue());
-            if (todays != null) {
+            int week = termCalendar.weekOf(d);
+            if (todays != null && week > 0) {
                 for (Course c : todays) {
-                    int span = Math.max(1, c.getEndPeriod() - c.getStartPeriod() + 1);
-                    periods += span;
-                    names.add(c.getName());
+                    if (!matchesWeek(c, week)) {
+                        continue;
+                    }
+                    boolean counted = false;
+                    for (int p = c.getStartPeriod(); p <= c.getEndPeriod(); p++) {
+                        com.leave.approval.entity.AcademicSection sec = sections.get(p);
+                        if (sec == null) {
+                            continue;
+                        }
+                        LocalDateTime secStart = d.atTime(sec.getStartTime());
+                        LocalDateTime secEnd = d.atTime(sec.getEndTime());
+                        // 时段有交集才算真正影响这节课
+                        if (secStart.isBefore(end) && secEnd.isAfter(start)) {
+                            periods++;
+                            counted = true;
+                        }
+                    }
+                    if (counted) {
+                        names.add(c.getName());
+                    }
                 }
             }
             d = d.plusDays(1);
         }
         return new PeriodSummary(periods, names.isEmpty() ? null : String.join("、", names));
+    }
+
+    /** 判断某门课在第 week 周是否上课（周次范围 + 单双周）。 */
+    private boolean matchesWeek(Course c, int week) {
+        if (c.getStartWeek() != null && week < c.getStartWeek()) {
+            return false;
+        }
+        if (c.getEndWeek() != null && week > c.getEndWeek()) {
+            return false;
+        }
+        String parity = c.getParity();
+        if ("ODD".equalsIgnoreCase(parity) && week % 2 == 0) {
+            return false;
+        }
+        if ("EVEN".equalsIgnoreCase(parity) && week % 2 == 1) {
+            return false;
+        }
+        return true;
     }
 
     /** 请假区间内受影响的节数与课程名称。 */

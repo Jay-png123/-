@@ -9,7 +9,8 @@
       </div>
     </div>
     <p class="hint">
-      仅显示你本人承担的课程；「今天是否上课」按课程固定课表判断，请假名单取自当天有效的已批准申请。
+      仅显示你本人承担的课程；「今天是否上课」按周次与单双周判断，请假名单只统计与该课程
+      上课节次时间真正重叠的已批准申请（第 {{ week }} 教学周）。
     </p>
 
     <el-empty v-if="!loading && !courses.length" description="你还没有配置课程，请联系管理员" />
@@ -25,7 +26,9 @@
         </div>
         <div class="hint">
           {{ c.className }} · 周{{ weekdayLabel(c.weekday) }} 第 {{ c.startPeriod }}-{{ c.endPeriod }} 节
-          （{{ c.periods }} 节） · 班级 {{ c.studentCount }} 人 · 请假 {{ c.leavingStudents.length }} 人
+          （{{ c.periods }} 节）<span v-if="c.classroom"> · {{ c.classroom }}</span>
+          <span v-if="c.weeks"> · {{ c.weeks }}</span>
+          · 选课 {{ c.studentCount }} 人 · 请假 {{ c.leavingStudents.length }} 人
         </div>
       </div>
       <el-table :data="c.leavingStudents" size="small" border>
@@ -51,6 +54,7 @@ import { fmtTime } from '../utils/format'
 const loading = ref(false)
 const date = ref(new Date().toISOString().slice(0, 10))
 const courses = ref([])
+const week = ref(0)
 
 const weekdays = ['', '一', '二', '三', '四', '五', '六', '日']
 const weekdayLabel = (n) => weekdays[n] || n
@@ -60,6 +64,7 @@ async function load() {
   try {
     const res = await getTeacherSchedule(date.value)
     courses.value = res.data?.courses || []
+    week.value = res.data?.week || 0
   } finally {
     loading.value = false
   }

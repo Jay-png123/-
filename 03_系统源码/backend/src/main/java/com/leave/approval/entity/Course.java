@@ -18,6 +18,10 @@ public class Course {
     private Integer weekday;
     private Integer startPeriod;
     private Integer endPeriod;
+    private String classroom;
+    private Integer startWeek;
+    private Integer endWeek;
+    private String parity;
     private Integer enabled;
     private LocalDateTime createdAt;
 
@@ -37,6 +41,14 @@ public class Course {
     public void setStartPeriod(Integer startPeriod) { this.startPeriod = startPeriod; }
     public Integer getEndPeriod() { return endPeriod; }
     public void setEndPeriod(Integer endPeriod) { this.endPeriod = endPeriod; }
+    public String getClassroom() { return classroom; }
+    public void setClassroom(String classroom) { this.classroom = classroom; }
+    public Integer getStartWeek() { return startWeek; }
+    public void setStartWeek(Integer startWeek) { this.startWeek = startWeek; }
+    public Integer getEndWeek() { return endWeek; }
+    public void setEndWeek(Integer endWeek) { this.endWeek = endWeek; }
+    public String getParity() { return parity; }
+    public void setParity(String parity) { this.parity = parity; }
     public Integer getEnabled() { return enabled; }
     public void setEnabled(Integer enabled) { this.enabled = enabled; }
     public LocalDateTime getCreatedAt() { return createdAt; }

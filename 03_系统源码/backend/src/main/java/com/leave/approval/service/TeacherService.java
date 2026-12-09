@@ -2,21 +2,27 @@ package com.leave.approval.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.leave.approval.common.BusinessException;
+import com.leave.approval.config.TermCalendar;
+import com.leave.approval.entity.AcademicSection;
 import com.leave.approval.entity.Course;
 import com.leave.approval.entity.LeaveRequest;
 import com.leave.approval.entity.LeaveRequestRevision;
 import com.leave.approval.entity.OrgClass;
+import com.leave.approval.entity.StudentCourse;
 import com.leave.approval.entity.SysUser;
+import com.leave.approval.mapper.AcademicSectionMapper;
 import com.leave.approval.mapper.CourseMapper;
 import com.leave.approval.mapper.LeaveRequestMapper;
 import com.leave.approval.mapper.LeaveRequestRevisionMapper;
 import com.leave.approval.mapper.OrgClassMapper;
+import com.leave.approval.mapper.StudentCourseMapper;
 import com.leave.approval.mapper.SysUserMapper;
 import com.leave.approval.security.LoginUser;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -25,33 +31,42 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 任课教师视角：按自己的课程查看「今天这堂课谁请假了」。
+ * 任课教师视角：按自己的课程查看「这节课谁请假了」。
  *
- * <p>教师不需要知道请假审批细节，只需要知道本班在这门课的上课日有哪些学生不在。
- * 数据范围由课程表本身决定（course.teacher_id = 当前教师），不额外授予查询权限。
+ * <p>课程到学生的关系来自 student_course（选课），不假设一个班一张课表；
+ * 只有请假时间与该课程当天的上课节次有重叠时，才出现在这门课的请假名单里。
  */
 @Service
 public class TeacherService {
 
     private final CourseMapper courseMapper;
+    private final StudentCourseMapper studentCourseMapper;
+    private final AcademicSectionMapper sectionMapper;
     private final SysUserMapper userMapper;
     private final OrgClassMapper classMapper;
     private final LeaveRequestMapper requestMapper;
     private final LeaveRequestRevisionMapper revisionMapper;
     private final com.leave.approval.mapper.UserClassScopeMapper classScopeMapper;
     private final DataScopeService scopeService;
+    private final TermCalendar termCalendar;
     private final Clock clock;
 
-    public TeacherService(CourseMapper courseMapper, SysUserMapper userMapper, OrgClassMapper classMapper,
-                          LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
-                          com.leave.approval.mapper.UserClassScopeMapper classScopeMapper, DataScopeService scopeService, Clock clock) {
+    public TeacherService(CourseMapper courseMapper, StudentCourseMapper studentCourseMapper,
+                          AcademicSectionMapper sectionMapper, SysUserMapper userMapper,
+                          OrgClassMapper classMapper, LeaveRequestMapper requestMapper,
+                          LeaveRequestRevisionMapper revisionMapper,
+                          com.leave.approval.mapper.UserClassScopeMapper classScopeMapper,
+                          DataScopeService scopeService, TermCalendar termCalendar, Clock clock) {
         this.courseMapper = courseMapper;
+        this.studentCourseMapper = studentCourseMapper;
+        this.sectionMapper = sectionMapper;
         this.userMapper = userMapper;
         this.classMapper = classMapper;
         this.requestMapper = requestMapper;
         this.revisionMapper = revisionMapper;
         this.classScopeMapper = classScopeMapper;
         this.scopeService = scopeService;
+        this.termCalendar = termCalendar;
         this.clock = clock;
     }
 
@@ -74,11 +89,17 @@ public class TeacherService {
         }
     }
 
-    /** 某天该教师的所有课程，以及每门课当天请假的学生。 */
+    /** 某天该教师的课程，以及每门课当天真正受影响的请假学生。 */
     public Map<String, Object> schedule(LoginUser login, String dateStr) {
         SysUser me = requireUser(login);
         LocalDate date = parseDate(dateStr);
         int weekday = date.getDayOfWeek().getValue();
+        int week = termCalendar.weekOf(date);
+
+        Map<Integer, AcademicSection> sections = new HashMap<>();
+        for (AcademicSection s : sectionMapper.selectList(null)) {
+            sections.put(s.getPeriodNo(), s);
+        }
 
         List<Course> courses = courseMapper.selectList(new LambdaQueryWrapper<Course>()
                 .eq(Course::getTeacherId, me.getId())
@@ -87,43 +108,45 @@ public class TeacherService {
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (Course c : courses) {
-            OrgClass org = classMapper.selectById(c.getClassId());
-            // sys_user 不再保存 class_id，学生的班级来自 user_class_scope
-            List<Long> classUserIds = classScopeMapper.selectUserIdsByClass(c.getClassId());
-            List<SysUser> students = classUserIds.isEmpty() ? List.of()
-                    : userMapper.selectBatchIds(classUserIds).stream()
-                    .filter(u -> u.getEnabled() != null && u.getEnabled() == 1)
-                    .toList();
-            List<Long> ids = students.stream().map(SysUser::getId).toList();
-            Map<Long, Map<String, Object>> leaves = leavesOn(date, ids);
+            boolean meetsToday = c.getWeekday() != null && c.getWeekday() == weekday
+                    && matchesWeek(c, week);
+            List<Long> studentIds = studentCourseMapper.selectList(new LambdaQueryWrapper<StudentCourse>()
+                            .eq(StudentCourse::getCourseId, c.getId()))
+                    .stream().map(StudentCourse::getStudentId).toList();
+            List<SysUser> students = studentIds.isEmpty() ? List.of()
+                    : userMapper.selectBatchIds(studentIds).stream()
+                    .filter(u -> u.getEnabled() == null || u.getEnabled() == 1).toList();
+
+            Map<Long, Map<String, Object>> leaves = meetsToday
+                    ? leavesOn(date, studentIds, sections, c) : Map.of();
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("courseId", c.getId());
             item.put("code", c.getCode());
             item.put("name", c.getName());
-            item.put("className", org == null ? null : org.getName());
+            item.put("className", classNameOf(c.getClassId()));
+            item.put("classroom", c.getClassroom());
             item.put("weekday", c.getWeekday());
             item.put("startPeriod", c.getStartPeriod());
             item.put("endPeriod", c.getEndPeriod());
             item.put("periods", Math.max(1, c.getEndPeriod() - c.getStartPeriod() + 1));
+            item.put("weeks", weekRange(c));
+            item.put("parity", c.getParity());
             item.put("studentCount", students.size());
-            boolean meetsToday = c.getWeekday() != null && c.getWeekday() == weekday;
             item.put("meetsToday", meetsToday);
 
             List<Map<String, Object>> leaving = new ArrayList<>();
-            if (meetsToday) {
-                // 只有当天真的上这门课，才列出请假名单，避免把"这门课今天不上"的干扰信息混进来
-                for (SysUser s : students) {
-                    Map<String, Object> info = leaves.get(s.getId());
-                    if (info == null) {
-                        continue;
-                    }
-                    Map<String, Object> row = new LinkedHashMap<>(info);
-                    row.put("studentId", s.getId());
-                    row.put("studentName", s.getRealName());
-                    row.put("studentNo", s.getStudentNo());
-                    leaving.add(row);
+            for (SysUser s : students) {
+                Map<String, Object> info = leaves.get(s.getId());
+                if (info == null) {
+                    continue;
                 }
+                Map<String, Object> row = new LinkedHashMap<>(info);
+                row.put("studentId", s.getId());
+                row.put("studentName", s.getRealName());
+                row.put("studentNo", s.getStudentNo());
+                row.put("className", classNameOf(classScopeMapper.selectClassIdOfUser(s.getId())));
+                leaving.add(row);
             }
             item.put("leavingStudents", leaving);
             items.add(item);
@@ -132,16 +155,69 @@ public class TeacherService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("date", date.toString());
         data.put("weekday", weekday);
+        data.put("week", week);
+        data.put("termStart", termCalendar.getTermStart().toString());
         data.put("courses", items);
         return data;
     }
 
-    /** 取指定学生在某天的已批准请假信息（同一学生只取一条）。 */
-    private Map<Long, Map<String, Object>> leavesOn(LocalDate date, List<Long> studentIds) {
+    private String classNameOf(Long classId) {
+        if (classId == null) {
+            return null;
+        }
+        OrgClass org = classMapper.selectById(classId);
+        return org == null ? null : org.getName();
+    }
+
+    private String weekRange(Course c) {
+        if (c.getStartWeek() == null && c.getEndWeek() == null) {
+            return "";
+        }
+        String r = (c.getStartWeek() == null ? "" : c.getStartWeek()) + "-"
+                + (c.getEndWeek() == null ? "" : c.getEndWeek()) + "周";
+        if ("ODD".equalsIgnoreCase(c.getParity())) {
+            r += "（单周）";
+        } else if ("EVEN".equalsIgnoreCase(c.getParity())) {
+            r += "（双周）";
+        }
+        return r;
+    }
+
+    private boolean matchesWeek(Course c, int week) {
+        if (week < 1) {
+            return false;
+        }
+        if (c.getStartWeek() != null && week < c.getStartWeek()) {
+            return false;
+        }
+        if (c.getEndWeek() != null && week > c.getEndWeek()) {
+            return false;
+        }
+        if ("ODD".equalsIgnoreCase(c.getParity()) && week % 2 == 0) {
+            return false;
+        }
+        if ("EVEN".equalsIgnoreCase(c.getParity()) && week % 2 == 1) {
+            return false;
+        }
+        return true;
+    }
+
+    /** 当天该课程时段内真正受影响的请假（按节次时间求交，不是整天一刀切）。 */
+    private Map<Long, Map<String, Object>> leavesOn(LocalDate date, List<Long> studentIds,
+                                                    Map<Integer, AcademicSection> sections, Course course) {
         Map<Long, Map<String, Object>> result = new HashMap<>();
         if (studentIds.isEmpty()) {
             return result;
         }
+        LocalDateTime courseStart = null;
+        LocalDateTime courseEnd = null;
+        AcademicSection first = sections.get(course.getStartPeriod());
+        AcademicSection last = sections.get(course.getEndPeriod());
+        if (first != null && last != null) {
+            courseStart = date.atTime(first.getStartTime());
+            courseEnd = date.atTime(last.getEndTime());
+        }
+
         List<LeaveRequest> requests = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
                 .in(LeaveRequest::getStudentId, studentIds)
                 .in(LeaveRequest::getStatus, List.of("APPROVED", "ON_LEAVE")));
@@ -166,7 +242,8 @@ public class TeacherService {
             if (rev == null) {
                 continue;
             }
-            if (date.isBefore(rev.getStartTime().toLocalDate()) || date.isAfter(rev.getEndTime().toLocalDate())) {
+            if (courseStart != null && courseEnd != null
+                    && !(rev.getStartTime().isBefore(courseEnd) && rev.getEndTime().isAfter(courseStart))) {
                 continue;
             }
             Map<String, Object> info = new LinkedHashMap<>();

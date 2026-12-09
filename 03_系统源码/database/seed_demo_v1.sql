@@ -106,11 +106,32 @@ INSERT INTO user_building_scope (id, user_role_id, building, effective_from) VAL
 (1, 11, '1号楼', '2020-01-01 00:00:00');
 
 -- ---------- 课程课表（周一 1-2 数据结构、周三 3-4 计算机网络 等）----------
-INSERT INTO course (id, code, name, class_id, teacher_id, weekday, start_period, end_period) VALUES
-(1, 'CS101', '数据结构',   1, 10, 1, 1, 2),
-(2, 'CS102', '计算机网络', 1, 10, 3, 3, 4),
-(3, 'CS101', '数据结构',   2, 10, 2, 1, 2),
-(4, 'EN201', '英语听说',   3, 10, 4, 1, 2);
+INSERT INTO academic_section (period_no, start_time, end_time, label) VALUES
+(1,  '08:20:00', '09:05:00', '第1节'),
+(2,  '09:15:00', '10:00:00', '第2节'),
+(3,  '10:20:00', '11:05:00', '第3节'),
+(4,  '11:15:00', '12:00:00', '第4节'),
+(5,  '14:30:00', '15:15:00', '第5节'),
+(6,  '15:25:00', '16:10:00', '第6节'),
+(7,  '16:30:00', '17:15:00', '第7节'),
+(8,  '17:25:00', '18:10:00', '第8节'),
+(9,  '19:00:00', '19:45:00', '第9节'),
+(10, '19:55:00', '20:40:00', '第10节'),
+(11, '20:50:00', '21:35:00', '第11节');
+
+INSERT INTO course (id, code, name, class_id, teacher_id, weekday, start_period, end_period, classroom, start_week, end_week, parity) VALUES
+(1, 'SE101',  '软件工程',       1, 10, 1, 1, 2, '朝阳409', 1, 18, 'ALL'),
+(2, 'WEB101', 'WEB程序设计',    1, 10, 1, 3, 4, '朝阳406', 1, 18, 'ALL'),
+(3, 'ML101',  '机器学习',       1, 10, 1, 7, 8, '朝阳504', 1, 18, 'ALL'),
+(4, 'CO101',  '计算机组成原理', 1, 10, 4, 1, 2, '理工415', 1, 18, 'ALL'),
+(5, 'VR101',  '虚拟现实',       1, 10, 5, 1, 2, '朝阳407', 1, 18, 'ODD');
+
+-- 每个学生选课不同：student1 选 4 门、student2 选 2 门，用于演示"按个人课表计算"
+INSERT INTO student_course (student_id, course_id) VALUES
+(1, 1), (1, 2), (1, 3), (1, 5),
+(2, 1), (2, 4),
+(7, 1), (7, 2),
+(9, 3);
 
 -- ---------- 宿舍与住宿 ----------
 INSERT INTO dorm_room (id, building, room_no, capacity) VALUES
