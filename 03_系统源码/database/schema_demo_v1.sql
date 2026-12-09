@@ -565,3 +565,17 @@ CREATE TABLE student_course (
     CONSTRAINT fk_sc_student FOREIGN KEY (student_id) REFERENCES sys_user (id),
     CONSTRAINT fk_sc_course FOREIGN KEY (course_id) REFERENCES course (id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学生选课（个人课表）';
+
+-- =============================================================
+-- 查询索引（规模化验证后补充；演示库数据量小，但保留以与生产一致）
+-- =============================================================
+CREATE INDEX idx_lr_student_status ON leave_request (student_id, status);
+CREATE INDEX idx_lr_status_updated ON leave_request (status, updated_at);
+CREATE INDEX idx_lr_created ON leave_request (created_at);
+CREATE INDEX idx_lrr_req ON leave_request_revision (request_id, revision_no);
+CREATE INDEX idx_step_user_action ON approval_step (assigned_user_id, action);
+CREATE INDEX idx_step_req ON approval_step (request_id, round_no, step_no);
+CREATE INDEX idx_audit_occurred ON audit_log (occurred_at);
+CREATE INDEX idx_audit_action ON audit_log (action_code, occurred_at);
+CREATE INDEX idx_ucs_class ON user_class_scope (class_id, user_role_id);
+CREATE INDEX idx_sc_course ON student_course (course_id);

@@ -31,13 +31,16 @@ public class StatsService {
     private final LeaveRequestRevisionMapper revisionMapper;
     private final SysUserMapper userMapper;
     private final DataScopeService scopeService;
+    private final com.leave.approval.mapper.StatsMapper statsMapper;
 
     public StatsService(LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
-                        SysUserMapper userMapper, DataScopeService scopeService) {
+                        SysUserMapper userMapper, DataScopeService scopeService,
+                        com.leave.approval.mapper.StatsMapper statsMapper) {
         this.requestMapper = requestMapper;
         this.revisionMapper = revisionMapper;
         this.userMapper = userMapper;
         this.scopeService = scopeService;
+        this.statsMapper = statsMapper;
     }
 
     private void requireAdmin(LoginUser login) {
@@ -82,35 +85,24 @@ public class StatsService {
         return map;
     }
 
-    /** 汇总：状态分布、假别分布、班级分布、总条数与总天数。 */
+    /** 汇总：状态分布、假别分布、班级分布、总条数与总天数（数据库内聚合）。 */
     public Map<String, Object> stats(LoginUser login, String from, String to) {
         requireAdmin(login);
-        List<LeaveRequest> requests = load(from, to);
-        Map<Long, LeaveRequestRevision> revs = revisionsOf(requests);
+        java.time.LocalDateTime start = (from == null || from.isBlank())
+                ? java.time.LocalDateTime.of(2000, 1, 1, 0, 0) : LocalDate.parse(from.trim()).atStartOfDay();
+        java.time.LocalDateTime end = (to == null || to.isBlank())
+                ? java.time.LocalDateTime.of(2100, 1, 1, 0, 0)
+                : LocalDate.parse(to.trim()).plusDays(1).atStartOfDay();
 
-        Map<String, Integer> byStatus = new TreeMap<>();
-        Map<String, Integer> byType = new TreeMap<>();
-        Map<String, Integer> byClass = new TreeMap<>();
-        int totalDays = 0;
-        for (LeaveRequest r : requests) {
-            byStatus.merge(r.getStatus(), 1, Integer::sum);
-            LeaveRequestRevision rev = revs.get(r.getId());
-            if (rev != null) {
-                byType.merge(rev.getLeaveTypeNameSnapshot(), 1, Integer::sum);
-                byClass.merge(rev.getClassNameSnapshot(), 1, Integer::sum);
-                if (rev.getDurationDays() != null) {
-                    totalDays += rev.getDurationDays();
-                }
-            }
-        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("from", from);
         data.put("to", to);
-        data.put("total", requests.size());
-        data.put("totalDays", totalDays);
-        data.put("byStatus", toPairs(byStatus));
-        data.put("byType", toPairs(byType));
-        data.put("byClass", toPairs(byClass));
+        Map<String, Object> summary = statsMapper.summary(start, end);
+        data.put("total", summary == null ? 0 : ((Number) summary.getOrDefault("total", 0)).intValue());
+        data.put("totalDays", summary == null ? 0 : ((Number) summary.getOrDefault("totalDays", 0)).intValue());
+        data.put("byStatus", statsMapper.countByStatus(start, end));
+        data.put("byType", statsMapper.countByType(start, end));
+        data.put("byClass", statsMapper.countByClass(start, end));
         return data;
     }
 

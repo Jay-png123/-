@@ -39,8 +39,14 @@ public class AuthService {
     }
 
     public Map<String, Object> login(LoginDto dto) {
+        String account = dto.getUsername() == null ? "" : dto.getUsername().trim();
         SysUser user = userMapper.selectOne(
-                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, dto.getUsername()));
+                new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, account).last("limit 1"));
+        if (user == null) {
+            // 学生可以用学号登录：username 与 student_no 都接受
+            user = userMapper.selectOne(
+                    new LambdaQueryWrapper<SysUser>().eq(SysUser::getStudentNo, account).last("limit 1"));
+        }
         if (user == null || (user.getEnabled() != null && user.getEnabled() == 0)) {
             throw new BusinessException(401, "账号不存在或已停用");
         }
