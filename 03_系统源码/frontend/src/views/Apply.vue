@@ -1,6 +1,5 @@
 <template>
   <el-card>
-    <h3 style="margin-top:0">{{ isResubmit ? '修改并重新提交申请' : '学生请（续）假申请' }}</h3>
     <el-alert
       v-if="isResubmit"
       type="warning"

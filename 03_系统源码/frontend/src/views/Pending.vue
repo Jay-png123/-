@@ -1,6 +1,5 @@
 <template>
   <el-card>
-    <h3>审批待办</h3>
     <el-table :data="list" stripe>
       <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
       <el-table-column prop="typeName" label="假别" width="90" />

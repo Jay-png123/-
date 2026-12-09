@@ -1,7 +1,7 @@
 <template>
   <el-card>
     <div class="bar">
-      <h3>我的请假</h3>
+      
       <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
     </div>
     <el-table :data="list" stripe>
@@ -204,7 +204,7 @@ async function submitCheckIn() {
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
 .muted { color: #c0c4cc; }
 .tip { font-size: 12px; color: #909399; }
 .att-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }

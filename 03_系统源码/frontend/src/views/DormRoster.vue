@@ -1,7 +1,7 @@
 <template>
   <el-card>
     <div class="bar">
-      <h3>查寝：楼栋房间与请假学生</h3>
+      
       <div>
         <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD"
                         placeholder="选择日期" style="width:170px; margin-right:8px" @change="load" />
@@ -85,7 +85,7 @@ onMounted(load)
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 8px; }
 .hint { color: #909399; font-size: 12px; }
 .room-card { margin-top: 12px; }
 .room-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }

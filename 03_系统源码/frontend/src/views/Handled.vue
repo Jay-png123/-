@@ -1,7 +1,7 @@
 <template>
   <el-card>
     <div class="bar">
-      <h3>我处理过的事项</h3>
+      
       <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
     <el-table :data="data.items" stripe v-loading="loading" size="small">
@@ -80,7 +80,7 @@ onMounted(load)
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 12px; }
 .pager { margin-top: 12px; justify-content: flex-end; }
 .no { color: #909399; margin-left: 6px; font-size: 12px; }
 </style>

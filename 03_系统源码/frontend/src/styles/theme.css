@@ -1,0 +1,161 @@
+/* ============================================================================
+ * 全局设计令牌与 Element Plus 覆盖
+ * 参考：Ant Design Layout 的页面框架、FastapiAdmin UI 规范的 4/8px 间距刻度、
+ *       RuoYi 系列中后台的「浅色侧栏 + 顶栏标题 + 内容卡片」结构。
+ * 原则：间距只用 4/8/12/16/20/24；页面内不再重复大标题（标题由顶栏承担）。
+ * ========================================================================== */
+
+:root {
+  --app-bg: #f4f6f9;
+  --app-surface: #ffffff;
+  --app-border: #e8ecf2;
+  --app-text: #1f2733;
+  --app-text-2: #55637a;
+  --app-text-3: #8a97a8;
+  --app-primary: #2f6fed;
+  --app-primary-soft: #edf3ff;
+  --app-success: #1f9d55;
+  --app-warning: #d97706;
+  --app-danger: #dc2626;
+  --app-radius: 10px;
+  --app-radius-sm: 6px;
+  --app-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.03);
+  --app-sider-w: 216px;
+  --app-header-h: 56px;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--app-bg);
+  color: var(--app-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* ---------- 卡片 ---------- */
+.el-card {
+  border-radius: var(--app-radius);
+  border: 1px solid var(--app-border);
+  box-shadow: var(--app-shadow);
+  overflow: hidden;
+}
+
+.el-card__header {
+  padding: 14px 20px;
+  border-bottom: 1px solid #f0f2f6;
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.el-card__body {
+  padding: 20px;
+}
+
+/* ---------- 按钮与输入 ---------- */
+.el-button {
+  border-radius: var(--app-radius-sm);
+  font-weight: 500;
+}
+
+.el-button--primary {
+  --el-button-bg-color: var(--app-primary);
+  --el-button-border-color: var(--app-primary);
+  --el-button-hover-bg-color: #4a82f5;
+  --el-button-hover-border-color: #4a82f5;
+}
+
+.el-input__wrapper,
+.el-textarea__inner,
+.el-select__wrapper {
+  border-radius: var(--app-radius-sm);
+}
+
+/* ---------- 表格：更轻的分隔线、浅色表头 ---------- */
+.el-table {
+  --el-table-border-color: #eef1f6;
+  --el-table-header-bg-color: #f8fafc;
+  --el-table-row-hover-bg-color: #f5f8ff;
+  font-size: 13px;
+}
+
+.el-table th.el-table__cell {
+  font-weight: 600;
+  color: var(--app-text-2);
+  background: #f8fafc;
+}
+
+.el-table .el-table__cell {
+  padding: 11px 0;
+}
+
+.el-table__empty-block {
+  min-height: 160px;
+}
+
+/* ---------- 标签与分页 ---------- */
+.el-tag {
+  border-radius: 4px;
+}
+
+.el-pagination {
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* ---------- 页面骨架 ---------- */
+.page {
+  max-width: 1320px;
+  margin: 0 auto;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.page-title {
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.page-desc {
+  color: var(--app-text-3);
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.muted {
+  color: var(--app-text-3);
+  font-size: 12px;
+}
+
+/* 表格里的次要文字（学号等） */
+.sub-no {
+  color: var(--app-text-3);
+  font-size: 12px;
+  margin-left: 6px;
+}
