@@ -1,58 +1,53 @@
 <template>
-  <el-row :gutter="16">
-    <el-col :span="10">
-      <el-card>
-        <template #header><b>个人信息</b></template>
-        <el-descriptions :column="1" border>
-          <el-descriptions-item label="姓名">{{ info.realName }}</el-descriptions-item>
-          <el-descriptions-item label="账号">{{ info.username }}</el-descriptions-item>
-          <el-descriptions-item v-if="info.studentNo" label="学号">{{ info.studentNo }}</el-descriptions-item>
-          <el-descriptions-item label="角色">
-            <el-tag v-for="(r, i) in info.roleNames" :key="i" size="small" style="margin-right:6px">{{ r }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item v-if="info.phone" label="联系电话">{{ info.phone }}</el-descriptions-item>
-        </el-descriptions>
-        <div class="actions">
-          <el-button type="primary" @click="dialog = true">修改密码</el-button>
+  <div class="wrap">
+    <el-card>
+      <div class="head">
+        <el-avatar :size="54" class="avatar">{{ initial }}</el-avatar>
+        <div class="who">
+          <div class="name">
+            {{ info.realName }}
+            <el-tag v-for="(r, i) in info.roleNames" :key="i" size="small" class="role">{{ r }}</el-tag>
+          </div>
+          <div class="meta">
+            <span v-if="info.studentNo">学号 {{ info.studentNo }}</span>
+            <span v-if="info.studentNo" class="dot">·</span>
+            <span>账号 {{ info.username }}</span>
+          </div>
         </div>
-      </el-card>
-    </el-col>
+        <el-button type="primary" @click="dialog = true">修改密码</el-button>
+      </div>
+    </el-card>
 
-    <el-col :span="14">
-      <el-card>
-        <template #header><b>我的范围</b></template>
+    <el-card class="section">
+      <template #header><span class="title">我的范围</span></template>
 
-        <template v-if="info.classes?.length">
-          <div class="label">班级</div>
-          <el-tag v-for="c in info.classes" :key="c.id" style="margin:0 6px 6px 0">{{ c.name }}</el-tag>
-        </template>
+      <div v-if="hasScope" class="scope">
+        <div v-if="info.classes?.length" class="row">
+          <span class="label">班级</span>
+          <el-tag v-for="c in info.classes" :key="c.id" class="tag">{{ c.name }}</el-tag>
+        </div>
+        <div v-if="info.colleges?.length" class="row">
+          <span class="label">学院</span>
+          <el-tag v-for="c in info.colleges" :key="c.id" type="success" class="tag">{{ c.name }}</el-tag>
+        </div>
+        <div v-if="info.buildings?.length" class="row">
+          <span class="label">楼栋</span>
+          <el-tag v-for="b in info.buildings" :key="b" type="warning" class="tag">{{ b }}</el-tag>
+        </div>
+      </div>
 
-        <template v-if="info.colleges?.length">
-          <div class="label">学院</div>
-          <el-tag v-for="c in info.colleges" :key="c.id" type="success" style="margin:0 6px 6px 0">{{ c.name }}</el-tag>
-        </template>
+      <el-table v-if="info.courses?.length" :data="info.courses" size="small" border class="courses">
+        <el-table-column prop="name" label="课程" min-width="140" />
+        <el-table-column label="上课时间" width="150">
+          <template #default="{ row }">周{{ weekdays[row.weekday] }} 第{{ row.startPeriod }}-{{ row.endPeriod }}节</template>
+        </el-table-column>
+        <el-table-column prop="classroom" label="教室" width="110" />
+        <el-table-column prop="className" label="班级" min-width="140" />
+      </el-table>
 
-        <template v-if="info.buildings?.length">
-          <div class="label">负责楼栋</div>
-          <el-tag v-for="b in info.buildings" :key="b" type="warning" style="margin:0 6px 6px 0">{{ b }}</el-tag>
-        </template>
-
-        <template v-if="info.courses?.length">
-          <div class="label">承担课程</div>
-          <el-table :data="info.courses" size="small" border>
-            <el-table-column prop="name" label="课程" min-width="130" />
-            <el-table-column label="上课时间" width="150">
-              <template #default="{ row }">周{{ weekdays[row.weekday] }} 第{{ row.startPeriod }}-{{ row.endPeriod }}节</template>
-            </el-table-column>
-            <el-table-column prop="classroom" label="教室" width="110" />
-            <el-table-column prop="className" label="班级" min-width="130" />
-          </el-table>
-        </template>
-
-        <el-empty v-if="emptyScope" description="暂无数据范围，如需调整请联系管理员" :image-size="70" />
-      </el-card>
-    </el-col>
-  </el-row>
+      <el-empty v-if="!hasScope && !info.courses?.length" description="暂无数据范围" :image-size="60" />
+    </el-card>
+  </div>
 
   <el-dialog v-model="dialog" title="修改密码" width="420px">
     <el-form label-width="90px">
@@ -84,9 +79,9 @@ const saving = ref(false)
 const form = reactive({ oldPassword: '', newPassword: '', confirm: '' })
 const weekdays = ['', '一', '二', '三', '四', '五', '六', '日']
 
-const emptyScope = computed(() =>
-  !info.value.classes?.length && !info.value.colleges?.length &&
-  !info.value.buildings?.length && !info.value.courses?.length)
+const initial = computed(() => (info.value.realName || '?').slice(0, 1))
+const hasScope = computed(() =>
+  !!(info.value.classes?.length || info.value.colleges?.length || info.value.buildings?.length))
 
 async function load() {
   const res = await getProfile()
@@ -115,6 +110,18 @@ onMounted(load)
 </script>
 
 <style scoped>
-.actions { margin-top: 16px; }
-.label { color: #606266; font-size: 13px; margin: 4px 0 8px; }
+.wrap { max-width: 1080px; }
+.head { display: flex; align-items: center; gap: 16px; }
+.avatar { background: #409eff; font-size: 22px; }
+.who { flex: 1; }
+.name { font-size: 18px; font-weight: 600; }
+.role { margin-left: 8px; }
+.meta { color: #909399; font-size: 13px; margin-top: 4px; }
+.dot { margin: 0 6px; }
+.section { margin-top: 16px; }
+.title { font-weight: 600; }
+.row { display: flex; align-items: center; margin-bottom: 10px; }
+.label { width: 56px; color: #606266; font-size: 13px; }
+.tag { margin-right: 8px; }
+.courses { margin-top: 6px; }
 </style>
