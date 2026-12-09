@@ -13,9 +13,21 @@
           <el-button type="primary" :loading="loading" style="width:100%" @click="onLogin">登录</el-button>
         </el-form-item>
       </el-form>
-      <el-alert type="info" :closable="false" class="hint">
-        演示账号：student1 / teacher1 / admin1，密码与账号同名（虚构数据）。
-      </el-alert>
+
+      <el-divider content-position="left">
+        <span class="divider-text">演示账号（点击自动填入）</span>
+      </el-divider>
+      <div class="chips">
+        <el-tag
+          v-for="a in accounts"
+          :key="a.username"
+          class="chip"
+          :type="form.username === a.username ? 'primary' : 'info'"
+          effect="plain"
+          @click="fill(a)"
+        >{{ a.label }} {{ a.username }}</el-tag>
+      </div>
+      <p class="tip">口令与账号同名，全部为虚构数据，仅用于本地演示。</p>
     </el-card>
   </div>
 </template>
@@ -32,6 +44,22 @@ const store = useUserStore()
 const form = reactive({ username: '', password: '' })
 const loading = ref(false)
 
+/** 演示账号与角色一一对应，点击后直接填入账号和同名口令。 */
+const accounts = [
+  { label: '学生', username: 'student1' },
+  { label: '学生(2班)', username: 'student2' },
+  { label: '辅导员', username: 'teacher1' },
+  { label: '学院领导', username: 'leader1' },
+  { label: '院长', username: 'dean1' },
+  { label: '党政联席会', username: 'committee1' },
+  { label: '管理员', username: 'admin1' }
+]
+
+function fill(account) {
+  form.username = account.username
+  form.password = account.username
+}
+
 async function onLogin() {
   if (!form.username || !form.password) {
     ElMessage.warning('请输入账号和密码')
@@ -43,6 +71,8 @@ async function onLogin() {
     store.setLogin(res.data)
     ElMessage.success('登录成功')
     router.push('/')
+  } catch (e) {
+    // 具体错误信息已由 axios 拦截器统一提示，这里只保证按钮恢复可用
   } finally {
     loading.value = false
   }
@@ -51,7 +81,10 @@ async function onLogin() {
 
 <style scoped>
 .login-wrap { height: 100vh; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #e0eafc, #cfdef3); }
-.login-card { width: 380px; }
+.login-card { width: 420px; }
 .title { text-align: center; margin: 0 0 24px; }
-.hint { margin-top: 12px; }
+.divider-text { font-size: 12px; color: #909399; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip { cursor: pointer; }
+.tip { margin: 12px 0 0; font-size: 12px; color: #a8abb2; }
 </style>
