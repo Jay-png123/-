@@ -144,9 +144,16 @@ $env:DEMO_DB_PASSWORD = $DbPassword
 $env:DEMO_TOKEN_SECRET = 'local-demo-token-secret-0123456789abcdef'
 $env:DEMO_REASON_KEY_V1 = (Get-Content $keyFile -Raw).Trim()
 
+# 运行副本：后端进程锁住的是这个副本，而不是 target 下的构建产物。
+# 否则每次改代码后重新 mvn package 都会因为文件被占用而失败，并把 jar 写成半成品。
+$runDir = Join-Path $deployDir '.running'
+New-Item -ItemType Directory -Force -Path $runDir | Out-Null
+$runJar = Join-Path $runDir 'leave-approval-backend.jar'
+Copy-Item $jar $runJar -Force
+
 $backendProc = Start-Process -FilePath 'java' -PassThru -WindowStyle Minimized `
     -WorkingDirectory $backendDir `
-    -ArgumentList @('-jar', "`"$jar`"", '--spring.profiles.active=demo')
+    -ArgumentList @('-jar', "`"$runJar`"", '--spring.profiles.active=demo')
 Set-Content -Path (Join-Path $deployDir '.run-backend.pid') -Value $backendProc.Id -Encoding ASCII
 
 $up = $false

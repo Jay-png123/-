@@ -198,6 +198,7 @@ public class LeaveService {
         rev.setDurationDays(days);
         rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
         rev.setPeriodCount(dto.getPeriodCount());
+        rev.setLeaveCourses(dto.getLeaveCourses());
         ReasonCipherService.Ciphertext encrypted = requireCipher()
                 .encrypt(dto.getReason().getBytes(StandardCharsets.UTF_8), req.getId(), 1);
         rev.setReasonCiphertext(encrypted.data());
@@ -720,6 +721,7 @@ public class LeaveService {
             m.put("endTime", rev.getEndTime());
             m.put("days", rev.getDurationDays());
             m.put("periodCount", rev.getPeriodCount());
+            m.put("leaveCourses", rev.getLeaveCourses());
             m.put("reason", reasonVisible ? decryptReason(rev) : null);
         }
         m.put("rejectReason", lastRejectComment(req.getId()));

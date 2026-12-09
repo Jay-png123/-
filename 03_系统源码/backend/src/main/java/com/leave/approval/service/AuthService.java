@@ -3,7 +3,11 @@ package com.leave.approval.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.leave.approval.common.BusinessException;
 import com.leave.approval.dto.LoginDto;
+import com.leave.approval.entity.OrgClass;
+import com.leave.approval.entity.OrgCollege;
 import com.leave.approval.entity.SysUser;
+import com.leave.approval.mapper.OrgClassMapper;
+import com.leave.approval.mapper.OrgCollegeMapper;
 import com.leave.approval.mapper.SysUserMapper;
 import com.leave.approval.security.TokenService;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -20,13 +24,18 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
     private final DataScopeService scopeService;
+    private final OrgClassMapper classMapper;
+    private final OrgCollegeMapper collegeMapper;
 
     public AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder,
-                       TokenService tokenService, DataScopeService scopeService) {
+                       TokenService tokenService, DataScopeService scopeService,
+                       OrgClassMapper classMapper, OrgCollegeMapper collegeMapper) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
         this.scopeService = scopeService;
+        this.classMapper = classMapper;
+        this.collegeMapper = collegeMapper;
     }
 
     public Map<String, Object> login(LoginDto dto) {
@@ -51,6 +60,17 @@ public class AuthService {
         result.put("role", user.getRoleCode());
         result.put("classId", user.getClassId());
         result.put("collegeId", user.getCollegeId());
+        // 学校请假单要求表头带学号、姓名、学院、年级、班级；这里一次返回，前端直接展示
+        result.put("studentNo", user.getStudentNo());
+        if (user.getClassId() != null) {
+            OrgClass org = classMapper.selectById(user.getClassId());
+            if (org != null) {
+                result.put("className", org.getName());
+                result.put("grade", org.getGrade());
+                OrgCollege college = collegeMapper.selectById(org.getCollegeId());
+                result.put("collegeName", college == null ? null : college.getName());
+            }
+        }
         return result;
     }
 }

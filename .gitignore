@@ -1,4 +1,6 @@
+# ============================================================
 # Secrets and local configuration
+# ============================================================
 .env
 .env.*
 !.env.example
@@ -6,7 +8,9 @@
 **/application-local.yaml
 **/application-local.properties
 
+# ============================================================
 # Build outputs and dependencies
+# ============================================================
 node_modules/
 dist/
 target/
@@ -16,35 +20,29 @@ build/
 .vscode/
 *.iml
 
+# ============================================================
 # Runtime and user-uploaded files
+# ============================================================
 **/uploads/**
 **/user-uploads/**
 *.log
-
-# Local database and temporary files
-*.sqlite
-*.db
-*.tmp
-*.bak
-
-# Runtime logs and helper classpath files
 run.log
 dev.log
 cp.txt
 .DS_Store
 Thumbs.db
 
-# Keep real personal data, medical materials, and private credentials out of Git.
-
-# 本地演示密钥，禁止提交
+# ============================================================
+# Local demo secrets / scratch
+# ============================================================
 **/.demo-key
-
-# 本地临时工作区（构建工具、抓取中间文件、脚本调试产物）
 /tmp/
 
-# 原始文献 PDF：已下载到本地用于阅读与引用，但涉及版权与仓库体积，
-# 不进 Git；最终项目材料包按学院要求单独打包。
+# 原始文献 PDF：本地阅读与引用用，涉及版权与仓库体积，不进 Git
 /02_参考文献/原始文献PDF/
 
-# 演示启动脚本的进程号缓存
+# 演示启动脚本的进程号与运行副本
 /03_系统源码/deployment/.run-*.pid
+/03_系统源码/deployment/.running/
+
+# Keep real personal data, medical materials, and private credentials out of Git.

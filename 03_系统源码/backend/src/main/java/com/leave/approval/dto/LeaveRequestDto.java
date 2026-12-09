@@ -3,6 +3,7 @@ package com.leave.approval.dto;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
 
@@ -28,6 +29,10 @@ public class LeaveRequestDto {
     @Min(value = 0, message = "节数必须为非负整数")
     private Integer periodCount;
 
+    /** 请假课程（学校请假单的“请假课程”栏），可留空。 */
+    @Size(max = 500, message = "请假课程不能超过 500 字")
+    private String leaveCourses;
+
     public Long getLeaveTypeId() { return leaveTypeId; }
     public void setLeaveTypeId(Long leaveTypeId) { this.leaveTypeId = leaveTypeId; }
     public LocalDateTime getStartTime() { return startTime; }
@@ -40,4 +45,6 @@ public class LeaveRequestDto {
     public void setParentId(Long parentId) { this.parentId = parentId; }
     public Integer getPeriodCount() { return periodCount; }
     public void setPeriodCount(Integer periodCount) { this.periodCount = periodCount; }
+    public String getLeaveCourses() { return leaveCourses; }
+    public void setLeaveCourses(String leaveCourses) { this.leaveCourses = leaveCourses; }
 }

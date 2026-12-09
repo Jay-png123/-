@@ -30,6 +30,8 @@ public class LeaveRequestRevision {
     private Integer durationDays;
     private String durationPolicyVersion;
     private Integer periodCount;
+    /** 请假课程（对齐学校请假单的“请假课程”栏，自由文本，可为空）。 */
+    private String leaveCourses;
     private byte[] reasonCiphertext;
     private byte[] reasonNonce;
     private String reasonKeyVersion;
@@ -71,6 +73,8 @@ public class LeaveRequestRevision {
     public void setDurationPolicyVersion(String durationPolicyVersion) { this.durationPolicyVersion = durationPolicyVersion; }
     public Integer getPeriodCount() { return periodCount; }
     public void setPeriodCount(Integer periodCount) { this.periodCount = periodCount; }
+    public String getLeaveCourses() { return leaveCourses; }
+    public void setLeaveCourses(String leaveCourses) { this.leaveCourses = leaveCourses; }
     public byte[] getReasonCiphertext() { return reasonCiphertext; }
     public void setReasonCiphertext(byte[] reasonCiphertext) { this.reasonCiphertext = reasonCiphertext; }
     public byte[] getReasonNonce() { return reasonNonce; }
