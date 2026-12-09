@@ -8,3 +8,24 @@ export const listAuditLogs = (params) => request.get('/admin/audit-logs', { para
 
 /** 审计动作前缀选项 */
 export const listAuditActions = () => request.get('/admin/audit-actions')
+
+/** 账号列表 */
+export const listUsers = (params) => request.get('/admin/users', { params })
+export const setUserEnabled = (id, enabled) => request.post(`/admin/users/${id}/enabled`, { enabled })
+export const changeUserRole = (id, roleCode) => request.post(`/admin/users/${id}/role`, { roleCode })
+export const changeUserScope = (id, data) => request.post(`/admin/users/${id}/scope`, data)
+
+/** 组织（学院/班级） */
+export const listOrg = () => request.get('/admin/org')
+
+/** 假别 */
+export const listLeaveTypes = () => request.get('/admin/leave-types')
+export const setLeaveTypeEnabled = (id, enabled) => request.post(`/admin/leave-types/${id}/enabled`, { enabled })
+
+/** 审批规则 */
+export const listApprovalRules = () => request.get('/admin/approval-rules')
+export const updateApprovalRule = (id, data) => request.post(`/admin/approval-rules/${id}`, data)
+
+/** 统计与导出 */
+export const getStats = (params) => request.get('/admin/stats', { params })
+export const fetchExport = (params) => request.get('/admin/export', { params, responseType: 'blob' })

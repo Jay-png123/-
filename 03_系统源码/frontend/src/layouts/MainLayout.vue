@@ -10,6 +10,7 @@
         </template>
         <template v-if="isApprover">
           <el-menu-item index="/pending"><el-icon><Checked /></el-icon><span>审批待办</span></el-menu-item>
+          <el-menu-item index="/handled"><el-icon><DocumentChecked /></el-icon><span>已办</span></el-menu-item>
         </template>
         <template v-if="isCounselor">
           <el-menu-item index="/check-in-pending"><el-icon><Clock /></el-icon><span>销假待办</span></el-menu-item>

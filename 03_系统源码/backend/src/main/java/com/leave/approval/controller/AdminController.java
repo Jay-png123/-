@@ -3,35 +3,52 @@ package com.leave.approval.controller;
 import com.leave.approval.common.Result;
 import com.leave.approval.security.UserContext;
 import com.leave.approval.service.AdminService;
+import com.leave.approval.service.OrgAdminService;
+import com.leave.approval.service.StatsService;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.core.io.Resource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 
-/** 管理端查询接口：待归档申请与审计日志。 */
+/** 管理端接口：申请归档、审计日志、账号与基础数据维护、统计导出。 */
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
 
     private final AdminService adminService;
+    private final OrgAdminService orgAdminService;
+    private final StatsService statsService;
     private final UserContext userContext;
 
-    public AdminController(AdminService adminService, UserContext userContext) {
+    public AdminController(AdminService adminService, OrgAdminService orgAdminService,
+                           StatsService statsService, UserContext userContext) {
         this.adminService = adminService;
+        this.orgAdminService = orgAdminService;
+        this.statsService = statsService;
         this.userContext = userContext;
     }
 
-    /** 待归档（已销假）申请列表。 */
+    // ---------------- 归档与审计 ----------------
+
     @GetMapping("/archivable")
     public Result<Map<String, Object>> archivable(@RequestParam(required = false) Integer page,
                                                   @RequestParam(required = false) Integer pageSize) {
         return Result.ok(adminService.listArchivable(userContext.current(), page, pageSize));
     }
 
-    /** 审计日志分页查询。 */
     @GetMapping("/audit-logs")
     public Result<Map<String, Object>> auditLogs(@RequestParam(required = false) Integer page,
                                                  @RequestParam(required = false) Integer pageSize,
@@ -39,9 +56,106 @@ public class AdminController {
         return Result.ok(adminService.listAuditLogs(userContext.current(), page, pageSize, action));
     }
 
-    /** 审计动作前缀选项。 */
     @GetMapping("/audit-actions")
     public Result<List<String>> auditActions() {
         return Result.ok(adminService.auditActionOptions());
+    }
+
+    // ---------------- 账号 ----------------
+
+    @GetMapping("/users")
+    public Result<Map<String, Object>> users(@RequestParam(required = false) Integer page,
+                                             @RequestParam(required = false) Integer pageSize,
+                                             @RequestParam(required = false) String keyword) {
+        return Result.ok(orgAdminService.listUsers(userContext.current(), page, pageSize, keyword));
+    }
+
+    @PostMapping("/users/{id}/enabled")
+    public Result<Void> setUserEnabled(@PathVariable Long id, @RequestBody Map<String, Integer> body) {
+        orgAdminService.setUserEnabled(userContext.current(), id, body.get("enabled"));
+        return Result.ok();
+    }
+
+    @PostMapping("/users/{id}/role")
+    public Result<Void> changeRole(@PathVariable Long id, @RequestBody Map<String, String> body) {
+        orgAdminService.changeUserRole(userContext.current(), id, body.get("roleCode"));
+        return Result.ok();
+    }
+
+    @PostMapping("/users/{id}/scope")
+    public Result<Void> changeScope(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Long classId = body.get("classId") == null ? null : Long.valueOf(String.valueOf(body.get("classId")));
+        Long collegeId = body.get("collegeId") == null ? null : Long.valueOf(String.valueOf(body.get("collegeId")));
+        orgAdminService.changeUserScope(userContext.current(), id, classId, collegeId);
+        return Result.ok();
+    }
+
+    // ---------------- 组织 ----------------
+
+    @GetMapping("/org")
+    public Result<Map<String, Object>> org() {
+        return Result.ok(orgAdminService.listOrg(userContext.current()));
+    }
+
+    // ---------------- 假别 ----------------
+
+    @GetMapping("/leave-types")
+    public Result<List<Map<String, Object>>> leaveTypes() {
+        return Result.ok(orgAdminService.listLeaveTypes(userContext.current()));
+    }
+
+    @PostMapping("/leave-types/{id}/enabled")
+    public Result<Void> setLeaveTypeEnabled(@PathVariable Long id, @RequestBody Map<String, Integer> body) {
+        orgAdminService.setLeaveTypeEnabled(userContext.current(), id, body.get("enabled"));
+        return Result.ok();
+    }
+
+    // ---------------- 审批规则 ----------------
+
+    @GetMapping("/approval-rules")
+    public Result<List<Map<String, Object>>> rules() {
+        return Result.ok(orgAdminService.listRules(userContext.current()));
+    }
+
+    @PostMapping("/approval-rules/{id}")
+    public Result<Void> updateRule(@PathVariable Long id, @RequestBody Map<String, Object> body) {
+        Integer minDays = intOrNull(body.get("minDays"));
+        Integer minInclusive = intOrNull(body.get("minInclusive"));
+        Integer maxDays = intOrNull(body.get("maxDays"));
+        Integer maxInclusive = intOrNull(body.get("maxInclusive"));
+        Integer visibleReason = intOrNull(body.get("visibleReason"));
+        Integer enabled = intOrNull(body.get("enabled"));
+        orgAdminService.updateRule(userContext.current(), id, minDays, minInclusive,
+                maxDays, maxInclusive, visibleReason, enabled);
+        return Result.ok();
+    }
+
+    private Integer intOrNull(Object v) {
+        return v == null || "".equals(v) ? null : Integer.valueOf(String.valueOf(v));
+    }
+
+    // ---------------- 统计与导出 ----------------
+
+    @GetMapping("/stats")
+    public Result<Map<String, Object>> stats(@RequestParam(required = false) String from,
+                                             @RequestParam(required = false) String to) {
+        return Result.ok(statsService.stats(userContext.current(), from, to));
+    }
+
+    @GetMapping("/export")
+    public ResponseEntity<Resource> export(@RequestParam(required = false) String from,
+                                           @RequestParam(required = false) String to) {
+        String csv = statsService.exportCsv(userContext.current(), from, to);
+        String name = URLEncoder.encode(statsService.exportFileName(from, to), StandardCharsets.UTF_8)
+                .replace("+", "%20");
+        byte[] bom = new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        byte[] body = csv.getBytes(StandardCharsets.UTF_8);
+        byte[] merged = new byte[bom.length + body.length];
+        System.arraycopy(bom, 0, merged, 0, bom.length);
+        System.arraycopy(body, 0, merged, bom.length, body.length);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + name)
+                .contentType(MediaType.parseMediaType("text/tab-separated-values; charset=utf-8"))
+                .body(new ByteArrayResource(merged));
     }
 }

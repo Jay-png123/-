@@ -119,6 +119,8 @@ const route = useRoute()
 /** 带 resubmit=<申请ID> 进入时，页面处于“退回后修改重提”模式。 */
 const resubmitId = route.query.resubmit ? Number(route.query.resubmit) : null
 const isResubmit = computed(() => !!resubmitId)
+/** 带 renew=<申请ID> 进入时，页面处于“发起续假”模式。 */
+const renewId = route.query.renew ? Number(route.query.renew) : null
 const store = useUserStore()
 const user = computed(() => store.user)
 
@@ -162,6 +164,17 @@ onMounted(async () => {
   types.value = res.data || []
   const mineRes = await myRequests()
   mine.value = mineRes.data || []
+  if (renewId) {
+    // 从“我的请假”点续假进来：自动勾选续假并关联原单
+    isRenew.value = true
+    form.parentId = renewId
+    try {
+      const parent = (await requestDetail(renewId)).data
+      form.leaveTypeId = parent.leaveTypeId
+    } catch (e) {
+      ElMessage.warning('原请假单信息读取失败，请手动选择')
+    }
+  }
   if (resubmitId) {
     // 用当前版本内容回填，学生在此基础上修改
     const detail = (await requestDetail(resubmitId)).data

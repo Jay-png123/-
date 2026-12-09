@@ -29,6 +29,7 @@
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row)">详情</el-button>
           <el-button v-if="row.status === 'RETURNED'" link type="success" @click="onResubmit(row)">修改重提</el-button>
+          <el-button v-if="canRenew(row)" link type="primary" @click="onRenew(row)">续假</el-button>
           <el-button v-if="canRevoke(row)" link type="warning" @click="onRevoke(row)">撤销</el-button>
           <el-button v-if="canCheckIn(row)" link type="success" @click="onCheckIn(row)">销假</el-button>
         </template>
@@ -130,6 +131,12 @@ onMounted(load)
 
 const canRevoke = (r) => ['PENDING', 'APPROVED'].includes(r.status)
 const canCheckIn = (r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)
+const canRenew = (r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)
+
+/** 续假：带着原单 ID 跳到申请页，页面会自动勾选“续假”并关联原单。 */
+function onRenew(row) {
+  router.push({ path: '/apply', query: { renew: row.id } })
+}
 
 async function openDetail(row) {
   detail.value = (await requestDetail(row.id)).data

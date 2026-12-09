@@ -46,6 +46,13 @@ public class LeaveRequestController {
         return Result.ok(leaveService.pendingForTeacher(userContext.current()));
     }
 
+    /** 审批人已办列表。 */
+    @GetMapping("/handled")
+    public Result<Map<String, Object>> handled(@RequestParam(required = false) Integer page,
+                                               @RequestParam(required = false) Integer pageSize) {
+        return Result.ok(leaveService.handled(userContext.current(), page, pageSize));
+    }
+
     /** 辅导员销假待办（服务端按班级辅导员范围鉴权，有界分页）。 */
     @GetMapping("/check-in/pending")
     public Result<Map<String, Object>> checkInPending(@RequestParam(required = false) Integer page,

@@ -133,6 +133,11 @@ public class AttachmentService {
         if (!ALLOWED_EXT.contains(ext)) {
             throw new BusinessException("仅支持 PDF、JPG、PNG 格式的证明材料");
         }
+        // 文件头校验：防止只改扩展名绕过类型限制
+        byte[] head = readHeader(file, 8);
+        if (!magicMatches(ext, head)) {
+            throw new BusinessException("文件内容与扩展名不符，请上传真实的 PDF / JPG / PNG 文件");
+        }
         long existing = attachmentMapper.selectCount(
                 new LambdaQueryWrapper<Attachment>().eq(Attachment::getRevisionId, rev.getId()));
         if (existing >= MAX_PER_REQUEST) {
@@ -327,6 +332,43 @@ public class AttachmentService {
             return "";
         }
         return name.substring(i + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /** 读取文件头若干字节，用于类型识别。 */
+    private byte[] readHeader(MultipartFile file, int len) {
+        byte[] buf = new byte[len];
+        try (InputStream in = file.getInputStream()) {
+            int read = in.readNBytes(buf, 0, len);
+            if (read < len) {
+                byte[] shorter = new byte[Math.max(read, 0)];
+                System.arraycopy(buf, 0, shorter, 0, Math.max(read, 0));
+                return shorter;
+            }
+            return buf;
+        } catch (IOException e) {
+            throw new BusinessException(500, "附件读取失败，请重试");
+        }
+    }
+
+    /** PDF 以 %PDF 开头；PNG 有固定 8 字节签名；JPG 以 FF D8 FF 开头。 */
+    private boolean magicMatches(String ext, byte[] head) {
+        if (head == null || head.length < 3) {
+            return false;
+        }
+        switch (ext) {
+            case "pdf":
+                return head.length >= 4 && head[0] == 0x25 && head[1] == 0x50
+                        && head[2] == 0x44 && head[3] == 0x46;
+            case "png":
+                return head.length >= 8 && (head[0] & 0xFF) == 0x89 && head[1] == 0x50
+                        && head[2] == 0x4E && head[3] == 0x47 && (head[4] & 0xFF) == 0x0D
+                        && (head[5] & 0xFF) == 0x0A && (head[6] & 0xFF) == 0x1A && (head[7] & 0xFF) == 0x0A;
+            case "jpg":
+            case "jpeg":
+                return (head[0] & 0xFF) == 0xFF && (head[1] & 0xFF) == 0xD8 && (head[2] & 0xFF) == 0xFF;
+            default:
+                return false;
+        }
     }
 
     private String sanitizeName(String name) {

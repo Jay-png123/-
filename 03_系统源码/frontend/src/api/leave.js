@@ -5,6 +5,7 @@ export const listTypes = () => request.get('/types')
 
 export const myRequests = () => request.get('/requests/mine')
 export const pendingRequests = () => request.get('/requests/pending')
+export const handledRequests = (params) => request.get('/requests/handled', { params })
 export const requestDetail = (id) => request.get(`/requests/${id}`)
 export const requestSteps = (id) => request.get(`/requests/${id}/steps`)
 export const submitRequest = (data) => request.post('/requests', data)

@@ -1,0 +1,159 @@
+package com.leave.approval.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.leave.approval.common.BusinessException;
+import com.leave.approval.entity.LeaveRequest;
+import com.leave.approval.entity.LeaveRequestRevision;
+import com.leave.approval.entity.SysUser;
+import com.leave.approval.mapper.LeaveRequestMapper;
+import com.leave.approval.mapper.LeaveRequestRevisionMapper;
+import com.leave.approval.mapper.SysUserMapper;
+import com.leave.approval.security.LoginUser;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** 管理端统计与导出：按状态/假别/班级汇总，并导出 CSV（带 BOM，Excel 可直接打开）。 */
+@Service
+public class StatsService {
+
+    private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+    private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
+    private final LeaveRequestMapper requestMapper;
+    private final LeaveRequestRevisionMapper revisionMapper;
+    private final SysUserMapper userMapper;
+    private final DataScopeService scopeService;
+
+    public StatsService(LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
+                        SysUserMapper userMapper, DataScopeService scopeService) {
+        this.requestMapper = requestMapper;
+        this.revisionMapper = revisionMapper;
+        this.userMapper = userMapper;
+        this.scopeService = scopeService;
+    }
+
+    private void requireAdmin(LoginUser login) {
+        SysUser me = userMapper.selectById(login.getUserId());
+        if (me == null || (me.getEnabled() != null && me.getEnabled() == 0)) {
+            throw new BusinessException(401, "账号不可用或登录已过期");
+        }
+        if (!scopeService.hasRole(me.getId(), "ADMIN")) {
+            throw new BusinessException(403, "仅管理员可访问该功能");
+        }
+    }
+
+    private List<LeaveRequest> load(String from, String to) {
+        LambdaQueryWrapper<LeaveRequest> w = new LambdaQueryWrapper<>();
+        if (from != null && !from.isBlank()) {
+            w.ge(LeaveRequest::getCreatedAt, LocalDate.parse(from.trim()).atStartOfDay());
+        }
+        if (to != null && !to.isBlank()) {
+            w.lt(LeaveRequest::getCreatedAt, LocalDate.parse(to.trim()).plusDays(1).atStartOfDay());
+        }
+        return requestMapper.selectList(w.orderByDesc(LeaveRequest::getCreatedAt));
+    }
+
+    private Map<Long, LeaveRequestRevision> revisionsOf(List<LeaveRequest> requests) {
+        Map<Long, LeaveRequestRevision> map = new LinkedHashMap<>();
+        if (requests.isEmpty()) {
+            return map;
+        }
+        List<Long> ids = requests.stream().map(LeaveRequest::getId).toList();
+        List<LeaveRequestRevision> revs = revisionMapper.selectList(
+                new LambdaQueryWrapper<LeaveRequestRevision>().in(LeaveRequestRevision::getRequestId, ids));
+        Map<Long, Integer> current = new LinkedHashMap<>();
+        for (LeaveRequest r : requests) {
+            current.put(r.getId(), r.getCurrentRevisionNo());
+        }
+        for (LeaveRequestRevision rev : revs) {
+            Integer want = current.get(rev.getRequestId());
+            if (want != null && want.equals(rev.getRevisionNo())) {
+                map.put(rev.getRequestId(), rev);
+            }
+        }
+        return map;
+    }
+
+    /** 汇总：状态分布、假别分布、班级分布、总条数与总天数。 */
+    public Map<String, Object> stats(LoginUser login, String from, String to) {
+        requireAdmin(login);
+        List<LeaveRequest> requests = load(from, to);
+        Map<Long, LeaveRequestRevision> revs = revisionsOf(requests);
+
+        Map<String, Integer> byStatus = new TreeMap<>();
+        Map<String, Integer> byType = new TreeMap<>();
+        Map<String, Integer> byClass = new TreeMap<>();
+        int totalDays = 0;
+        for (LeaveRequest r : requests) {
+            byStatus.merge(r.getStatus(), 1, Integer::sum);
+            LeaveRequestRevision rev = revs.get(r.getId());
+            if (rev != null) {
+                byType.merge(rev.getLeaveTypeNameSnapshot(), 1, Integer::sum);
+                byClass.merge(rev.getClassNameSnapshot(), 1, Integer::sum);
+                if (rev.getDurationDays() != null) {
+                    totalDays += rev.getDurationDays();
+                }
+            }
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("from", from);
+        data.put("to", to);
+        data.put("total", requests.size());
+        data.put("totalDays", totalDays);
+        data.put("byStatus", toPairs(byStatus));
+        data.put("byType", toPairs(byType));
+        data.put("byClass", toPairs(byClass));
+        return data;
+    }
+
+    private List<Map<String, Object>> toPairs(Map<String, Integer> m) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        m.forEach((k, v) -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("name", k);
+            item.put("count", v);
+            out.add(item);
+        });
+        return out;
+    }
+
+    /** 导出明细 CSV。用 tab 分隔，避免学生姓名中的逗号破坏列。 */
+    public String exportCsv(LoginUser login, String from, String to) {
+        requireAdmin(login);
+        List<LeaveRequest> requests = load(from, to);
+        Map<Long, LeaveRequestRevision> revs = revisionsOf(requests);
+        StringBuilder sb = new StringBuilder();
+        sb.append("单号\t学生\t班级\t假别\t开始时间\t结束时间\t天数\t状态\n");
+        for (LeaveRequest r : requests) {
+            LeaveRequestRevision rev = revs.get(r.getId());
+            sb.append(nvl(r.getRequestNo())).append('\t');
+            sb.append(rev == null ? "" : nvl(rev.getStudentNameSnapshot())).append('\t');
+            sb.append(rev == null ? "" : nvl(rev.getClassNameSnapshot())).append('\t');
+            sb.append(rev == null ? "" : nvl(rev.getLeaveTypeNameSnapshot())).append('\t');
+            sb.append(rev == null ? "" : rev.getStartTime().format(TIME)).append('\t');
+            sb.append(rev == null ? "" : rev.getEndTime().format(TIME)).append('\t');
+            sb.append(rev == null || rev.getDurationDays() == null ? "" : rev.getDurationDays()).append('\t');
+            sb.append(nvl(r.getStatus())).append('\n');
+        }
+        return sb.toString();
+    }
+
+    private String nvl(String s) {
+        return s == null ? "" : s.replace("\t", " ").replace("\n", " ");
+    }
+
+    /** 文件名：请假统计_from_to.csv */
+    public String exportFileName(String from, String to) {
+        String f = (from == null || from.isBlank()) ? "全部" : from.trim();
+        String t = (to == null || to.isBlank()) ? "全部" : to.trim();
+        return "请假统计_" + f + "_" + t + ".csv";
+    }
+}

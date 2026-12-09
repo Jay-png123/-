@@ -396,6 +396,58 @@ public class LeaveService {
                 "第 " + newRoundNo + " 轮提交，版本 v" + newRevisionNo + "，时长 " + days + " 自然日");
     }
 
+    /** 审批人已办：本人处理过的节点，按处理时间倒序。 */
+    public Map<String, Object> handled(LoginUser login, Integer pageParam, Integer sizeParam) {
+        SysUser me = requireCurrentUser(login);
+        int page = pageParam == null || pageParam < 1 ? 1 : pageParam;
+        int size = sizeParam == null || sizeParam < 1 ? 20 : Math.min(sizeParam, 100);
+        long offset = (long) (page - 1) * size;
+
+        LambdaQueryWrapper<ApprovalStep> base = new LambdaQueryWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getAssignedUserId, me.getId())
+                .isNotNull(ApprovalStep::getAction);
+        long total = stepMapper.selectCount(base);
+        List<ApprovalStep> rows = stepMapper.selectList(new LambdaQueryWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getAssignedUserId, me.getId())
+                .isNotNull(ApprovalStep::getAction)
+                .orderByDesc(ApprovalStep::getActedAt)
+                .orderByDesc(ApprovalStep::getId)
+                .last("limit " + size + " offset " + offset));
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (ApprovalStep step : rows) {
+            LeaveRequest req = requestMapper.selectById(step.getRequestId());
+            if (req == null) {
+                continue;
+            }
+            LeaveRequestRevision rev = revisionOf(req);
+            Map<String, Object> m = new HashMap<>();
+            m.put("id", req.getId());
+            m.put("requestNo", req.getRequestNo());
+            m.put("status", req.getStatus());
+            m.put("action", step.getAction());
+            m.put("comment", step.getComment());
+            m.put("actedAt", step.getActedAt());
+            m.put("stepNo", step.getStepNo());
+            m.put("roundNo", step.getRoundNo());
+            if (rev != null) {
+                m.put("studentName", rev.getStudentNameSnapshot());
+                m.put("className", rev.getClassNameSnapshot());
+                m.put("typeName", rev.getLeaveTypeNameSnapshot());
+                m.put("startTime", rev.getStartTime());
+                m.put("endTime", rev.getEndTime());
+                m.put("days", rev.getDurationDays());
+            }
+            items.add(m);
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("items", items);
+        data.put("page", page);
+        data.put("pageSize", size);
+        data.put("total", total);
+        return data;
+    }
+
     // ===================== 审批 =====================
 
     /** 审批处理：校验身份、角色、数据范围、当前节点，条件更新保证并发唯一结果。 */
