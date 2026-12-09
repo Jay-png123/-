@@ -3,29 +3,63 @@
     <el-alert v-if="forced" type="warning" :closable="false" show-icon class="force-tip"
               title="首次登录需要修改密码" description="修改成功后才能使用其他功能。" />
 
-    <el-card>
+    <el-card class="card">
       <div class="head">
-        <el-avatar :size="54" class="avatar">{{ initial }}</el-avatar>
+        <el-avatar :size="56" class="avatar">{{ initial }}</el-avatar>
         <div class="who">
           <div class="name">
             {{ info.realName }}
             <el-tag v-for="(r, i) in info.roleNames" :key="i" size="small" class="role">{{ r }}</el-tag>
           </div>
+          <div class="sub">{{ idLabel }} {{ idValue }}</div>
         </div>
-        <el-button type="primary" @click="dialog = true">修改密码</el-button>
       </div>
 
       <el-descriptions :column="2" border class="detail">
-        <el-descriptions-item :label="idLabel">{{ idValue }}</el-descriptions-item>
+        <el-descriptions-item v-if="isStudent" label="学号">{{ info.studentNo || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-else :label="idLabel">{{ idValue }}</el-descriptions-item>
         <el-descriptions-item label="角色">{{ info.roleNames?.join('、') || '—' }}</el-descriptions-item>
         <el-descriptions-item v-if="isStudent" label="学院">{{ info.collegeName || '—' }}</el-descriptions-item>
-        <el-descriptions-item v-if="isStudent" label="年级">{{ info.grade || '—' }}</el-descriptions-item>
-        <el-descriptions-item v-if="isStudent" label="班级">{{ info.className || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="isStudent" label="年级">{{ info.grade ? info.grade + ' 级' : '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="isStudent" label="班级" :span="2">{{ info.className || '—' }}</el-descriptions-item>
         <el-descriptions-item v-if="!isStudent && info.phone" label="联系电话">{{ info.phone }}</el-descriptions-item>
       </el-descriptions>
     </el-card>
 
-    <el-card v-if="!isStudent" class="section">
+    <el-card v-if="isStudent" class="card">
+      <template #header><span class="title">我的请假</span></template>
+      <div class="stats">
+        <div class="stat">
+          <div class="num">{{ stats.pending }}</div>
+          <div class="label">审批中</div>
+        </div>
+        <div class="stat">
+          <div class="num">{{ stats.approved }}</div>
+          <div class="label">已批准</div>
+        </div>
+        <div class="stat">
+          <div class="num">{{ stats.completed }}</div>
+          <div class="label">已销假</div>
+        </div>
+        <div class="stat-actions">
+          <el-button @click="router.push('/my')">查看我的请假</el-button>
+          <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
+        </div>
+      </div>
+    </el-card>
+
+    <el-card class="card">
+      <template #header><span class="title">账号安全</span></template>
+      <div class="security-row">
+        <div>
+          <div class="sec-title">登录密码</div>
+          <div class="sec-desc">建议使用 8 位以上、包含字母与数字的密码</div>
+        </div>
+        <el-button @click="dialog = true">修改密码</el-button>
+      </div>
+    </el-card>
+
+    <el-card v-if="!isStudent" class="card">
       <template #header><span class="title">经办范围</span></template>
 
       <div v-if="hasScope" class="scope">
@@ -81,6 +115,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getProfile, changePassword } from '../api/profile'
+import { myRequests } from '../api/leave'
 import { useUserStore } from '../store/user'
 
 const store = useUserStore()
@@ -93,7 +128,6 @@ const weekdays = ['', '一', '二', '三', '四', '五', '六', '日']
 
 const initial = computed(() => (info.value.realName || '?').slice(0, 1))
 const forced = computed(() => store.user?.mustChangePassword === true)
-
 const roles = computed(() => info.value.roles || [])
 const isStudent = computed(() => roles.value.includes('STUDENT'))
 const isAdmin = computed(() => roles.value.includes('ADMIN') && roles.value.length === 1)
@@ -108,9 +142,21 @@ const idValue = computed(() => {
 const hasScope = computed(() =>
   !!(info.value.classes?.length || info.value.colleges?.length || info.value.buildings?.length))
 
+const stats = reactive({ pending: 0, approved: 0, completed: 0 })
+
 async function load() {
   const res = await getProfile()
   info.value = res.data || {}
+  if (isStudent.value) {
+    try {
+      const list = (await myRequests()).data || []
+      stats.pending = list.filter((r) => r.status === 'PENDING').length
+      stats.approved = list.filter((r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)).length
+      stats.completed = list.filter((r) => ['COMPLETED', 'ARCHIVED'].includes(r.status)).length
+    } catch (e) {
+      // 统计失败不影响资料展示
+    }
+  }
 }
 
 async function submit() {
@@ -142,19 +188,26 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.wrap { max-width: 1080px; }
+.wrap { max-width: 880px; margin: 0 auto; }
 .force-tip { margin-bottom: 12px; }
-.head { display: flex; align-items: center; gap: 16px; }
+.card { margin-bottom: 16px; }
+.head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
 .avatar { background: #409eff; font-size: 22px; }
 .who { flex: 1; }
 .name { font-size: 18px; font-weight: 600; }
 .role { margin-left: 8px; }
-.meta { color: #909399; font-size: 13px; margin-top: 4px; }
-.detail { margin-top: 16px; }
-.section { margin-top: 16px; }
+.sub { color: #909399; font-size: 13px; margin-top: 4px; }
 .title { font-weight: 600; }
+.stats { display: flex; align-items: center; gap: 40px; }
+.stat { text-align: center; min-width: 72px; }
+.num { font-size: 26px; font-weight: 600; color: #409eff; }
+.label { color: #909399; font-size: 13px; margin-top: 2px; }
+.stat-actions { margin-left: auto; display: flex; gap: 8px; }
+.security-row { display: flex; align-items: center; justify-content: space-between; }
+.sec-title { font-size: 14px; color: #303133; }
+.sec-desc { font-size: 12px; color: #909399; margin-top: 4px; }
 .row { display: flex; align-items: center; margin-bottom: 10px; }
-.label { width: 56px; color: #606266; font-size: 13px; }
+.row .label { width: 56px; color: #606266; font-size: 13px; }
 .tag { margin-right: 8px; }
 .courses { margin-top: 6px; }
 </style>
