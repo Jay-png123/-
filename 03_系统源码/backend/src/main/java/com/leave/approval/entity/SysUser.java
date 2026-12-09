@@ -24,6 +24,7 @@ public class SysUser {
     private String studentNo;
     private String phone;
     private Integer enabled;
+    private Integer mustChangePassword;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -49,6 +50,9 @@ public class SysUser {
     public void setStudentNo(String studentNo) { this.studentNo = studentNo; }
     public String getPhone() { return phone; }
     public void setPhone(String phone) { this.phone = phone; }
+    public Integer getMustChangePassword() { return mustChangePassword; }
+    public void setMustChangePassword(Integer mustChangePassword) { this.mustChangePassword = mustChangePassword; }
+
     public Integer getEnabled() { return enabled; }
     public void setEnabled(Integer enabled) { this.enabled = enabled; }
     public LocalDateTime getCreatedAt() { return createdAt; }

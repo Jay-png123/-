@@ -44,6 +44,10 @@ INSERT INTO sys_user (id, username, password_hash, real_name, student_no, enable
 (9, '2024002003',   '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '周涛',     '2024002003', 1);
 
 -- ---------- 角色授予 ----------
+
+-- 演示“首次登录必须改密”：仅 student3 账号带标记
+UPDATE sys_user SET must_change_password = 1 WHERE username = '2024002003';
+
 INSERT INTO sys_user_role (id, user_id, role_id, effective_from) VALUES
 (1, 1, 1, '2020-01-01 00:00:00'),
 (2, 2, 2, '2020-01-01 00:00:00'),

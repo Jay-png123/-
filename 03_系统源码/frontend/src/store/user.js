@@ -16,6 +16,17 @@ export const useUserStore = defineStore('user', {
       localStorage.setItem('token', token)
       localStorage.setItem('user', JSON.stringify(user))
     },
+    setToken(token) {
+      this.token = token
+      localStorage.setItem('token', token)
+    },
+    /** 清掉“首次登录需改密”标记（改密成功后调用）。 */
+    clearMustChange() {
+      if (this.user) {
+        this.user = { ...this.user, mustChangePassword: false }
+        localStorage.setItem('user', JSON.stringify(this.user))
+      }
+    },
     logout() {
       this.token = ''
       this.user = null

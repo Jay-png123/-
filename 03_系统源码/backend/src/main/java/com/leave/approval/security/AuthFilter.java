@@ -20,6 +20,14 @@ public class AuthFilter extends OncePerRequestFilter {
             "/error"
     );
 
+    /** 首次登录限制期间仍可访问的接口：查看本人信息与修改密码。 */
+    private static final Set<String> PASSWORD_ONLY = Set.of(
+            "/api/profile",
+            "/api/auth",
+            "/api/types",
+            "/error"
+    );
+
     private final UserContext userContext;
 
     public AuthFilter(UserContext userContext) {
@@ -38,6 +46,15 @@ public class AuthFilter extends OncePerRequestFilter {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     response.setContentType("application/json;charset=UTF-8");
                     response.getWriter().write("{\"code\":401,\"message\":\"未登录或登录已过期\"}");
+                    return;
+                }
+                // 首次登录必须先改密码，否则只放行个人中心相关接口
+                if (user.isMustChangePassword()
+                        && PASSWORD_ONLY.stream().noneMatch(path::startsWith)) {
+                    response.setStatus(428);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write(
+                            "{\"code\":428,\"message\":\"首次登录请先修改密码\"}");
                     return;
                 }
             }

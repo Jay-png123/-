@@ -1,5 +1,8 @@
 <template>
   <div class="wrap">
+    <el-alert v-if="forced" type="warning" :closable="false" show-icon class="force-tip"
+              title="首次登录需要修改密码" description="修改成功后才能使用其他功能。" />
+
     <el-card>
       <div class="head">
         <el-avatar :size="54" class="avatar">{{ initial }}</el-avatar>
@@ -52,7 +55,8 @@
     </el-card>
   </div>
 
-  <el-dialog v-model="dialog" title="修改密码" width="420px">
+  <el-dialog v-model="dialog" :title="forced ? '首次登录：修改密码' : '修改密码'" width="420px"
+               :show-close="!forced" :close-on-click-modal="false" :close-on-press-escape="!forced">
     <el-form label-width="90px">
       <el-form-item label="原密码">
         <el-input v-model="form.oldPassword" type="password" show-password />
@@ -65,7 +69,7 @@
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button @click="dialog = false">取消</el-button>
+      <el-button v-if="!forced" @click="dialog = false">取消</el-button>
       <el-button type="primary" :loading="saving" @click="submit">保存</el-button>
     </template>
   </el-dialog>
@@ -73,9 +77,13 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getProfile, changePassword } from '../api/profile'
+import { useUserStore } from '../store/user'
 
+const store = useUserStore()
+const router = useRouter()
 const info = ref({})
 const dialog = ref(false)
 const saving = ref(false)
@@ -83,6 +91,7 @@ const form = reactive({ oldPassword: '', newPassword: '', confirm: '' })
 const weekdays = ['', '一', '二', '三', '四', '五', '六', '日']
 
 const initial = computed(() => (info.value.realName || '?').slice(0, 1))
+const forced = computed(() => store.user?.mustChangePassword === true)
 const hasScope = computed(() =>
   !!(info.value.classes?.length || info.value.colleges?.length || info.value.buildings?.length))
 
@@ -98,22 +107,30 @@ async function submit() {
   }
   saving.value = true
   try {
-    await changePassword(form.oldPassword, form.newPassword)
+    const res = await changePassword(form.oldPassword, form.newPassword)
+    // 服务端会签发新令牌（不再带“需改密”标记），前端必须替换，否则仍被拦在改密页
+    if (res.data?.token) store.setToken(res.data.token)
+    store.clearMustChange()
     ElMessage.success('密码已修改')
     dialog.value = false
     form.oldPassword = ''
     form.newPassword = ''
     form.confirm = ''
+    if (res.data?.token) router.push('/')
   } finally {
     saving.value = false
   }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await load()
+  if (forced.value) dialog.value = true
+})
 </script>
 
 <style scoped>
 .wrap { max-width: 1080px; }
+.force-tip { margin-bottom: 12px; }
 .head { display: flex; align-items: center; gap: 16px; }
 .avatar { background: #409eff; font-size: 22px; }
 .who { flex: 1; }

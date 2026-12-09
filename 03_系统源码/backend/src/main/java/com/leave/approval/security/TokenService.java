@@ -11,7 +11,7 @@ import java.util.Map;
  * 仅用于毕业设计本地演示；生产环境应替换为成熟的 JWT/会话方案。
  *
  * 结构：base64(payload).base64(signature)
- * payload: userId|username|role|expireEpochSeconds
+ * payload: userId|username|role|mustChangePassword|expireEpochSeconds
  */
 public class TokenService {
 
@@ -29,8 +29,14 @@ public class TokenService {
     }
 
     public String issue(Long userId, String username, String role) {
+        return issue(userId, username, role, false);
+    }
+
+    /** 签发令牌；mustChangePassword 为 true 时，服务端会拒绝除改密外的业务请求。 */
+    public String issue(Long userId, String username, String role, boolean mustChangePassword) {
         long expireAt = System.currentTimeMillis() + expireMillis;
-        String payload = userId + "|" + username + "|" + role + "|" + expireAt;
+        String payload = userId + "|" + username + "|" + role + "|" + (mustChangePassword ? "1" : "0")
+                + "|" + expireAt;
         String body = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
         String sig = sign(body);
@@ -45,11 +51,11 @@ public class TokenService {
         String sig = token.substring(idx + 1);
         if (!sign(body).equals(sig)) return null;
         String payload = new String(Base64.getUrlDecoder().decode(body), StandardCharsets.UTF_8);
-        String[] parts = payload.split("\\|", 4);
-        if (parts.length != 4) return null;
+        String[] parts = payload.split("\\|", 5);
+        if (parts.length != 5) return null;
         long expireAt;
         try {
-            expireAt = Long.parseLong(parts[3]);
+            expireAt = Long.parseLong(parts[4]);
         } catch (NumberFormatException e) {
             return null;
         }
@@ -58,6 +64,7 @@ public class TokenService {
                 "userId", Long.parseLong(parts[0]),
                 "username", parts[1],
                 "role", parts[2],
+                "mcp", "1".equals(parts[3]),
                 "expireAt", expireAt
         );
     }

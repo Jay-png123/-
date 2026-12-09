@@ -57,9 +57,11 @@ public class AuthService {
         if (user.getRoleCode() == null) {
             throw new BusinessException(403, "账号未分配生效角色");
         }
-        String token = tokenService.issue(user.getId(), user.getUsername(), user.getRoleCode());
+        boolean mustChange = user.getMustChangePassword() != null && user.getMustChangePassword() == 1;
+        String token = tokenService.issue(user.getId(), user.getUsername(), user.getRoleCode(), mustChange);
         Map<String, Object> result = new HashMap<>();
         result.put("token", token);
+        result.put("mustChangePassword", mustChange);
         result.put("userId", user.getId());
         result.put("username", user.getUsername());
         result.put("realName", user.getRealName());

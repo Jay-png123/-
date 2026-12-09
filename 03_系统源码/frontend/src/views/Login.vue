@@ -72,6 +72,11 @@ async function onLogin() {
   try {
     const res = await login(form)
     store.setLogin(res.data)
+    if (res.data?.mustChangePassword) {
+      ElMessage.warning('首次登录请先修改密码')
+      router.push('/profile')
+      return
+    }
     ElMessage.success('登录成功')
     router.push('/')
   } catch (e) {

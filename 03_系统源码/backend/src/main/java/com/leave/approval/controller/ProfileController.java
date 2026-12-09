@@ -30,8 +30,9 @@ public class ProfileController {
     }
 
     @PostMapping("/password")
-    public Result<Void> changePassword(@RequestBody Map<String, String> body) {
-        profileService.changePassword(userContext.current(), body.get("oldPassword"), body.get("newPassword"));
-        return Result.ok();
+    public Result<Map<String, Object>> changePassword(@RequestBody Map<String, String> body) {
+        String token = profileService.changePassword(userContext.current(),
+                body.get("oldPassword"), body.get("newPassword"));
+        return Result.ok(Map.of("token", token));
     }
 }

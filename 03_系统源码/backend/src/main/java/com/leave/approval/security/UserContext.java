@@ -33,7 +33,8 @@ public class UserContext {
                 LoginUser user = new LoginUser(
                         (Long) claims.get("userId"),
                         (String) claims.get("username"),
-                        (String) claims.get("role"));
+                        (String) claims.get("role"),
+                        Boolean.TRUE.equals(claims.get("mcp")));
                 HOLDER.set(user);
                 return user;
             }

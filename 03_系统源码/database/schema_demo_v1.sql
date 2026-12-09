@@ -47,6 +47,7 @@ CREATE TABLE sys_user (
     student_no    VARCHAR(32) NULL,
     phone         VARCHAR(32) NULL,
     enabled       TINYINT NOT NULL,
+    must_change_password TINYINT NOT NULL DEFAULT 0 COMMENT '1=首次登录必须修改密码',
     created_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
                                ON UPDATE CURRENT_TIMESTAMP(3),

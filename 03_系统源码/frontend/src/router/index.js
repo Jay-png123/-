@@ -39,6 +39,10 @@ router.beforeEach((to) => {
   const token = localStorage.getItem('token')
   if (to.path !== '/login' && !token) return '/login'
   if (to.path === '/login' && token) return '/'
+  // 首次登录必须改密的账号，除个人中心外一律拦回改密
+  const raw = localStorage.getItem('user')
+  const me = raw ? JSON.parse(raw) : null
+  if (me?.mustChangePassword && to.path !== '/profile') return '/profile'
   // 客户端按路由 meta.roles 做访问限制；服务端仍独立鉴权，前端隐藏/拦截不能替代后端授权
   const roles = to.meta?.roles
   if (roles && roles.length) {

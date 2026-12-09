@@ -15,6 +15,7 @@ import com.leave.approval.mapper.SysRoleMapper;
 import com.leave.approval.mapper.SysUserMapper;
 import com.leave.approval.mapper.SysUserRoleMapper;
 import com.leave.approval.security.LoginUser;
+import com.leave.approval.security.TokenService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,10 +44,12 @@ public class ProfileService {
     private final CourseMapper courseMapper;
     private final DataScopeService scopeService;
     private final PasswordEncoder passwordEncoder;
+    private final TokenService tokenService;
 
     public ProfileService(SysUserMapper userMapper, SysUserRoleMapper userRoleMapper, SysRoleMapper roleMapper,
                           OrgClassMapper classMapper, OrgCollegeMapper collegeMapper, CourseMapper courseMapper,
-                          DataScopeService scopeService, PasswordEncoder passwordEncoder) {
+                          DataScopeService scopeService, PasswordEncoder passwordEncoder,
+                          TokenService tokenService) {
         this.userMapper = userMapper;
         this.userRoleMapper = userRoleMapper;
         this.roleMapper = roleMapper;
@@ -55,6 +58,7 @@ public class ProfileService {
         this.courseMapper = courseMapper;
         this.scopeService = scopeService;
         this.passwordEncoder = passwordEncoder;
+        this.tokenService = tokenService;
     }
 
     private SysUser requireUser(LoginUser login) {
@@ -138,9 +142,14 @@ public class ProfileService {
         return data;
     }
 
-    /** 修改密码：校验旧密码、长度与“不得与账号/学号相同”。 */
+    /**
+     * 修改密码：校验旧密码、长度与“不得与账号/学号相同”。
+     *
+     * <p>成功后清除“首次登录必须改密”标记，并签发一个新令牌返回给前端，
+     * 否则旧令牌仍带 mustChangePassword 标记，会一直被拦在改密页。
+     */
     @Transactional
-    public void changePassword(LoginUser login, String oldPassword, String newPassword) {
+    public String changePassword(LoginUser login, String oldPassword, String newPassword) {
         SysUser me = requireUser(login);
         if (oldPassword == null || oldPassword.isBlank()) {
             throw new BusinessException(400, "请输入原密码");
@@ -162,6 +171,8 @@ public class ProfileService {
         SysUser update = new SysUser();
         update.setId(me.getId());
         update.setPasswordHash(passwordEncoder.encode(np));
+        update.setMustChangePassword(0);
         userMapper.updateById(update);
+        return tokenService.issue(me.getId(), me.getUsername(), login.getRole(), false);
     }
 }
