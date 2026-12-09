@@ -59,13 +59,11 @@
         </div>
       </el-form-item>
 
-      <el-form-item label="节数">
-        <el-input-number v-model="form.periodCount" :min="0" :step="1" :precision="0" />
-        <span class="tip" style="margin-left:12px">请假时段涉及的课表节次，无排课填 0</span>
-      </el-form-item>
-
-      <el-form-item label="请假课程">
-        <el-input v-model="form.leaveCourses" maxlength="500" show-word-limit placeholder="如：数据结构、计算机网络（可留空）" />
+      <el-form-item label="影响课程">
+        <el-alert type="info" :closable="false" show-icon style="width:100%">
+          不需要手填节数与课程：提交后系统按你的班级课表，自动统计请假区间内受影响的课程与课节，
+          任课教师上课时即可看到当天请假名单。
+        </el-alert>
       </el-form-item>
 
       <el-form-item label="请假理由">
@@ -131,8 +129,6 @@ const isRenew = ref(false)
 const loading = ref(false)
 const form = reactive({
   leaveTypeId: null,
-  periodCount: null,
-  leaveCourses: '',
   reason: '',
   parentId: null
 })
@@ -179,8 +175,6 @@ onMounted(async () => {
     // 用当前版本内容回填，学生在此基础上修改
     const detail = (await requestDetail(resubmitId)).data
     form.leaveTypeId = detail.leaveTypeId
-    form.periodCount = detail.periodCount ?? 0
-    form.leaveCourses = detail.leaveCourses || ''
     form.reason = detail.reason || ''
     if (detail.startTime && detail.endTime) range.value = [detail.startTime, detail.endTime]
   }
@@ -190,7 +184,6 @@ async function onSubmit() {
   if (!form.leaveTypeId) return ElMessage.warning('请选择请假类别')
   if (!range.value?.length) return ElMessage.warning('请选择请假时间')
   if (range.value[1] < range.value[0]) return ElMessage.warning('结束时间不能早于开始时间')
-  if (form.periodCount === null || form.periodCount === undefined) return ElMessage.warning('请填写节数（无排课填 0）')
   if (form.reason.trim() === '') return ElMessage.warning('请填写请假理由')
   if (!isResubmit.value && isRenew.value && !form.parentId) return ElMessage.warning('请选择要续期的原请假单')
 
@@ -201,8 +194,6 @@ async function onSubmit() {
       startTime: range.value[0],
       endTime: range.value[1],
       reason: form.reason,
-      periodCount: form.periodCount,
-      leaveCourses: form.leaveCourses || null,
       parentId: !isResubmit.value && isRenew.value ? form.parentId : null
     }
     let requestId

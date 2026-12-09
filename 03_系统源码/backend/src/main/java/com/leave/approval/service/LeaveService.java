@@ -9,6 +9,7 @@ import com.leave.approval.dto.CheckInDto;
 import com.leave.approval.dto.LeaveRequestDto;
 import com.leave.approval.dto.VerifyReturnDto;
 import com.leave.approval.entity.ApprovalRule;
+import com.leave.approval.entity.Course;
 import com.leave.approval.entity.ApprovalStep;
 import com.leave.approval.entity.AuditLog;
 import com.leave.approval.entity.LeaveRequest;
@@ -21,6 +22,7 @@ import com.leave.approval.entity.ReturnRecordEvent;
 import com.leave.approval.entity.SysRole;
 import com.leave.approval.entity.SysUser;
 import com.leave.approval.mapper.ApprovalRuleMapper;
+import com.leave.approval.mapper.CourseMapper;
 import com.leave.approval.mapper.ApprovalStepMapper;
 import com.leave.approval.mapper.AuditLogMapper;
 import com.leave.approval.mapper.LeaveRequestMapper;
@@ -77,6 +79,7 @@ public class LeaveService {
     private final LeaveRequestRevisionMapper revisionMapper;
     private final ApprovalStepMapper stepMapper;
     private final ApprovalRuleMapper ruleMapper;
+    private final CourseMapper courseMapper;
     private final LeaveTypeMapper typeMapper;
     private final SysUserMapper userMapper;
     private final SysRoleMapper roleMapper;
@@ -91,7 +94,7 @@ public class LeaveService {
     private final Clock clock;
 
     public LeaveService(LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
-                        ApprovalStepMapper stepMapper, ApprovalRuleMapper ruleMapper,
+                        ApprovalStepMapper stepMapper, ApprovalRuleMapper ruleMapper, CourseMapper courseMapper,
                         LeaveTypeMapper typeMapper, SysUserMapper userMapper, SysRoleMapper roleMapper,
                         ReturnRecordMapper recordMapper, ReturnRecordEventMapper eventMapper,
                         OrgClassMapper orgClassMapper, OrgCollegeMapper orgCollegeMapper,
@@ -102,6 +105,7 @@ public class LeaveService {
         this.revisionMapper = revisionMapper;
         this.stepMapper = stepMapper;
         this.ruleMapper = ruleMapper;
+        this.courseMapper = courseMapper;
         this.typeMapper = typeMapper;
         this.userMapper = userMapper;
         this.roleMapper = roleMapper;
@@ -197,8 +201,9 @@ public class LeaveService {
         rev.setEndTime(dto.getEndTime());
         rev.setDurationDays(days);
         rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
-        rev.setPeriodCount(dto.getPeriodCount());
-        rev.setLeaveCourses(dto.getLeaveCourses());
+        PeriodSummary summary = summarizePeriods(org.getId(), dto.getStartTime(), dto.getEndTime());
+        rev.setPeriodCount(summary.periods());
+        rev.setLeaveCourses(summary.courseNames());
         ReasonCipherService.Ciphertext encrypted = requireCipher()
                 .encrypt(dto.getReason().getBytes(StandardCharsets.UTF_8), req.getId(), 1);
         rev.setReasonCiphertext(encrypted.data());
@@ -354,8 +359,9 @@ public class LeaveService {
         rev.setEndTime(dto.getEndTime());
         rev.setDurationDays(days);
         rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
-        rev.setPeriodCount(dto.getPeriodCount());
-        rev.setLeaveCourses(dto.getLeaveCourses());
+        PeriodSummary summary = summarizePeriods(classId, dto.getStartTime(), dto.getEndTime());
+        rev.setPeriodCount(summary.periods());
+        rev.setLeaveCourses(summary.courseNames());
         ReasonCipherService.Ciphertext encrypted = requireCipher()
                 .encrypt(dto.getReason().getBytes(StandardCharsets.UTF_8), req.getId(), newRevisionNo);
         rev.setReasonCiphertext(encrypted.data());
@@ -752,6 +758,45 @@ public class LeaveService {
     /** 自然日含首尾：同日为 1 天，周末与法定节假日不扣除。 */
     private int naturalDays(LocalDateTime start, LocalDateTime end) {
         return (int) (ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1);
+    }
+
+    /**
+     * 按课表自动汇总请假区间内受影响的课程与节数。
+     *
+     * <p>口径：逐日判断，若当天是某门课的固定上课日，则该门课计入一次，
+     * 节数按该课表时段的节次跨度累加。学生不再手工填写节数与课程。
+     */
+    private PeriodSummary summarizePeriods(Long classId, LocalDateTime start, LocalDateTime end) {
+        List<Course> courses = courseMapper.selectList(new LambdaQueryWrapper<Course>()
+                .eq(Course::getClassId, classId)
+                .eq(Course::getEnabled, 1));
+        if (courses.isEmpty()) {
+            return new PeriodSummary(0, null);
+        }
+        Map<Integer, List<Course>> byWeekday = new HashMap<>();
+        for (Course c : courses) {
+            byWeekday.computeIfAbsent(c.getWeekday(), k -> new ArrayList<>()).add(c);
+        }
+        int periods = 0;
+        java.util.LinkedHashSet<String> names = new java.util.LinkedHashSet<>();
+        java.time.LocalDate d = start.toLocalDate();
+        java.time.LocalDate last = end.toLocalDate();
+        while (!d.isAfter(last)) {
+            List<Course> todays = byWeekday.get(d.getDayOfWeek().getValue());
+            if (todays != null) {
+                for (Course c : todays) {
+                    int span = Math.max(1, c.getEndPeriod() - c.getStartPeriod() + 1);
+                    periods += span;
+                    names.add(c.getName());
+                }
+            }
+            d = d.plusDays(1);
+        }
+        return new PeriodSummary(periods, names.isEmpty() ? null : String.join("、", names));
+    }
+
+    /** 请假区间内受影响的节数与课程名称。 */
+    private record PeriodSummary(int periods, String courseNames) {
     }
 
     /** 命中当前时长区间的审批规则；区间按 min/max 与含边界标记判断。 */

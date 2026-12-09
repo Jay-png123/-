@@ -74,6 +74,7 @@ class LeaveServiceTest {
     private LeaveRequestRevisionMapper revisionMapper;
     private ApprovalStepMapper stepMapper;
     private ApprovalRuleMapper ruleMapper;
+    private com.leave.approval.mapper.CourseMapper courseMapper;
     private LeaveTypeMapper typeMapper;
     private SysUserMapper userMapper;
     private SysRoleMapper roleMapper;
@@ -108,6 +109,7 @@ class LeaveServiceTest {
         revisionMapper = mock(LeaveRequestRevisionMapper.class);
         stepMapper = mock(ApprovalStepMapper.class);
         ruleMapper = mock(ApprovalRuleMapper.class);
+        courseMapper = mock(com.leave.approval.mapper.CourseMapper.class);
         typeMapper = mock(LeaveTypeMapper.class);
         userMapper = mock(SysUserMapper.class);
         roleMapper = mock(SysRoleMapper.class);
@@ -123,7 +125,7 @@ class LeaveServiceTest {
         when(cipherProvider.getIfAvailable()).thenReturn(cipher);
 
         Clock clock = Clock.fixed(Instant.parse("2026-12-09T02:00:00Z"), ZONE);
-        service = new LeaveService(requestMapper, revisionMapper, stepMapper, ruleMapper, typeMapper,
+        service = new LeaveService(requestMapper, revisionMapper, stepMapper, ruleMapper, courseMapper, typeMapper,
                 userMapper, roleMapper, recordMapper, eventMapper, orgClassMapper, orgCollegeMapper,
                 auditLogMapper, scopeService, cipherProvider, new ObjectMapper(), clock);
 

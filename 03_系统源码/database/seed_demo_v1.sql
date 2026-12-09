@@ -88,3 +88,39 @@ VALUES
 (3, 1, NULL,  7, 0, 14, 1, 'APPROVAL', 4, NULL, 1, 0, 1, '2020-01-01 00:00:00'),
 (4, 1, NULL, 14, 0, 42, 1, 'APPROVAL', 5, NULL, 1, 0, 1, '2020-01-01 00:00:00'),
 (5, 1, NULL, 42, 0, NULL, 0, 'SUSPENSION_REFERRAL', NULL, 'SUSPENSION_PROCESS', 1, 0, 1, '2020-01-01 00:00:00');
+
+-- ---------- 任课教师与查寝人员 ----------
+INSERT INTO sys_role (id, role_code, role_name, enabled) VALUES
+(7, 'TEACHER', '任课教师', 1),
+(8, 'DORM',    '查寝人员', 1);
+
+INSERT INTO sys_user (id, username, password_hash, real_name, student_no, enabled) VALUES
+(10, 'teacher3', '$2a$10$LdmiwAPqcKuIKnf5eZkNT.SmQVK/WTmCCzQ.Lu3rvkTzr7Yj1fKZm', '张老师', NULL, 1),
+(11, 'dorm1',    '$2a$10$YkYuGPpD0aRIS7aLeoa57.tHsyDx2cIYObe2na7HfuceYXo2sTl3K', '宿管王', NULL, 1);
+
+INSERT INTO sys_user_role (id, user_id, role_id, effective_from) VALUES
+(10, 10, 7, '2020-01-01 00:00:00'),
+(11, 11, 8, '2020-01-01 00:00:00');
+
+INSERT INTO user_building_scope (id, user_role_id, building, effective_from) VALUES
+(1, 11, '1号楼', '2020-01-01 00:00:00');
+
+-- ---------- 课程课表（周一 1-2 数据结构、周三 3-4 计算机网络 等）----------
+INSERT INTO course (id, code, name, class_id, teacher_id, weekday, start_period, end_period) VALUES
+(1, 'CS101', '数据结构',   1, 10, 1, 1, 2),
+(2, 'CS102', '计算机网络', 1, 10, 3, 3, 4),
+(3, 'CS101', '数据结构',   2, 10, 2, 1, 2),
+(4, 'EN201', '英语听说',   3, 10, 4, 1, 2);
+
+-- ---------- 宿舍与住宿 ----------
+INSERT INTO dorm_room (id, building, room_no, capacity) VALUES
+(1, '1号楼', '101', 4),
+(2, '1号楼', '102', 6),
+(3, '1号楼', '103', 4),
+(4, '2号楼', '201', 6);
+
+INSERT INTO student_dorm (id, student_id, room_id) VALUES
+(1, 1, 1),
+(2, 2, 2),
+(3, 7, 2),
+(4, 9, 4);

@@ -1,0 +1,98 @@
+<template>
+  <el-card>
+    <div class="bar">
+      <h3>查寝：楼栋房间与请假学生</h3>
+      <div>
+        <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD"
+                        placeholder="选择日期" style="width:170px; margin-right:8px" @change="load" />
+        <el-button :loading="loading" @click="load">刷新</el-button>
+      </div>
+    </div>
+    <p class="hint">
+      只显示你负责的楼栋（{{ buildings.length ? buildings.join('、') : '未配置' }}）；
+      请假信息仅包含假别与起止时间，不含请假原因与医疗材料。
+    </p>
+
+    <el-alert v-if="!loading && !buildings.length" type="warning" :closable="false"
+              title="当前账号没有配置楼栋范围，请联系管理员在「账号与授权」中设置" />
+
+    <el-row :gutter="16" v-if="buildings.length">
+      <el-col :span="8">
+        <el-card shadow="never"><div class="num">{{ rooms.length }}</div><div class="hint">负责房间数</div></el-card>
+      </el-col>
+      <el-col :span="8">
+        <el-card shadow="never"><div class="num">{{ onLeaveCount }}</div><div class="hint">当天请假人数</div></el-card>
+      </el-col>
+      <el-col :span="8">
+        <el-card shadow="never"><div class="num">{{ occupants }}</div><div class="hint">在册住宿人数</div></el-card>
+      </el-col>
+    </el-row>
+
+    <el-row :gutter="16" style="margin-top:12px">
+      <el-col :span="12" v-for="room in rooms" :key="room.roomId">
+        <el-card shadow="never" class="room-card">
+          <div class="room-head">
+            <span class="room-name">{{ room.building }} {{ room.roomNo }}</span>
+            <el-tag size="small" :type="room.onLeaveCount > 0 ? 'warning' : 'success'">
+              {{ room.onLeaveCount > 0 ? room.onLeaveCount + ' 人请假' : '全员在寝' }}
+            </el-tag>
+          </div>
+          <el-table :data="room.occupants" size="small" border>
+            <el-table-column prop="studentName" label="姓名" width="90" />
+            <el-table-column prop="className" label="班级" width="140" show-overflow-tooltip />
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.onLeave ? 'warning' : 'success'">
+                  {{ row.onLeave ? '请假' : '在寝' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="假别 / 时间" min-width="200">
+              <template #default="{ row }">
+                <span v-if="row.onLeave">{{ row.typeName }}｜{{ fmtTime(row.startTime) }} ~ {{ fmtTime(row.endTime) }}</span>
+                <span v-else class="hint">—</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-card>
+      </el-col>
+    </el-row>
+  </el-card>
+</template>
+
+<script setup>
+import { computed, onMounted, ref } from 'vue'
+import { getDormRooms } from '../api/duty'
+import { fmtTime } from '../utils/format'
+
+const loading = ref(false)
+const date = ref(new Date().toISOString().slice(0, 10))
+const rooms = ref([])
+const buildings = ref([])
+const onLeaveCount = ref(0)
+
+const occupants = computed(() => rooms.value.reduce((n, r) => n + (r.occupants?.length || 0), 0))
+
+async function load() {
+  loading.value = true
+  try {
+    const res = await getDormRooms(date.value)
+    rooms.value = res.data?.rooms || []
+    buildings.value = res.data?.buildings || []
+    onLeaveCount.value = res.data?.onLeaveCount || 0
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<style scoped>
+.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.hint { color: #909399; font-size: 12px; }
+.room-card { margin-top: 12px; }
+.room-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+.room-name { font-size: 16px; font-weight: 600; }
+.num { font-size: 26px; font-weight: 600; color: #409eff; }
+</style>

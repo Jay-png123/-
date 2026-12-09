@@ -53,6 +53,8 @@ const accounts = [
   { label: '学院领导', username: 'leader1' },
   { label: '院长', username: 'dean1' },
   { label: '党政联席会', username: 'committee1' },
+  { label: '任课教师', username: 'teacher3' },
+  { label: '查寝人员', username: 'dorm1' },
   { label: '管理员', username: 'admin1' }
 ]
 

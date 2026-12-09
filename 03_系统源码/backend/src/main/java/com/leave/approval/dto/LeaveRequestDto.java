@@ -24,12 +24,10 @@ public class LeaveRequestDto {
     /** 续假时关联的原申请ID，首次申请为空。 */
     private Long parentId;
 
-    /** 申请人单独填报的课表节次数；非负整数，不由天数推算，不参与审批路由。 */
-    @NotNull(message = "节数不能为空")
-    @Min(value = 0, message = "节数必须为非负整数")
+    /** 课表节次数与课程名称由服务端按课表自动计算，该字段仅为兼容保留，传入值会被忽略。 */
     private Integer periodCount;
 
-    /** 请假课程（学校请假单的“请假课程”栏），可留空。 */
+    /** 兼容保留字段，实际以服务端按课表汇总的结果为准。 */
     @Size(max = 500, message = "请假课程不能超过 500 字")
     private String leaveCourses;
 

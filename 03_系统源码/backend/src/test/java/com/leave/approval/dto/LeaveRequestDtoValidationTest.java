@@ -9,13 +9,14 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDateTime;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * LeaveRequestDto 校验规则纯单元测试，不连接数据库。
- * 重点覆盖 period_count 非负边界：缺失、负数拒绝；0 与正整数通过。
+ *
+ * <p>节数与课程已改为由服务端按课表自动计算，DTO 上的 periodCount 仅作兼容保留，
+ * 因此这里验证的是「缺省、正数、负数都不再被约束拦住」，以及真正必填的字段仍然生效。
  */
 class LeaveRequestDtoValidationTest {
 
@@ -32,48 +33,45 @@ class LeaveRequestDtoValidationTest {
         dto.setStartTime(LocalDateTime.now().plusDays(1));
         dto.setEndTime(LocalDateTime.now().plusDays(2));
         dto.setReason("虚构请假原因");
-        dto.setPeriodCount(0);
         return dto;
     }
 
     @Test
-    void validDtoWithZeroPeriodCountPasses() {
+    void dtoWithoutPeriodCountPasses() {
         Set<ConstraintViolation<LeaveRequestDto>> violations = validator.validate(validDto());
         assertTrue(violations.isEmpty(), violations.toString());
     }
 
     @Test
-    void positivePeriodCountPasses() {
-        LeaveRequestDto dto = validDto();
-        dto.setPeriodCount(3);
-        assertTrue(validator.validate(dto).isEmpty());
-    }
-
-    @Test
-    void nullPeriodCountRejected() {
+    void periodCountIsNoLongerRequired() {
         LeaveRequestDto dto = validDto();
         dto.setPeriodCount(null);
-        Set<ConstraintViolation<LeaveRequestDto>> violations = validator.validate(dto);
-        assertFalse(violations.isEmpty());
-        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("periodCount")));
+        assertTrue(validator.validate(dto).isEmpty(), "节数改为服务端自动计算，不应再作为必填项");
     }
 
     @Test
-    void negativePeriodCountRejected() {
+    void periodCountValueIsIgnoredByValidation() {
         LeaveRequestDto dto = validDto();
         dto.setPeriodCount(-1);
-        Set<ConstraintViolation<LeaveRequestDto>> violations = validator.validate(dto);
-        assertFalse(violations.isEmpty());
-        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("periodCount")));
+        assertTrue(validator.validate(dto).isEmpty(), "传入的节数会被忽略，不应触发校验失败");
     }
 
     @Test
-    void periodCountViolationMessageIsNonNegative() {
+    void reasonIsRequired() {
         LeaveRequestDto dto = validDto();
-        dto.setPeriodCount(-2);
-        long count = validator.validate(dto).stream()
-                .filter(v -> v.getPropertyPath().toString().equals("periodCount"))
-                .count();
-        assertEquals(1, count);
+        dto.setReason("  ");
+        Set<ConstraintViolation<LeaveRequestDto>> violations = validator.validate(dto);
+        assertFalse(violations.isEmpty());
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("reason")));
+    }
+
+    @Test
+    void timeAndTypeAreRequired() {
+        LeaveRequestDto dto = validDto();
+        dto.setStartTime(null);
+        dto.setLeaveTypeId(null);
+        Set<ConstraintViolation<LeaveRequestDto>> violations = validator.validate(dto);
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("startTime")));
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("leaveTypeId")));
     }
 }

@@ -18,6 +18,12 @@
         <template v-if="isAdmin">
           <el-menu-item index="/admin"><el-icon><Setting /></el-icon><span>管理</span></el-menu-item>
         </template>
+        <template v-if="isLecturer">
+          <el-menu-item index="/teacher-schedule"><el-icon><Reading /></el-icon><span>我的课程</span></el-menu-item>
+        </template>
+        <template v-if="isDorm">
+          <el-menu-item index="/dorm"><el-icon><House /></el-icon><span>查寝</span></el-menu-item>
+        </template>
       </el-menu>
     </el-aside>
     <el-container>
@@ -44,6 +50,8 @@ const isStudent = computed(() => store.role === 'STUDENT')
 const isApprover = computed(() => ['COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'].includes(store.role))
 const isCounselor = computed(() => store.role === 'COUNSELOR')
 const isAdmin = computed(() => store.role === 'ADMIN')
+const isLecturer = computed(() => store.role === 'TEACHER')
+const isDorm = computed(() => store.role === 'DORM')
 const active = computed(() => route.path)
 const roleLabel = computed(() => ({
   STUDENT: '学生',
@@ -51,7 +59,9 @@ const roleLabel = computed(() => ({
   COLLEGE_LEADER: '学院分管领导',
   DEAN: '院长',
   PARTY_COMMITTEE: '党政联席会',
-  ADMIN: '系统管理员'
+  ADMIN: '系统管理员',
+  TEACHER: '任课教师',
+  DORM: '查寝人员'
 }[store.role] || store.role))
 
 function onLogout() {

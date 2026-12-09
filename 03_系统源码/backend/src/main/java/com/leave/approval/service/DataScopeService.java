@@ -45,17 +45,20 @@ public class DataScopeService {
     private final SysRoleMapper roleMapper;
     private final UserClassScopeMapper classScopeMapper;
     private final UserCollegeScopeMapper collegeScopeMapper;
+    private final com.leave.approval.mapper.UserBuildingScopeMapper buildingScopeMapper;
     private final OrgClassMapper classMapper;
     private final Clock clock;
 
     public DataScopeService(SysUserRoleMapper userRoleMapper, SysRoleMapper roleMapper,
                             UserClassScopeMapper classScopeMapper,
                             UserCollegeScopeMapper collegeScopeMapper,
+                            com.leave.approval.mapper.UserBuildingScopeMapper buildingScopeMapper,
                             OrgClassMapper classMapper, Clock clock) {
         this.userRoleMapper = userRoleMapper;
         this.roleMapper = roleMapper;
         this.classScopeMapper = classScopeMapper;
         this.collegeScopeMapper = collegeScopeMapper;
+        this.buildingScopeMapper = buildingScopeMapper;
         this.classMapper = classMapper;
         this.clock = clock;
     }
@@ -138,6 +141,25 @@ public class DataScopeService {
             ids.add(scope.getCollegeId());
         }
         return ids;
+    }
+
+    /** 当前生效的楼栋范围（查寝人员）。 */
+    public Set<String> buildingsOf(Long userId) {
+        List<RoleGrant> grants = activeGrants(userId);
+        if (grants.isEmpty()) {
+            return Set.of();
+        }
+        LocalDateTime now = now();
+        List<Long> roleIds = grants.stream().map(RoleGrant::userRoleId).toList();
+        List<com.leave.approval.entity.UserBuildingScope> scopes = buildingScopeMapper.selectList(
+                new LambdaQueryWrapper<com.leave.approval.entity.UserBuildingScope>()
+                        .in(com.leave.approval.entity.UserBuildingScope::getUserRoleId, roleIds)
+                        .le(com.leave.approval.entity.UserBuildingScope::getEffectiveFrom, now));
+        Set<String> buildings = new LinkedHashSet<>();
+        for (com.leave.approval.entity.UserBuildingScope scope : scopes) {
+            buildings.add(scope.getBuilding());
+        }
+        return buildings;
     }
 
     /**

@@ -482,3 +482,61 @@ CREATE TABLE audit_log (
         ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='关键业务与安全审计日志';
+
+-- =============================================================
+-- 课程、课表与宿舍（v1.1 增补：任课教师按课程查看、查寝按房间查看）
+-- 说明：这是 17 表基线之外的项目增补，用于支撑"按课表自动计算受影响的
+--      课程与节数"以及"任课教师/查寝人员按职责范围查看请假"两类需求。
+-- =============================================================
+CREATE TABLE course (
+    id            BIGINT       NOT NULL AUTO_INCREMENT,
+    code          VARCHAR(32)  NOT NULL,
+    name          VARCHAR(100) NOT NULL,
+    class_id      BIGINT       NOT NULL,
+    teacher_id    BIGINT       NOT NULL,
+    weekday       TINYINT      NOT NULL,
+    start_period  TINYINT      NOT NULL,
+    end_period    TINYINT      NOT NULL,
+    enabled       TINYINT      NOT NULL DEFAULT 1,
+    created_at    DATETIME(3)  NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_course_code_class (code, class_id),
+    KEY idx_course_teacher (teacher_id),
+    KEY idx_course_class (class_id),
+    CONSTRAINT fk_course_class FOREIGN KEY (class_id) REFERENCES org_class (id),
+    CONSTRAINT fk_course_teacher FOREIGN KEY (teacher_id) REFERENCES sys_user (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='课程与固定课表时段';
+
+CREATE TABLE dorm_room (
+    id            BIGINT      NOT NULL AUTO_INCREMENT,
+    building      VARCHAR(50) NOT NULL,
+    room_no       VARCHAR(20) NOT NULL,
+    capacity      TINYINT     NOT NULL DEFAULT 6,
+    enabled       TINYINT     NOT NULL DEFAULT 1,
+    created_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_dorm_room (building, room_no)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='宿舍房间';
+
+CREATE TABLE student_dorm (
+    id             BIGINT      NOT NULL AUTO_INCREMENT,
+    student_id     BIGINT      NOT NULL,
+    room_id        BIGINT      NOT NULL,
+    effective_from DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_student_dorm (student_id),
+    KEY idx_student_dorm_room (room_id),
+    CONSTRAINT fk_student_dorm_user FOREIGN KEY (student_id) REFERENCES sys_user (id),
+    CONSTRAINT fk_student_dorm_room FOREIGN KEY (room_id) REFERENCES dorm_room (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学生住宿分配';
+
+CREATE TABLE user_building_scope (
+    id             BIGINT      NOT NULL AUTO_INCREMENT,
+    user_role_id   BIGINT      NOT NULL,
+    building       VARCHAR(50) NOT NULL,
+    effective_from DATETIME(3) NOT NULL,
+    assigned_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    KEY idx_building_scope_role (user_role_id),
+    CONSTRAINT fk_building_scope_user_role FOREIGN KEY (user_role_id) REFERENCES sys_user_role (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='查寝人员的楼栋范围';

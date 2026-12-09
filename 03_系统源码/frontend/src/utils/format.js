@@ -25,7 +25,9 @@ export const ROLE_LABELS = {
   COLLEGE_LEADER: '学院分管领导',
   DEAN: '院长',
   PARTY_COMMITTEE: '党政联席会',
-  ADMIN: '管理员'
+  ADMIN: '管理员',
+  TEACHER: '任课教师',
+  DORM: '查寝人员'
 }
 
 export function roleLabel(code) {
