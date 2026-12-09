@@ -1,7 +1,6 @@
 <template>
   <el-card>
     <h3 style="margin-top:0">{{ roleTitle }}</h3>
-    <p class="hint">{{ roleHint }}</p>
     <el-space wrap>
       <el-button v-if="isStudent" type="primary" @click="router.push('/apply')">新建请假</el-button>
       <el-button v-if="isStudent" @click="router.push('/my')">我的请假</el-button>
@@ -15,16 +14,12 @@
     <el-descriptions :column="2" border>
       <el-descriptions-item label="账号">{{ user?.username }}</el-descriptions-item>
       <el-descriptions-item label="角色">{{ roleTitle }}</el-descriptions-item>
-      <el-descriptions-item label="所属班级">
-        {{ user?.classId ? '班级 ID ' + user.classId : '—' }}
-      </el-descriptions-item>
+      <el-descriptions-item v-if="user?.studentNo" label="学号">{{ user.studentNo }}</el-descriptions-item>
+      <el-descriptions-item label="所属班级">{{ user?.className || '—' }}</el-descriptions-item>
       <el-descriptions-item label="数据范围">
         {{ scopeText }}
       </el-descriptions-item>
     </el-descriptions>
-    <p class="hint" style="margin-bottom:0">
-      演示数据均为虚构；系统按角色与数据范围返回可办理的申请，越权请求由服务端拒绝。
-    </p>
   </el-card>
 </template>
 

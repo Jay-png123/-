@@ -439,6 +439,7 @@ public class LeaveService {
             }
             LeaveRequestRevision rev = revisionOf(req);
             Map<String, Object> m = new HashMap<>();
+            m.put("kind", "APPROVAL");
             m.put("id", req.getId());
             m.put("requestNo", req.getRequestNo());
             m.put("status", req.getStatus());
@@ -449,6 +450,7 @@ public class LeaveService {
             m.put("roundNo", step.getRoundNo());
             if (rev != null) {
                 m.put("studentName", rev.getStudentNameSnapshot());
+                m.put("studentNo", rev.getStudentNoSnapshot());
                 m.put("className", rev.getClassNameSnapshot());
                 m.put("typeName", rev.getLeaveTypeNameSnapshot());
                 m.put("startTime", rev.getStartTime());
@@ -457,11 +459,84 @@ public class LeaveService {
             }
             items.add(m);
         }
+        // 销假核验同样是“我处理过的事”，一并出现在已办里，避免核验完就查不到
+        long checkInTotal = recordMapper.selectCount(new LambdaQueryWrapper<ReturnRecord>()
+                .eq(ReturnRecord::getCounselorId, me.getId())
+                .isNotNull(ReturnRecord::getCounselorVerifiedAt));
+        List<ReturnRecord> checkIns = recordMapper.selectList(new LambdaQueryWrapper<ReturnRecord>()
+                .eq(ReturnRecord::getCounselorId, me.getId())
+                .isNotNull(ReturnRecord::getCounselorVerifiedAt)
+                .orderByDesc(ReturnRecord::getCounselorVerifiedAt)
+                .last("limit " + size + " offset " + offset));
+        for (ReturnRecord record : checkIns) {
+            LeaveRequest req = requestMapper.selectById(record.getRequestId());
+            if (req == null) {
+                continue;
+            }
+            LeaveRequestRevision rev = revisionOf(req);
+            Map<String, Object> m = new HashMap<>();
+            m.put("kind", "CHECKIN");
+            m.put("id", req.getId());
+            m.put("requestNo", req.getRequestNo());
+            m.put("status", req.getStatus());
+            m.put("action", record.getVerificationResult());
+            m.put("comment", record.getCounselorNote());
+            m.put("actedAt", record.getCounselorVerifiedAt());
+            if (rev != null) {
+                m.put("studentName", rev.getStudentNameSnapshot());
+                m.put("studentNo", rev.getStudentNoSnapshot());
+                m.put("className", rev.getClassNameSnapshot());
+                m.put("typeName", rev.getLeaveTypeNameSnapshot());
+                m.put("startTime", rev.getStartTime());
+                m.put("endTime", rev.getEndTime());
+                m.put("days", rev.getDurationDays());
+            }
+            items.add(m);
+        }
+        items.sort((a, b) -> {
+            java.time.LocalDateTime ta = (java.time.LocalDateTime) a.get("actedAt");
+            java.time.LocalDateTime tb = (java.time.LocalDateTime) b.get("actedAt");
+            if (ta == null && tb == null) {
+                return 0;
+            }
+            if (ta == null) {
+                return 1;
+            }
+            if (tb == null) {
+                return -1;
+            }
+            return tb.compareTo(ta);
+        });
+
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("items", items);
         data.put("page", page);
         data.put("pageSize", size);
-        data.put("total", total);
+        data.put("total", total + checkInTotal);
+        return data;
+    }
+
+    /** 待销假：假期已结束但学生尚未确认返校，供辅导员催办。 */
+    public Map<String, Object> checkInOverdue(LoginUser login, Integer pageParam, Integer sizeParam) {
+        SysUser me = requireCurrentUser(login);
+        int page = pageParam == null || pageParam < 1 ? 1 : pageParam;
+        int size = sizeParam == null || sizeParam < 1 ? 20 : Math.min(sizeParam, 100);
+        long offset = (long) (page - 1) * size;
+
+        Set<Long> classIds = scopeService.classIds(me.getId());
+        Map<String, Object> data = new LinkedHashMap<>();
+        if (!scopeService.hasRole(me.getId(), "COUNSELOR") || classIds.isEmpty()) {
+            data.put("items", List.of());
+            data.put("page", page);
+            data.put("pageSize", size);
+            data.put("total", 0L);
+            return data;
+        }
+        List<Long> ids = new ArrayList<>(classIds);
+        data.put("items", recordMapper.selectCheckInOverdue(ids, offset, size));
+        data.put("page", page);
+        data.put("pageSize", size);
+        data.put("total", recordMapper.countCheckInOverdue(ids));
         return data;
     }
 
@@ -1038,6 +1113,7 @@ public class LeaveService {
         m.put("createdAt", req.getCreatedAt());
         if (rev != null) {
             m.put("studentName", rev.getStudentNameSnapshot());
+        m.put("studentNo", rev.getStudentNoSnapshot());
             m.put("className", rev.getClassNameSnapshot());
             m.put("leaveTypeId", rev.getLeaveTypeId());
             m.put("typeName", rev.getLeaveTypeNameSnapshot());

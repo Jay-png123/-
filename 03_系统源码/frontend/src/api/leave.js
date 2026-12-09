@@ -16,6 +16,7 @@ export const checkInRequest = (id, data) => request.post(`/requests/${id}/check-
 export const verifyCheckInRequest = (id, data) => request.post(`/requests/${id}/check-in/verify`, data)
 export const checkInProgress = (id) => request.get(`/requests/${id}/check-in`)
 export const checkInPending = (params) => request.get('/requests/check-in/pending', { params })
+export const checkInOverdue = (params) => request.get('/requests/check-in/overdue', { params })
 export const archiveRequest = (id) => request.post(`/requests/${id}/archive`)
 
 // ---- 附件：上传 / 列表 / 受控下载 ----

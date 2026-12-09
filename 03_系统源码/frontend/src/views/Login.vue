@@ -28,7 +28,6 @@
           @click="fill(a)"
         >{{ a.label }} {{ a.username }}</el-tag>
       </div>
-      <p class="tip">口令与账号同名，全部为虚构数据，仅用于本地演示。</p>
     </el-card>
   </div>
 </template>

@@ -8,10 +8,6 @@
         <el-button :loading="loading" @click="load">刷新</el-button>
       </div>
     </div>
-    <p class="hint">
-      只显示你负责的楼栋（{{ buildings.length ? buildings.join('、') : '未配置' }}）；
-      请假信息仅包含假别与起止时间，不含请假原因与医疗材料。
-    </p>
 
     <el-alert v-if="!loading && !buildings.length" type="warning" :closable="false"
               title="当前账号没有配置楼栋范围，请联系管理员在「账号与授权」中设置" />

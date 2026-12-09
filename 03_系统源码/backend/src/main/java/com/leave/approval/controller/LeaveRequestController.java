@@ -53,6 +53,12 @@ public class LeaveRequestController {
         return Result.ok(leaveService.handled(userContext.current(), page, pageSize));
     }
 
+    /** 待销假：假期已结束但学生未确认返校。 */
+    @GetMapping("/check-in/overdue")
+    public Result<Map<String, Object>> checkInOverdue(@RequestParam(required = false) Integer page,
+                                                      @RequestParam(required = false) Integer pageSize) {
+        return Result.ok(leaveService.checkInOverdue(userContext.current(), page, pageSize));
+    }
     /** 辅导员销假待办（服务端按班级辅导员范围鉴权，有界分页）。 */
     @GetMapping("/check-in/pending")
     public Result<Map<String, Object>> checkInPending(@RequestParam(required = false) Integer page,

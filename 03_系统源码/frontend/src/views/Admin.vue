@@ -4,7 +4,6 @@
       <!-- 待归档 -->
       <el-tab-pane label="待归档" name="archivable">
         <div class="bar">
-          <span class="hint">已销假、尚未归档的申请；归档后状态变为「已归档」，只读留档。</span>
           <el-button :loading="loading" @click="loadArchivable">刷新</el-button>
         </div>
         <el-table :data="archivable.items" stripe v-loading="loading">
@@ -92,7 +91,6 @@
       <!-- 审批规则 -->
       <el-tab-pane label="审批规则" name="rules">
         <div class="bar">
-          <span class="hint">规则按天数区间逐级累加；区间端点是否包含由“含起始/含结束”控制。</span>
           <el-button :loading="loading" @click="loadRules">刷新</el-button>
         </div>
         <el-table :data="rules" stripe size="small" v-loading="loading">
@@ -207,7 +205,6 @@
           </el-select>
         </el-form-item>
         <el-form-item>
-          <span class="hint">学生按班级、辅导员按班级、学院领导/院长/联席会按学院。</span>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -234,7 +231,6 @@
           <el-switch v-model="ruleForm.enabled" />
         </el-form-item>
         <el-form-item>
-          <span class="hint">路由类型与审批角色不在页面修改，避免误配影响审批链。</span>
         </el-form-item>
       </el-form>
       <template #footer>

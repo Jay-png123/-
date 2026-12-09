@@ -24,7 +24,8 @@ const routes = [
       },
       { path: 'teacher-schedule', component: () => import('../views/TeacherSchedule.vue'), meta: { title: '我的课程', roles: ['TEACHER'] } },
       { path: 'dorm', component: () => import('../views/DormRoster.vue'), meta: { title: '查寝', roles: ['DORM'] } },
-      { path: 'admin', component: () => import('../views/Admin.vue'), meta: { title: '管理', roles: ['ADMIN'] } }
+      { path: 'admin', component: () => import('../views/Admin.vue'), meta: { title: '管理', roles: ['ADMIN'] } },
+      { path: 'profile', component: () => import('../views/Profile.vue'), meta: { title: '个人中心' } }
     ]
   }
 ]

@@ -8,10 +8,6 @@
         <el-button :loading="loading" @click="load">刷新</el-button>
       </div>
     </div>
-    <p class="hint">
-      仅显示你本人承担的课程；「今天是否上课」按周次与单双周判断，请假名单只统计与该课程
-      上课节次时间真正重叠的已批准申请（第 {{ week }} 教学周）。
-    </p>
 
     <el-empty v-if="!loading && !courses.length" description="你还没有配置课程，请联系管理员" />
 

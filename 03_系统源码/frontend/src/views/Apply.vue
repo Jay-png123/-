@@ -29,7 +29,6 @@
 
       <el-form-item v-if="!isResubmit" label="是否续假">
         <el-switch v-model="isRenew" />
-        <span class="tip" style="margin-left:12px">续假需关联本人已批准的请假单</span>
       </el-form-item>
 
       <el-form-item v-if="!isResubmit && isRenew" label="原请假单">

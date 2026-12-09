@@ -9,14 +9,26 @@
           <el-menu-item index="/my"><el-icon><Document /></el-icon><span>我的请假</span></el-menu-item>
         </template>
         <template v-if="isApprover">
-          <el-menu-item index="/pending"><el-icon><Checked /></el-icon><span>审批待办</span></el-menu-item>
+          <el-menu-item index="/pending">
+            <el-badge :value="badges.pending" :hidden="!badges.pending" class="badge">
+              <el-icon><Checked /></el-icon><span>审批待办</span>
+            </el-badge>
+          </el-menu-item>
           <el-menu-item index="/handled"><el-icon><DocumentChecked /></el-icon><span>已办</span></el-menu-item>
         </template>
         <template v-if="isCounselor">
-          <el-menu-item index="/check-in-pending"><el-icon><Clock /></el-icon><span>销假待办</span></el-menu-item>
+          <el-menu-item index="/check-in-pending">
+            <el-badge :value="checkInBadge" :hidden="!checkInBadge" class="badge">
+              <el-icon><Clock /></el-icon><span>销假待办</span>
+            </el-badge>
+          </el-menu-item>
         </template>
         <template v-if="isAdmin">
-          <el-menu-item index="/admin"><el-icon><Setting /></el-icon><span>管理</span></el-menu-item>
+          <el-menu-item index="/admin">
+            <el-badge :value="badges.archivable" :hidden="!badges.archivable" class="badge">
+              <el-icon><Setting /></el-icon><span>管理</span>
+            </el-badge>
+          </el-menu-item>
         </template>
         <template v-if="isLecturer">
           <el-menu-item index="/teacher-schedule"><el-icon><Reading /></el-icon><span>我的课程</span></el-menu-item>
@@ -24,11 +36,12 @@
         <template v-if="isDorm">
           <el-menu-item index="/dorm"><el-icon><House /></el-icon><span>查寝</span></el-menu-item>
         </template>
+        <el-menu-item index="/profile"><el-icon><User /></el-icon><span>个人中心</span></el-menu-item>
       </el-menu>
     </el-aside>
     <el-container>
       <el-header class="header">
-        <span>{{ user?.realName }}（{{ roleLabel }}）</span>
+        <span>{{ user?.realName }}（{{ roleLabel }}）<span v-if="user?.studentNo" class="no"> {{ user.studentNo }}</span></span>
         <el-button text @click="onLogout">退出登录</el-button>
       </el-header>
       <el-main><router-view /></el-main>
@@ -37,9 +50,10 @@
 </template>
 
 <script setup>
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '../store/user'
+import { getBadges } from '../api/profile'
 
 const store = useUserStore()
 const router = useRouter()
@@ -64,6 +78,31 @@ const roleLabel = computed(() => ({
   DORM: '查寝人员'
 }[store.role] || store.role))
 
+/** 红点计数：一次请求拿到全部数字，60 秒刷新一次，页面不可见时暂停。 */
+const badges = reactive({ pending: 0, checkIn: 0, overdue: 0, archivable: 0 })
+const checkInBadge = computed(() => badges.checkIn + badges.overdue)
+
+let timer = null
+
+async function loadBadges() {
+  if (document.visibilityState === 'hidden') return
+  try {
+    const res = await getBadges()
+    Object.assign(badges, res.data || {})
+  } catch (e) {
+    // 红点失败不影响主流程
+  }
+}
+
+onMounted(() => {
+  loadBadges()
+  timer = setInterval(loadBadges, 60000)
+})
+
+onBeforeUnmount(() => {
+  if (timer) clearInterval(timer)
+})
+
 function onLogout() {
   store.logout()
   router.push('/login')
@@ -76,4 +115,7 @@ function onLogout() {
 .logo { color: #fff; text-align: center; padding: 18px 0; font-weight: 600; }
 .el-menu { border-right: none; }
 .header { display: flex; justify-content: space-between; align-items: center; background: #fff; border-bottom: 1px solid #eee; }
+.no { color: #909399; font-size: 13px; }
+.badge { display: flex; align-items: center; }
+:deep(.badge .el-badge__content) { top: 6px; right: 6px; }
 </style>
