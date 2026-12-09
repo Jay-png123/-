@@ -33,6 +33,22 @@ mysql -uroot -p --default-character-set=utf8mb4 < 03_系统源码/database/seed_
 
 ## 4. 启动后端（demo profile）
 
+**推荐：一键启动**（自动检查演示库、构建后端、拉起前后端，并写入进程号便于停止）
+
+```powershell
+cd 03_系统源码/deployment
+powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
+
+# 答辩/截图前想要干净的演示数据：
+powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -ResetData
+
+# 停止
+powershell -ExecutionPolicy Bypass -File .\stop-demo.ps1
+```
+
+下面是手动分步方式，便于排查问题。
+
+
 原因加密与数据源凭据全部走环境变量，仓库内不保存密钥。**同一个演示库必须始终使用同一把
 `DEMO_REASON_KEY_V1`**，否则历史申请的原因将无法解密（列表仍可用，原因显示为空）。
 

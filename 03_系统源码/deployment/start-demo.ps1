@@ -1,0 +1,189 @@
+﻿# ============================================================================
+# 一键启动演示环境（后端 demo profile + 前端 dev server）
+#
+# 常用：
+#   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
+#   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -ResetData    # 重建演示库（答辩/截图前用）
+#   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -NoFrontend   # 只起后端
+#   powershell -ExecutionPolicy Bypass -File .\stop-demo.ps1                # 停止
+#
+# 参数：-ResetData 重建演示库；-SkipBuild 跳过 mvn package；-NoFrontend 不启前端；
+#       -DbPassword 本机 MySQL root 口令（不传则交互输入）；-MysqlExe 指定 mysql 客户端
+# ============================================================================
+param(
+    [switch]$ResetData,
+    [switch]$SkipBuild,
+    [switch]$NoFrontend,
+    [string]$DbPassword,
+    [string]$MysqlExe = ''
+)
+
+$ErrorActionPreference = 'Stop'
+$deployDir = $PSScriptRoot
+$srcDir = Split-Path $deployDir -Parent
+$repoRoot = Split-Path $srcDir -Parent
+$backendDir = Join-Path $srcDir 'backend'
+$frontendDir = Join-Path $srcDir 'frontend'
+$dbDir = Join-Path $srcDir 'database'
+$jar = Join-Path $backendDir 'target\leave-approval-backend-0.1.0.jar'
+$keyFile = Join-Path $deployDir '.demo-key'
+
+function Step($text) { Write-Host "`n== $text ==" -ForegroundColor Cyan }
+
+# mysql / mvn 会把警告写到 stderr，在 ErrorActionPreference=Stop 下会被当成终止错误；
+# 统一用这个包装器调用，按退出码判断成功与否。
+function Invoke-Native {
+    param([string]$Exe, [string[]]$Arguments)
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $output = & $Exe @Arguments 2>&1
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $old
+    }
+    return [pscustomobject]@{ Output = $output; Code = $code }
+}
+
+function Invoke-SqlFile($path) {
+    # 中文路径下 cmd 重定向不可靠：先复制到 ASCII 临时路径，再用 mysql 的 source 执行
+    $tmp = Join-Path $env:TEMP ("leave_" + [guid]::NewGuid().ToString('N') + ".sql")
+    Copy-Item $path $tmp -Force
+    try {
+        $r = Invoke-Native $MysqlExe @('-uroot', "-p$DbPassword", '--default-character-set=utf8mb4',
+            '-e', "source $($tmp -replace '\\','/')")
+        $r.Output | Where-Object { $_ -notmatch 'Using a password' } | ForEach-Object { Write-Host "  $_" }
+        if ($r.Code -ne 0) { throw "SQL 执行失败：$path" }
+    } finally {
+        Remove-Item $tmp -Force -ErrorAction SilentlyContinue
+    }
+}
+
+# ---------- 1. MySQL 客户端 ----------
+Step '检查 MySQL 客户端'
+if (-not $MysqlExe) {
+    $cmd = Get-Command mysql -ErrorAction SilentlyContinue
+    if ($cmd) {
+        $MysqlExe = $cmd.Source
+    } elseif (Test-Path 'D:\Mysql\mysql-8.0.36-winx64\bin\mysql.exe') {
+        $MysqlExe = 'D:\Mysql\mysql-8.0.36-winx64\bin\mysql.exe'
+    } else {
+        throw '未找到 mysql.exe，请用 -MysqlExe 指定路径'
+    }
+}
+Write-Host "mysql: $MysqlExe"
+
+if (-not $DbPassword) {
+    $sec = Read-Host '请输入本机 MySQL root 口令' -AsSecureString
+    $DbPassword = [System.Runtime.InteropServices.Marshal]::PtrToStringAuto(
+        [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+}
+
+# ---------- 2. 演示库 ----------
+Step '检查演示库 leave_approval_demo_v1'
+$countQuery = "SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='leave_approval_demo_v1';"
+$countResult = Invoke-Native $MysqlExe @('-uroot', "-p$DbPassword", '-N', '-e', $countQuery)
+$tableCount = [int](@($countResult.Output) | Where-Object { "$_" -match '^\d+$' } | Select-Object -First 1)
+if (-not $tableCount) { $tableCount = 0 }
+
+if ($ResetData) {
+    Write-Host '重建演示库（仅 leave_approval_demo_v1，不触碰旧库）...' -ForegroundColor Yellow
+    Invoke-SqlFile (Join-Path $dbDir 'reset_database.sql')
+    Invoke-SqlFile (Join-Path $dbDir 'schema_demo_v1.sql')
+    Invoke-SqlFile (Join-Path $dbDir 'seed_demo_v1.sql')
+    Write-Host '演示库已重建并写入虚构种子数据' -ForegroundColor Green
+} elseif ($tableCount -lt 17) {
+    Write-Host "演示库不存在或表不足（当前 $tableCount 张），执行初始化..." -ForegroundColor Yellow
+    Invoke-SqlFile (Join-Path $dbDir 'schema_demo_v1.sql')
+    Invoke-SqlFile (Join-Path $dbDir 'seed_demo_v1.sql')
+} else {
+    Write-Host "演示库就绪：$tableCount 张表"
+}
+
+# ---------- 3. 构建后端 ----------
+Step '构建后端'
+if ($SkipBuild -and (Test-Path $jar)) {
+    Write-Host '已跳过构建（-SkipBuild）'
+} else {
+    $mvn = (Get-Command mvn -ErrorAction SilentlyContinue).Source
+    if (-not $mvn) {
+        $candidate = Join-Path $repoRoot 'tmp\apache-maven-3.9.9\bin\mvn.cmd'
+        if (Test-Path $candidate) { $mvn = $candidate }
+    }
+    if (-not $mvn) { throw '未找到 Maven：请安装 Maven，或解压一份到 tmp\apache-maven-3.9.9' }
+    Push-Location $backendDir
+    try {
+        $r = Invoke-Native $mvn @('-o', '-B', '-q', 'package', '-Dmaven.test.skip=true')
+        if ($r.Code -ne 0) {
+            $tail = ($r.Output | Select-Object -Last 8) -join "`n"
+            throw "后端构建失败：`n$tail"
+        }
+    } finally {
+        Pop-Location
+    }
+    Write-Host "构建完成：$jar"
+}
+
+# ---------- 4. 启动后端 ----------
+Step '启动后端（demo profile）'
+if (-not (Test-Path $keyFile)) {
+    $bytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    Set-Content -Path $keyFile -Value ([Convert]::ToBase64String($bytes)) -Encoding ASCII
+    Write-Host "已生成演示密钥：$keyFile（已被 .gitignore 忽略）" -ForegroundColor DarkGray
+}
+$env:DEMO_DB_USERNAME = 'root'
+$env:DEMO_DB_PASSWORD = $DbPassword
+$env:DEMO_TOKEN_SECRET = 'local-demo-token-secret-0123456789abcdef'
+$env:DEMO_REASON_KEY_V1 = (Get-Content $keyFile -Raw).Trim()
+
+$backendProc = Start-Process -FilePath 'java' -PassThru -WindowStyle Minimized `
+    -WorkingDirectory $backendDir `
+    -ArgumentList @('-jar', "`"$jar`"", '--spring.profiles.active=demo')
+Set-Content -Path (Join-Path $deployDir '.run-backend.pid') -Value $backendProc.Id -Encoding ASCII
+
+$up = $false
+for ($i = 0; $i -lt 60; $i++) {
+    try {
+        Invoke-WebRequest 'http://127.0.0.1:8080/api/types' -UseBasicParsing -TimeoutSec 2 | Out-Null
+        $up = $true; break
+    } catch {
+        if ($_.Exception.Response) { $up = $true; break }
+        Start-Sleep -Milliseconds 800
+    }
+}
+if (-not $up) { throw '后端启动超时，请检查后端窗口日志（端口 8080 是否被占用）' }
+Write-Host '后端已启动：http://127.0.0.1:8080'
+
+# ---------- 5. 启动前端 ----------
+if (-not $NoFrontend) {
+    Step '启动前端 dev server'
+    if (-not (Test-Path (Join-Path $frontendDir 'node_modules'))) {
+        Write-Host '未检测到 node_modules，先执行 npm install ...' -ForegroundColor Yellow
+        Push-Location $frontendDir
+        try {
+            $r = Invoke-Native 'npm.cmd' @('install')
+            if ($r.Code -ne 0) { throw 'npm install 失败' }
+        } finally { Pop-Location }
+    }
+    $frontProc = Start-Process -FilePath 'npm.cmd' -PassThru -WindowStyle Minimized `
+        -WorkingDirectory $frontendDir -ArgumentList @('run', 'dev')
+    Set-Content -Path (Join-Path $deployDir '.run-frontend.pid') -Value $frontProc.Id -Encoding ASCII
+    Start-Sleep -Seconds 4
+    Write-Host '前端已启动：http://localhost:5173'
+}
+
+Step '演示账号（口令 = 用户名，均为虚构数据）'
+Write-Host @'
+  学生    student1 / student2 / student3
+  辅导员  teacher1（软件工程2401班） / teacher2（2402班）
+  院领导  leader1（审批 4-7 天） / dean1（8-14 天） / committee1（15-42 天）
+  管理员  admin1（归档）
+'@ -ForegroundColor Gray
+
+Write-Host @'
+
+访问 http://localhost:5173 登录。
+停止服务：powershell -ExecutionPolicy Bypass -File .\stop-demo.ps1
+冒烟验证：powershell -ExecutionPolicy Bypass -File .\smoke.ps1
+'@ -ForegroundColor Cyan
