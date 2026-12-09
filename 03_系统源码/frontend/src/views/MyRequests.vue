@@ -5,17 +5,27 @@
       <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
     </div>
     <el-table :data="list" stripe>
-      <el-table-column prop="requestNo" label="单号" width="170" />
+      <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
       <el-table-column prop="typeName" label="假别" width="90" />
-      <el-table-column prop="startTime" label="开始" width="170" />
-      <el-table-column prop="endTime" label="结束" width="170" />
-      <el-table-column prop="days" label="天数" width="80" />
-      <el-table-column label="状态" width="110">
+      <el-table-column label="开始" width="150">
+        <template #default="{ row }">{{ fmtTime(row.startTime) }}</template>
+      </el-table-column>
+      <el-table-column label="结束" width="150">
+        <template #default="{ row }">{{ fmtTime(row.endTime) }}</template>
+      </el-table-column>
+      <el-table-column prop="days" label="天数" width="70" />
+      <el-table-column label="状态" width="120">
         <template #default="{ row }">
           <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="240">
+      <el-table-column label="当前环节" width="130">
+        <template #default="{ row }">
+          <span v-if="row.status === 'PENDING'">{{ roleLabel(row.currentApproverRoleCode) }}</span>
+          <span v-else class="muted">—</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="操作" width="200">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row)">详情</el-button>
           <el-button v-if="canRevoke(row)" link type="warning" @click="onRevoke(row)">撤销</el-button>
@@ -33,8 +43,8 @@
       <el-descriptions-item label="天数（自然日）">{{ detail.days }}</el-descriptions-item>
       <el-descriptions-item label="节数">{{ detail.periodCount == null ? '—' : detail.periodCount }}</el-descriptions-item>
       <el-descriptions-item label="班级">{{ detail.className || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="开始时间">{{ detail.startTime }}</el-descriptions-item>
-      <el-descriptions-item label="结束时间">{{ detail.endTime }}</el-descriptions-item>
+      <el-descriptions-item label="开始时间">{{ fmtTime(detail.startTime) }}</el-descriptions-item>
+      <el-descriptions-item label="结束时间">{{ fmtTime(detail.endTime) }}</el-descriptions-item>
       <el-descriptions-item label="请假原因">{{ detail.reason || '—' }}</el-descriptions-item>
       <el-descriptions-item label="驳回/退回说明">{{ detail.rejectReason || '—' }}</el-descriptions-item>
     </el-descriptions>
@@ -68,6 +78,7 @@ import { reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest } from '../api/leave'
+import { fmtTime, roleLabel } from '../utils/format'
 
 const router = useRouter()
 const list = ref([])
@@ -88,11 +99,6 @@ const statusMap = {
 const statusLabel = (s) => statusMap[s]?.[0] || s
 const statusType = (s) => statusMap[s]?.[1] || 'info'
 const actionLabel = (a) => ({ APPROVE: '通过', REJECT: '驳回', RETURN: '退回补充' }[a] || '待处理')
-const roleLabels = {
-  STUDENT: '学生', COUNSELOR: '辅导员', COLLEGE_LEADER: '学院分管领导',
-  DEAN: '院长', PARTY_COMMITTEE: '党政联席会', ADMIN: '管理员'
-}
-const roleLabel = (code) => roleLabels[code] || code || '—'
 
 async function load() {
   const res = await myRequests()
@@ -151,4 +157,5 @@ function formatNow() {
 
 <style scoped>
 .bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.muted { color: #c0c4cc; }
 </style>

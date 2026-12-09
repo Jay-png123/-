@@ -102,6 +102,13 @@ if ($ResetData) {
 
 # ---------- 3. 构建后端 ----------
 Step '构建后端'
+$portBusy = $null -ne (Get-NetTCPConnection -LocalPort 8080 -State Listen -ErrorAction SilentlyContinue)
+if ($portBusy -and -not $SkipBuild) {
+    # 后端在跑时 Windows 会锁住 target 下的 jar，打包会失败并把 jar 写成半成品，
+    # 这里提前拦住，避免出现“构建失败但 jar 已损坏”的坑。
+    throw '8080 端口已被占用（后端可能还在运行）。请先执行 stop-demo.ps1 停止后端，再重新启动；' +
+          '若确认要复用当前进程，可加 -SkipBuild -NoFrontend 之外的方式单独启动前端。'
+}
 if ($SkipBuild -and (Test-Path $jar)) {
     Write-Host '已跳过构建（-SkipBuild）'
 } else {

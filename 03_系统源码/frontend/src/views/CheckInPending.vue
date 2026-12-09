@@ -5,15 +5,15 @@
       <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
     <el-table :data="list" stripe v-loading="loading">
-      <el-table-column prop="requestNo" label="单号" width="160" />
+      <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
       <el-table-column prop="studentName" label="学生姓名" width="100" />
       <el-table-column prop="studentNo" label="学号" width="120" />
       <el-table-column prop="className" label="班级" width="120" />
       <el-table-column prop="leaveTypeName" label="假别" width="90" />
-      <el-table-column prop="leaveStartTime" label="请假开始" width="170" />
-      <el-table-column prop="leaveEndTime" label="请假结束" width="170" />
-      <el-table-column prop="studentReportedReturnTime" label="申报返校时间" width="170" />
-      <el-table-column prop="studentConfirmedAt" label="学生确认时间" width="170" />
+      <el-table-column label="请假开始" width="150"><template #default="{ row }">{{ fmtTime(row.leaveStartTime) }}</template></el-table-column>
+      <el-table-column label="请假结束" width="150"><template #default="{ row }">{{ fmtTime(row.leaveEndTime) }}</template></el-table-column>
+      <el-table-column label="申报返校时间" width="160"><template #default="{ row }">{{ fmtTime(row.studentReportedReturnTime) }}</template></el-table-column>
+      <el-table-column label="学生确认时间" width="160"><template #default="{ row }">{{ fmtTime(row.studentConfirmedAt) }}</template></el-table-column>
       <el-table-column label="状态" width="110">
         <template #default="{ row }">
           <el-tag :type="statusType(row.checkInStatus)">{{ statusLabel(row.checkInStatus) }}</el-tag>
@@ -42,10 +42,10 @@
         <el-descriptions-item label="学生">{{ current.studentName }}（{{ current.studentNo }}）</el-descriptions-item>
         <el-descriptions-item label="班级">{{ current.className }}</el-descriptions-item>
         <el-descriptions-item label="假别">{{ current.leaveTypeName }}</el-descriptions-item>
-        <el-descriptions-item label="请假开始">{{ current.leaveStartTime }}</el-descriptions-item>
-        <el-descriptions-item label="请假结束">{{ current.leaveEndTime }}</el-descriptions-item>
-        <el-descriptions-item label="申报返校时间">{{ current.studentReportedReturnTime }}</el-descriptions-item>
-        <el-descriptions-item label="学生确认时间">{{ current.studentConfirmedAt }}</el-descriptions-item>
+        <el-descriptions-item label="请假开始">{{ fmtTime(current.leaveStartTime) }}</el-descriptions-item>
+        <el-descriptions-item label="请假结束">{{ fmtTime(current.leaveEndTime) }}</el-descriptions-item>
+        <el-descriptions-item label="申报返校时间">{{ fmtTime(current.studentReportedReturnTime) }}</el-descriptions-item>
+        <el-descriptions-item label="学生确认时间">{{ fmtTime(current.studentConfirmedAt) }}</el-descriptions-item>
       </el-descriptions>
 
       <h4 class="section-title">事件历史</h4>
@@ -54,9 +54,9 @@
           <template #default="{ row }">{{ eventTypeLabel(row.eventType) }}</template>
         </el-table-column>
         <el-table-column prop="result" label="结果" width="150" />
-        <el-table-column prop="reportedReturnTime" label="返校时间" width="170" />
+        <el-table-column label="返校时间" width="160"><template #default="{ row }">{{ fmtTime(row.reportedReturnTime) }}</template></el-table-column>
         <el-table-column prop="note" label="说明" min-width="160" show-overflow-tooltip />
-        <el-table-column prop="occurredAt" label="发生时间" width="170" />
+        <el-table-column label="发生时间" width="160"><template #default="{ row }">{{ fmtTime(row.occurredAt) }}</template></el-table-column>
         <el-table-column prop="operatorRole" label="操作人角色" width="120" />
       </el-table>
 
@@ -99,6 +99,7 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { checkInPending, checkInProgress, verifyCheckInRequest } from '../api/leave'
+import { fmtTime } from '../utils/format'
 
 const list = ref([])
 const events = ref([])

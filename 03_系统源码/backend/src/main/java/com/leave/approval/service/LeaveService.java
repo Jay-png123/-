@@ -656,7 +656,7 @@ public class LeaveService {
 
     private Map<String, Object> viewOf(LeaveRequest req, LeaveRequestRevision rev, SysUser me) {
         boolean own = req.getStudentId().equals(me.getId());
-        ApprovalStep current = own ? null : currentStepOf(req);
+        ApprovalStep current = currentStepOf(req);
         Long classId = rev == null ? null : rev.getClassIdSnapshot();
         // 原因可见性只由“本人 / 本班辅导员 / 当前节点且该节点允许看原因”三种身份决定，
         // 不借用其他层级节点的 visible_reason 标记。
@@ -673,6 +673,8 @@ public class LeaveService {
         m.put("status", req.getStatus());
         m.put("currentStep", req.getCurrentStepNo());
         m.put("roundNo", req.getCurrentRoundNo());
+        // 当前审批环节的角色，供页面直接显示“这条单现在在谁那里”，避免学生看不懂进度
+        m.put("currentApproverRoleCode", current == null ? null : current.getApproverRoleCodeSnapshot());
         m.put("parentId", req.getParentRequestId());
         m.put("createdAt", req.getCreatedAt());
         if (rev != null) {

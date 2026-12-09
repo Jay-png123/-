@@ -2,17 +2,22 @@
   <el-card>
     <h3>审批待办</h3>
     <el-table :data="list" stripe>
-      <el-table-column prop="requestNo" label="单号" width="170" />
+      <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
       <el-table-column prop="typeName" label="假别" width="90" />
-      <el-table-column prop="startTime" label="开始" width="170" />
-      <el-table-column prop="endTime" label="结束" width="170" />
-      <el-table-column prop="days" label="天数" width="80" />
+      <el-table-column label="开始" width="150">
+        <template #default="{ row }">{{ fmtTime(row.startTime) }}</template>
+      </el-table-column>
+      <el-table-column label="结束" width="150">
+        <template #default="{ row }">{{ fmtTime(row.endTime) }}</template>
+      </el-table-column>
+      <el-table-column prop="days" label="天数" width="70" />
+      <el-table-column prop="className" label="申请班级" width="150" />
       <el-table-column label="状态" width="110">
         <template #default="{ row }">
           <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="操作" width="200">
+      <el-table-column label="操作" width="120">
         <template #default="{ row }">
           <el-button link type="primary" @click="openDetail(row)">处理</el-button>
         </template>
@@ -25,8 +30,8 @@
       <el-descriptions-item label="单号">{{ detail.requestNo }}</el-descriptions-item>
       <el-descriptions-item label="申请学生">{{ detail.studentName }}（{{ detail.className }}）</el-descriptions-item>
       <el-descriptions-item label="假别">{{ detail.typeName }}</el-descriptions-item>
-      <el-descriptions-item label="开始">{{ detail.startTime }}</el-descriptions-item>
-      <el-descriptions-item label="结束">{{ detail.endTime }}</el-descriptions-item>
+      <el-descriptions-item label="开始">{{ fmtTime(detail.startTime) }}</el-descriptions-item>
+      <el-descriptions-item label="结束">{{ fmtTime(detail.endTime) }}</el-descriptions-item>
       <el-descriptions-item label="天数（自然日）">{{ detail.days }}</el-descriptions-item>
       <el-descriptions-item label="节数">{{ detail.periodCount == null ? '—' : detail.periodCount }}</el-descriptions-item>
       <el-descriptions-item label="原因">{{ detail.reason || '该节点不可见' }}</el-descriptions-item>
@@ -48,6 +53,7 @@
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { pendingRequests, requestDetail, approveRequest } from '../api/leave'
+import { fmtTime } from '../utils/format'
 
 const list = ref([])
 const dialog = ref(false)
