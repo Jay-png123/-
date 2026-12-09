@@ -1,12 +1,19 @@
 -- =============================================================
+-- 【历史基线】本脚本对应 v1 之前的 12/13 表模型，仅作版本留档。
+-- 当前演示库（17 表目标模型）请使用 schema_demo_v1.sql + seed_demo_v1.sql。
+-- 新环境不要执行本脚本；本系统已不再连接 leave_approval 旧库。
+-- =============================================================
+-- =============================================================
 -- 高校学生请假管理系统 数据库建表脚本（MySQL 8.0）
 -- 版本：v0.1  日期：2026-12-07
--- 说明：仅使用虚构演示数据。审批级数/顺序为演示配置，【待确认 Q4】。
+-- 说明：仅使用虚构演示数据。分级审批区间与岗位、>6 周转休学流程已由流程图确认，尚未实现；当前规则为演示配置。
+-- 待确认细节：天数计算口径、返校“三日”计算方式等（见进度清单 Q4）。
 -- 字符集：utf8mb4；引擎：InnoDB。
 -- =============================================================
 
-DROP DATABASE IF EXISTS leave_approval;
-CREATE DATABASE leave_approval DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+-- 正常初始化脚本：只在库不存在时建库、建表，不删除既有数据库与数据。
+-- 如需清空重建整个库，请单独执行 reset_database.sql（破坏性重置）。
+CREATE DATABASE IF NOT EXISTS leave_approval DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
 USE leave_approval;
 
 -- -------------------------------------------------------------
@@ -29,7 +36,8 @@ CREATE TABLE org_class (
     created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
     KEY idx_class_college (college_id),
-    KEY idx_class_grade (grade)
+    KEY idx_class_grade (grade),
+    KEY idx_class_head_teacher (head_teacher_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='班级表';
 
 -- -------------------------------------------------------------
@@ -79,7 +87,7 @@ CREATE TABLE approval_rule (
     enabled       TINYINT      NOT NULL DEFAULT 1,
     PRIMARY KEY (id),
     KEY idx_rule_type (leave_type_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审批规则表（级数/顺序待确认）';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审批规则表（分级规则已确认待实现，当前为演示配置）';
 
 -- -------------------------------------------------------------
 -- 4. 请假申请主表
@@ -129,18 +137,49 @@ CREATE TABLE approval_step (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='审批步骤记录表';
 
 -- -------------------------------------------------------------
--- 6. 销假/返校记录
+-- 6. 销假/返校记录（双阶段：学生确认 + 班级辅导员核验）
 -- -------------------------------------------------------------
 CREATE TABLE return_record (
     id            BIGINT       NOT NULL AUTO_INCREMENT,
-    request_id    BIGINT       NOT NULL,
-    actual_return_time DATETIME NOT NULL COMMENT '实际返校时间',
-    note          VARCHAR(500) NULL,
-    operator_id   BIGINT       NOT NULL COMMENT '登记人',
+    request_id    BIGINT       NOT NULL COMMENT '对应请假申请，一条申请至多一条销假记录',
+    status        VARCHAR(24)  NOT NULL COMMENT 'WAITING_COUNSELOR/FOLLOW_UP/COMPLETED',
+    verification_mode VARCHAR(32) NOT NULL COMMENT 'STUDENT_AND_COUNSELOR/COUNSELOR_OVERDUE_MANUAL',
+    student_reported_return_time DATETIME NULL COMMENT '学生申报的实际返校时间',
+    student_confirmed_by BIGINT NULL COMMENT '学生确认人，须等于申请人',
+    student_confirmed_at DATETIME NULL COMMENT '学生确认时间',
+    actual_return_time DATETIME NULL COMMENT '辅导员最终核实的实际返校时间',
+    verification_result VARCHAR(24) NULL COMMENT 'RETURNED/NOT_RETURNED/UNABLE_TO_VERIFY/DATE_DISCREPANCY',
+    counselor_id  BIGINT       NULL COMMENT '核验辅导员',
+    counselor_verified_at DATETIME NULL COMMENT '辅导员核验时间',
+    note          VARCHAR(500) NULL COMMENT '学生说明',
+    counselor_note VARCHAR(500) NULL COMMENT '辅导员核验/跟进说明',
+    operator_id   BIGINT       NOT NULL COMMENT '首次创建记录的操作者',
+    version       BIGINT       NOT NULL DEFAULT 0 COMMENT '乐观锁版本号，条件更新时自增',
     created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (id),
-    KEY idx_return_request (request_id)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='销假/返校记录表';
+    UNIQUE KEY uk_return_request (request_id),
+    KEY idx_return_counselor_status (counselor_id, status)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='返校销假当前记录';
+
+CREATE TABLE return_record_event (
+    id                  BIGINT       NOT NULL AUTO_INCREMENT,
+    request_id          BIGINT       NOT NULL COMMENT '对应请假申请',
+    return_record_id    BIGINT       NULL COMMENT '对应销假主记录',
+    event_type          VARCHAR(32)  NOT NULL COMMENT 'STUDENT_CONFIRMED/COUNSELOR_VERIFIED/OVERDUE_REVIEWED/FOLLOW_UP_RECORDED/REMINDER_SENT/RETURN_COMPLETED',
+    operator_id         BIGINT       NULL COMMENT '操作者，系统事件为空',
+    operator_role       VARCHAR(30)  NULL COMMENT '动作发生时角色快照',
+    result              VARCHAR(24)  NULL COMMENT '结构化核验结果',
+    reported_return_time DATETIME    NULL COMMENT '本次动作涉及的返校时间快照',
+    note                VARCHAR(500) NULL COMMENT '仅记录销假处理所需信息',
+    occurred_at         DATETIME     NOT NULL COMMENT '业务动作发生时间',
+    created_at          DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_return_event_request_time (request_id, occurred_at),
+    KEY idx_return_event_record_time (return_record_id, occurred_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='返校销假不可变业务事件';
+
+-- 注：return_reminder（逾期提醒 outbox）因“三日”期限规则尚未确认，暂不创建；待口径确认后版本化追加。
 
 -- -------------------------------------------------------------
 -- 7. 附件元数据（文件存本地受保护目录，不入库）
