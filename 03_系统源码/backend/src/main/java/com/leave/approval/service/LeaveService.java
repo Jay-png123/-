@@ -165,7 +165,11 @@ public class LeaveService {
         OrgCollege college = orgCollegeMapper.selectById(org.getCollegeId());
         String collegeName = college == null ? "" : college.getName();
 
-        ApprovalRule rule = routeRule(days, type.getId());
+        RouteChain chain = routeChain(days, type.getId());
+        List<String> chainCodes = chain.tiers().stream()
+                .map(t -> roleCodeOf(t.getApproverRoleId()))
+                .toList();
+        String chainText = String.join(" → ", chainCodes);
 
         LeaveRequest req = new LeaveRequest();
         req.setRequestNo(generateNo());
@@ -203,32 +207,28 @@ public class LeaveService {
         rev.setSubmittedAt(now());
         revisionMapper.insert(rev);
 
-        if (ROUTE_SUSPENSION.equals(rule.getRouteKind())) {
-            requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
-                    .eq(LeaveRequest::getId, req.getId())
-                    .set(LeaveRequest::getStatus, "REFERRED")
-                    .set(LeaveRequest::getCurrentStepNo, null));
-            audit(me, "LEAVE_SUBMIT_REFERRED", req.getId(), "SUCCESS",
-                    "时长 " + days + " 自然日，转 " + rule.getTargetProcessCode());
-            return req.getId();
+        // 逐级审批：按时长把所有应经过的层级一次性生成节点，step_no 从 1 递增。
+        // 前面的节点未处理时，后续节点不会出现在任何人的待办里（按 current_step_no 定位）。
+        int stepNo = 1;
+        for (ApprovalRule tier : chain.tiers()) {
+            ApprovalStep step = new ApprovalStep();
+            step.setRequestId(req.getId());
+            step.setRevisionId(rev.getId());
+            step.setRoundNo(1);
+            step.setStepNo(stepNo++);
+            step.setRuleId(tier.getId());
+            step.setRuleSetVersion(tier.getRuleSetVersion());
+            step.setApproverRoleId(tier.getApproverRoleId());
+            step.setApproverRoleCodeSnapshot(roleCodeOf(tier.getApproverRoleId()));
+            step.setVisibleReason(tier.getVisibleReason());
+            step.setVisibleAttachment(tier.getVisibleAttachment());
+            step.setAssignedAt(now());
+            stepMapper.insert(step);
         }
 
-        ApprovalStep step = new ApprovalStep();
-        step.setRequestId(req.getId());
-        step.setRevisionId(rev.getId());
-        step.setRoundNo(1);
-        step.setStepNo(1);
-        step.setRuleId(rule.getId());
-        step.setRuleSetVersion(rule.getRuleSetVersion());
-        step.setApproverRoleId(rule.getApproverRoleId());
-        step.setApproverRoleCodeSnapshot(roleCodeOf(rule.getApproverRoleId()));
-        step.setVisibleReason(rule.getVisibleReason());
-        step.setVisibleAttachment(rule.getVisibleAttachment());
-        step.setAssignedAt(now());
-        stepMapper.insert(step);
-
         audit(me, "LEAVE_SUBMIT", req.getId(), "SUCCESS",
-                "时长 " + days + " 自然日，路由至 " + step.getApproverRoleCodeSnapshot());
+                "时长 " + days + " 自然日，审批链：" + chainText
+                        + (chain.referral() ? "，末级通过后转休学" : ""));
         return req.getId();
     }
 
@@ -341,13 +341,8 @@ public class LeaveService {
             case "RETURN" -> newStatus = "RETURNED";
             case "APPROVE" -> {
                 ApprovalStep next = nextOpenStep(req);
-                if (next == null) {
-                    newStatus = "APPROVED";
-                    newStepNo = null;
-                } else {
-                    newStatus = "PENDING";
-                    newStepNo = next.getStepNo();
-                }
+                newStatus = nextStatusAfterApprove(rev.getDurationDays(), rev.getLeaveTypeId(), next != null);
+                newStepNo = next == null ? null : next.getStepNo();
             }
             default -> throw new BusinessException("审批动作非法");
         }
@@ -606,21 +601,60 @@ public class LeaveService {
     }
 
     /** 命中当前时长区间的审批规则；区间按 min/max 与含边界标记判断。 */
-    private ApprovalRule routeRule(int days, Long leaveTypeId) {
+    private RouteChain routeChain(int days, Long leaveTypeId) {
+        List<ApprovalRule> rules = effectiveRules(leaveTypeId);
+        // 逐级审批：把“起始时长已达到”的所有层级按由低到高排列，
+        // 例如 10 天 = 辅导员 → 学院分管领导 → 院长 三级，而不是只选中某一级。
+        List<ApprovalRule> tiers = rules.stream()
+                .filter(r -> ROUTE_APPROVAL.equals(r.getRouteKind()))
+                .filter(r -> lowerBoundReached(r, days))
+                .sorted(Comparator.comparing(ApprovalRule::getMinDays)
+                        .thenComparing(ApprovalRule::getRuleSetVersion))
+                .toList();
+        if (tiers.isEmpty()) {
+            throw new BusinessException(400, "没有匹配当前请假时长的审批规则");
+        }
+        ApprovalRule referral = rules.stream()
+                .filter(r -> ROUTE_SUSPENSION.equals(r.getRouteKind()))
+                .filter(r -> inRange(r, days))
+                .findFirst().orElse(null);
+        return new RouteChain(tiers, referral != null,
+                referral == null ? null : referral.getTargetProcessCode());
+    }
+
+    private List<ApprovalRule> effectiveRules(Long leaveTypeId) {
         LocalDateTime now = now();
-        List<ApprovalRule> rules = ruleMapper.selectList(new LambdaQueryWrapper<ApprovalRule>()
+        return ruleMapper.selectList(new LambdaQueryWrapper<ApprovalRule>()
                 .eq(ApprovalRule::getEnabled, 1)
                 .and(w -> w.isNull(ApprovalRule::getLeaveTypeId).or()
                         .eq(ApprovalRule::getLeaveTypeId, leaveTypeId))
                 .le(ApprovalRule::getEffectiveFrom, now)
                 .and(w -> w.isNull(ApprovalRule::getEffectiveTo)
                         .or().gt(ApprovalRule::getEffectiveTo, now)));
-        return rules.stream()
-                .filter(r -> inRange(r, days))
-                .sorted(Comparator.comparing(ApprovalRule::getMinDays).reversed()
-                        .thenComparing(Comparator.comparing(ApprovalRule::getRuleSetVersion).reversed()))
-                .findFirst()
-                .orElseThrow(() -> new BusinessException(400, "没有匹配当前请假时长的审批规则"));
+    }
+
+    /** 该层级的起始时长是否已达到（按 min_inclusive 决定是否含等号）。 */
+    private boolean lowerBoundReached(ApprovalRule rule, int days) {
+        return Integer.valueOf(1).equals(rule.getMinInclusive())
+                ? days >= rule.getMinDays()
+                : days > rule.getMinDays();
+    }
+
+    /**
+     * 某级审批通过后的申请状态：
+     * 后面还有节点 → 继续审批中；已是末级 → 超过最长区间转休学（REFERRED），否则通过（APPROVED）。
+     * 包级可见，便于单元测试直接验证末级判定。
+     */
+    String nextStatusAfterApprove(Integer durationDays, Long leaveTypeId, boolean hasNextStep) {
+        if (hasNextStep) {
+            return "PENDING";
+        }
+        boolean referral = durationDays != null && routeChain(durationDays, leaveTypeId).referral();
+        return referral ? "REFERRED" : "APPROVED";
+    }
+
+    /** 审批链：按序经过的层级 + 末级通过后是否需要转休学办理。 */
+    private record RouteChain(List<ApprovalRule> tiers, boolean referral, String referralTarget) {
     }
 
     private boolean inRange(ApprovalRule rule, int days) {

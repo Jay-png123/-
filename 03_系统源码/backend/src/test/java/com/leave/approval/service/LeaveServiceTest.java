@@ -52,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -228,85 +229,94 @@ class LeaveServiceTest {
         return new LoginUser(id, "u" + id, "ROLE");
     }
 
-    private ApprovalStep capturedStep() {
+    private java.util.List<ApprovalStep> capturedSteps() {
         ArgumentCaptor<ApprovalStep> captor = ArgumentCaptor.forClass(ApprovalStep.class);
-        verify(stepMapper).insert(captor.capture());
-        return captor.getValue();
+        verify(stepMapper, atLeastOnce()).insert(captor.capture());
+        return captor.getAllValues();
+    }
+
+    private java.util.List<String> capturedRoles() {
+        return capturedSteps().stream().map(ApprovalStep::getApproverRoleCodeSnapshot).toList();
     }
 
     // ---------------- 分级审批路由 ----------------
 
     @Test
-    @DisplayName("R-01 1 天 → 辅导员")
+    @DisplayName("R-01 1 天 → 仅辅导员一级")
     void routeOneDayToCounselor() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-15T18:00:00"));
-        assertEquals("COUNSELOR", capturedStep().getApproverRoleCodeSnapshot());
+        assertEquals(List.of("COUNSELOR"), capturedRoles());
     }
 
     @Test
-    @DisplayName("R-02 3 天边界 → 辅导员")
+    @DisplayName("R-02 3 天 → 仅辅导员一级")
     void routeThreeDaysToCounselor() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-17T18:00:00"));
-        assertEquals("COUNSELOR", capturedStep().getApproverRoleCodeSnapshot());
+        assertEquals(List.of("COUNSELOR"), capturedRoles());
     }
 
     @Test
-    @DisplayName("R-03 4 天边界 → 学院分管领导")
-    void routeFourDaysToCollegeLeader() {
+    @DisplayName("R-03 4 天 → 辅导员 → 学院分管领导")
+    void routeFourDaysTwoTiers() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
-        assertEquals("COLLEGE_LEADER", capturedStep().getApproverRoleCodeSnapshot());
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER"), capturedRoles());
     }
 
     @Test
-    @DisplayName("R-04 7 天边界 → 学院分管领导")
-    void routeSevenDaysToCollegeLeader() {
+    @DisplayName("R-04 7 天 → 辅导员 → 学院分管领导")
+    void routeSevenDaysTwoTiers() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-21T18:00:00"));
-        assertEquals("COLLEGE_LEADER", capturedStep().getApproverRoleCodeSnapshot());
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER"), capturedRoles());
     }
 
     @Test
-    @DisplayName("R-05 8 天边界 → 院长")
-    void routeEightDaysToDean() {
+    @DisplayName("R-05 8 天 → 辅导员 → 学院分管领导 → 院长")
+    void routeEightDaysThreeTiers() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-22T18:00:00"));
-        assertEquals("DEAN", capturedStep().getApproverRoleCodeSnapshot());
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN"), capturedRoles());
     }
 
     @Test
-    @DisplayName("R-06 14 天边界 → 院长")
-    void routeFourteenDaysToDean() {
+    @DisplayName("R-06 14 天 → 三级，末级为院长")
+    void routeFourteenDaysThreeTiers() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-28T18:00:00"));
-        assertEquals("DEAN", capturedStep().getApproverRoleCodeSnapshot());
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN"), capturedRoles());
     }
 
     @Test
-    @DisplayName("R-07 15 天边界 → 党政联席会")
-    void routeFifteenDaysToCommittee() {
+    @DisplayName("R-07 15 天 → 四级，末级为党政联席会")
+    void routeFifteenDaysFourTiers() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-29T18:00:00"));
-        assertEquals("PARTY_COMMITTEE", capturedStep().getApproverRoleCodeSnapshot());
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE"), capturedRoles());
     }
 
     @Test
-    @DisplayName("R-08 42 天边界 → 党政联席会")
-    void routeFortyTwoDaysToCommittee() {
+    @DisplayName("R-08 42 天 → 四级，末级为党政联席会")
+    void routeFortyTwoDaysFourTiers() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2027-01-25T18:00:00"));
-        assertEquals("PARTY_COMMITTEE", capturedStep().getApproverRoleCodeSnapshot());
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE"), capturedRoles());
     }
 
     @Test
-    @DisplayName("R-09 43 天 → 转休学办理，不生成审批节点")
-    void routeFortyThreeDaysToSuspension() {
+    @DisplayName("R-09 43 天 → 仍走完四级，末级通过后转休学")
+    void routeFortyThreeDaysStillRunsFullChain() {
         stubRules();
         service.submit(login(1L), dto("2026-12-15T09:00:00", "2027-01-26T18:00:00"));
-        verify(stepMapper, never()).insert(any(ApprovalStep.class));
-        verify(requestMapper).update(any(), any());
+        List<ApprovalStep> steps = capturedSteps();
+        assertEquals(4, steps.size());
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE"), capturedRoles());
+        // 节点序号必须从 1 连续递增，保证逐级推进
+        for (int i = 0; i < steps.size(); i++) {
+            assertEquals(i + 1, steps.get(i).getStepNo());
+        }
     }
 
     @Test
@@ -317,7 +327,26 @@ class LeaveServiceTest {
                 () -> service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-15T18:00:00")));
         assertTrue(ex.getMessage().contains("审批规则"));
     }
+    @Test
+    @DisplayName("R-11 末级判定：还有下一级时保持审批中")
+    void keepsPendingWhenNextTierExists() {
+        stubRules();
+        assertEquals("PENDING", service.nextStatusAfterApprove(10, 2L, true));
+    }
 
+    @Test
+    @DisplayName("R-12 末级判定：42 天以内走完即通过")
+    void approvesWhenChainFinished() {
+        stubRules();
+        assertEquals("APPROVED", service.nextStatusAfterApprove(42, 2L, false));
+    }
+
+    @Test
+    @DisplayName("R-13 末级判定：超过 42 天走完转休学")
+    void refersWhenChainFinishedOverLimit() {
+        stubRules();
+        assertEquals("REFERRED", service.nextStatusAfterApprove(43, 2L, false));
+    }
     // ---------------- 提交校验 ----------------
 
     @Test

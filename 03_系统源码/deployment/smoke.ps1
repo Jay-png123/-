@@ -115,28 +115,54 @@ try {
     Check '3 天申请提交成功' ($r3.code -eq 0) "$($r3.code) $($r3.message)"
     $id3 = $r3.data
 
-    $r99 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2027-03-01T09:00:00",' +
-        '"endTime":"2027-04-20T18:00:00","reason":"冒烟-45天","periodCount":0}') $st
-    Check '45 天申请提交成功' ($r99.code -eq 0) "$($r99.code) $($r99.message)"
+    $r10 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-04T09:00:00",' +
+        '"endTime":"2026-12-13T18:00:00","reason":"冒烟-10天","periodCount":0}') $st
+    Check '10 天申请提交成功' ($r10.code -eq 0) "$($r10.code) $($r10.message)"
+    $id10 = $r10.data
+
+    $r45 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-05T09:00:00",' +
+        '"endTime":"2027-01-18T18:00:00","reason":"冒烟-45天","periodCount":0}') $st
+    Check '45 天申请提交成功' ($r45.code -eq 0) "$($r45.code) $($r45.message)"
+    $id45 = $r45.data
 
     $mine = Api 'GET' '/api/requests/mine' $null $st
     $rows = @($mine.data)
-    $referred = $rows | Where-Object { "$($_.id)" -eq "$($r99.data)" } | Select-Object -First 1
-    Check '45 天申请被路由为转休学（REFERRED）' ($referred.status -eq 'REFERRED') "实际 $($referred.status)"
     $three = $rows | Where-Object { "$($_.id)" -eq "$id3" } | Select-Object -First 1
     Check '3 天申请天数按自然日含首尾=3' ($three.days -eq 3) "实际 $($three.days)"
+
+    $d10 = (Api 'GET' "/api/requests/$id10" $null $st).data
+    Check '10 天申请从辅导员开始' ($d10.currentApproverRoleCode -eq 'COUNSELOR') "实际 $($d10.currentApproverRoleCode)"
+    $d45 = (Api 'GET' "/api/requests/$id45" $null $st).data
+    Check '45 天申请从辅导员开始（逐级）' ($d45.currentApproverRoleCode -eq 'COUNSELOR') "实际 $($d45.currentApproverRoleCode)"
+    Check '45 天申请不是直接转休学' ($d45.status -eq 'PENDING') "实际 $($d45.status)"
 
     Write-Host "`n== 3. 权限隔离 ==" -ForegroundColor Cyan
     $other = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-20T09:00:00",' +
         '"endTime":"2026-12-21T18:00:00","reason":"越权续假","periodCount":0,"parentId":' + $id3 + '}') (Login 'student2')
     Check '他人申请不能作为续假父单（403）' ($other.code -eq 403) "$($other.code) $($other.message)"
 
-    Write-Host "`n== 4. 审批 ==" -ForegroundColor Cyan
+    Write-Host "`n== 4. 逐级审批 ==" -ForegroundColor Cyan
     $p = Api 'GET' '/api/requests/pending' $null $te
-    Check '辅导员待办可看到待处理申请' ($p.data.Count -ge 1) "待办数 $($p.data.Count)"
+    Check '辅导员待办包含 3 天申请' ((@($p.data) | Where-Object { "$($_.id)" -eq "$id3" }).Count -ge 1) "待办数 $($p.data.Count)"
     $a = Api 'POST' "/api/requests/$id3/approve" '{"action":"APPROVE","comment":"冒烟通过"}' $te
-    Check '辅导员审批通过' ($a.code -eq 0) "$($a.code) $($a.message)"
+    Check '3 天申请辅导员通过' ($a.code -eq 0) "$($a.code) $($a.message)"
+    $s3 = (Api 'GET' "/api/requests/$id3" $null $st).data
+    Check '3 天申请通过后即为 APPROVED（单级）' ($s3.status -eq 'APPROVED') "实际 $($s3.status)"
 
+    $null = Api 'POST' "/api/requests/$id10/approve" '{"action":"APPROVE","comment":"辅导员通过"}' $te
+    $s10 = (Api 'GET' "/api/requests/$id10" $null $st).data
+    Check '10 天申请辅导员通过后仍为审批中' ($s10.status -eq 'PENDING') "实际 $($s10.status)"
+    Check '10 天申请推进到学院分管领导' ($s10.currentApproverRoleCode -eq 'COLLEGE_LEADER') "实际 $($s10.currentApproverRoleCode)"
+
+    $ld = Login 'leader1'
+    $null = Api 'POST' "/api/requests/$id10/approve" '{"action":"APPROVE","comment":"院领导通过"}' $ld
+    $s10b = (Api 'GET' "/api/requests/$id10" $null $st).data
+    Check '院领导通过后推进到院长' ($s10b.currentApproverRoleCode -eq 'DEAN') "实际 $($s10b.currentApproverRoleCode)"
+
+    $dn = Login 'dean1'
+    $null = Api 'POST' "/api/requests/$id10/approve" '{"action":"APPROVE","comment":"院长通过"}' $dn
+    $s10c = (Api 'GET' "/api/requests/$id10" $null $st).data
+    Check '院长（末级）通过后 10 天申请为 APPROVED' ($s10c.status -eq 'APPROVED') "实际 $($s10c.status)"
     Write-Host "`n== 5. 销假双阶段 ==" -ForegroundColor Cyan
     $c = Api 'POST' "/api/requests/$id3/check-in" '{"actualReturnTime":"2026-12-03T10:00:00","note":"冒烟返校"}' $st
     Check '学生确认返校' ($c.code -eq 0 -and $c.data.status -eq 'WAITING_COUNSELOR') "$($c.code) $($c.message)"
