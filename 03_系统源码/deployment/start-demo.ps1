@@ -5,6 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -ResetData    # 重建演示库（答辩/截图前用）
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -NoFrontend   # 只起后端
+#   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -DbPassword 123456  # 非交互传入数据库口令
 #   powershell -ExecutionPolicy Bypass -File .\stop-demo.ps1                # 停止
 #
 # 参数：-ResetData 重建演示库；-SkipBuild 跳过 mvn package；-NoFrontend 不启前端；
@@ -189,10 +190,12 @@ if (-not $NoFrontend) {
 
 Step '演示账号（口令 = 用户名，均为虚构数据）'
 Write-Host @'
-  学生    student1 / student2 / student3
+  学生    student1 / student2 / student3（也可用学号 2024001001 登录）
   辅导员  teacher1（软件工程2401班） / teacher2（2402班）
   院领导  leader1（审批 4-7 天） / dean1（8-14 天） / committee1（15-42 天）
-  管理员  admin1（归档）
+  任课教师 teacher3（我的课程，按课表看请假学生）
+  查寝人员 dorm1（按楼栋房间看在寝情况）
+  管理员  admin1（归档、账号与授权、假别、规则、统计导出、审计）
 '@ -ForegroundColor Gray
 
 Write-Host @'
