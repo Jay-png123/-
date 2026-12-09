@@ -8,7 +8,7 @@
           <el-menu-item index="/apply"><el-icon><EditPen /></el-icon><span>新建请假</span></el-menu-item>
           <el-menu-item index="/my"><el-icon><Document /></el-icon><span>我的请假</span></el-menu-item>
         </template>
-        <template v-if="isTeacher">
+        <template v-if="isApprover">
           <el-menu-item index="/pending"><el-icon><Checked /></el-icon><span>审批待办</span></el-menu-item>
         </template>
         <template v-if="isCounselor">
@@ -36,10 +36,18 @@ const router = useRouter()
 const route = useRoute()
 const user = computed(() => store.user)
 const isStudent = computed(() => store.role === 'STUDENT')
-const isTeacher = computed(() => ['TEACHER', 'ADMIN'].includes(store.role))
-const isCounselor = computed(() => store.role === 'TEACHER')
+/** 审批角色：辅导员按所带班级，学院领导/院长/党政联席会按学院；管理员可查看但无审批节点。 */
+const isApprover = computed(() => ['COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'].includes(store.role))
+const isCounselor = computed(() => store.role === 'COUNSELOR')
 const active = computed(() => route.path)
-const roleLabel = computed(() => ({ STUDENT: '学生', TEACHER: '审批教师', ADMIN: '系统管理员' }[store.role] || store.role))
+const roleLabel = computed(() => ({
+  STUDENT: '学生',
+  COUNSELOR: '辅导员',
+  COLLEGE_LEADER: '学院分管领导',
+  DEAN: '院长',
+  PARTY_COMMITTEE: '党政联席会',
+  ADMIN: '系统管理员'
+}[store.role] || store.role))
 
 function onLogout() {
   store.logout()

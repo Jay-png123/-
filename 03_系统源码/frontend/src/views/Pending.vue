@@ -23,9 +23,13 @@
   <el-dialog v-model="dialog" title="审批处理" width="520px">
     <el-descriptions :column="1" border v-if="detail">
       <el-descriptions-item label="单号">{{ detail.requestNo }}</el-descriptions-item>
+      <el-descriptions-item label="申请学生">{{ detail.studentName }}（{{ detail.className }}）</el-descriptions-item>
+      <el-descriptions-item label="假别">{{ detail.typeName }}</el-descriptions-item>
       <el-descriptions-item label="开始">{{ detail.startTime }}</el-descriptions-item>
       <el-descriptions-item label="结束">{{ detail.endTime }}</el-descriptions-item>
-      <el-descriptions-item label="原因">{{ detail.reason }}</el-descriptions-item>
+      <el-descriptions-item label="天数（自然日）">{{ detail.days }}</el-descriptions-item>
+      <el-descriptions-item label="节数">{{ detail.periodCount == null ? '—' : detail.periodCount }}</el-descriptions-item>
+      <el-descriptions-item label="原因">{{ detail.reason || '该节点不可见' }}</el-descriptions-item>
     </el-descriptions>
     <el-form style="margin-top:16px" label-width="80px">
       <el-form-item label="审批意见">
@@ -53,7 +57,8 @@ const currentId = ref(null)
 
 const statusMap = {
   PENDING: ['审批中', 'warning'], APPROVED: ['已批准', 'success'], REJECTED: ['已驳回', 'danger'],
-  RETURNED: ['退回补充', 'info'], REVOKED: ['已撤销', 'info'], COMPLETED: ['已销假', 'success'], ARCHIVED: ['已归档', 'info']
+  RETURNED: ['退回补充', 'info'], REVOKED: ['已撤销', 'info'], REFERRED: ['转休学办理', 'warning'],
+  COMPLETED: ['已销假', 'success'], ARCHIVED: ['已归档', 'info']
 }
 const statusLabel = (s) => statusMap[s]?.[0] || s
 const statusType = (s) => statusMap[s]?.[1] || 'info'

@@ -29,14 +29,19 @@
     <el-descriptions :column="1" border v-if="detail">
       <el-descriptions-item label="单号">{{ detail.requestNo }}</el-descriptions-item>
       <el-descriptions-item label="状态">{{ statusLabel(detail.status) }}</el-descriptions-item>
+      <el-descriptions-item label="假别">{{ detail.typeName }}</el-descriptions-item>
+      <el-descriptions-item label="天数（自然日）">{{ detail.days }}</el-descriptions-item>
+      <el-descriptions-item label="节数">{{ detail.periodCount == null ? '—' : detail.periodCount }}</el-descriptions-item>
+      <el-descriptions-item label="班级">{{ detail.className || '—' }}</el-descriptions-item>
       <el-descriptions-item label="开始时间">{{ detail.startTime }}</el-descriptions-item>
       <el-descriptions-item label="结束时间">{{ detail.endTime }}</el-descriptions-item>
-      <el-descriptions-item label="请假原因">{{ detail.reason }}</el-descriptions-item>
+      <el-descriptions-item label="请假原因">{{ detail.reason || '—' }}</el-descriptions-item>
       <el-descriptions-item label="驳回/退回说明">{{ detail.rejectReason || '—' }}</el-descriptions-item>
     </el-descriptions>
     <el-timeline v-if="steps.length" style="margin-top:20px">
       <el-timeline-item v-for="s in steps" :key="s.id" :timestamp="s.actedAt || '待处理'">
-        节点{{ s.stepNo }}：{{ actionLabel(s.action) }}<span v-if="s.comment">（{{ s.comment }}）</span>
+        第{{ s.roundNo }}轮·节点{{ s.stepNo }}（{{ roleLabel(s.approverRoleCodeSnapshot) }}）：
+        {{ actionLabel(s.action) }}<span v-if="s.comment">（{{ s.comment }}）</span>
       </el-timeline-item>
     </el-timeline>
   </el-drawer>
@@ -77,11 +82,17 @@ const checkInForm = reactive({ actualReturnTime: '', note: '' })
 const statusMap = {
   PENDING: ['审批中', 'warning'], APPROVED: ['已批准', 'success'], REJECTED: ['已驳回', 'danger'],
   RETURNED: ['退回补充', 'info'], REVOKED: ['已撤销', 'info'], ON_LEAVE: ['休假中', 'warning'],
+  REFERRED: ['转休学办理', 'warning'],
   COMPLETED: ['已销假', 'success'], ARCHIVED: ['已归档', 'info']
 }
 const statusLabel = (s) => statusMap[s]?.[0] || s
 const statusType = (s) => statusMap[s]?.[1] || 'info'
 const actionLabel = (a) => ({ APPROVE: '通过', REJECT: '驳回', RETURN: '退回补充' }[a] || '待处理')
+const roleLabels = {
+  STUDENT: '学生', COUNSELOR: '辅导员', COLLEGE_LEADER: '学院分管领导',
+  DEAN: '院长', PARTY_COMMITTEE: '党政联席会', ADMIN: '管理员'
+}
+const roleLabel = (code) => roleLabels[code] || code || '—'
 
 async function load() {
   const res = await myRequests()
