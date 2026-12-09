@@ -65,6 +65,21 @@
                   placeholder="请如实填写请假事由（虚构数据仅用于演示）" />
       </el-form-item>
 
+      <el-form-item label="证明材料">
+        <el-upload
+          v-model:file-list="files"
+          :auto-upload="false"
+          :limit="5"
+          accept=".pdf,.jpg,.jpeg,.png"
+          multiple
+        >
+          <el-button>选择文件</el-button>
+          <template #tip>
+            <div class="tip">支持 PDF / JPG / PNG，单个不超过 10MB，最多 5 个；病假须上传诊断证明</div>
+          </template>
+        </el-upload>
+      </el-form-item>
+
       <el-form-item>
         <el-button type="primary" :loading="loading" @click="onSubmit">提交申请</el-button>
         <el-button @click="router.back()">取消</el-button>
@@ -85,7 +100,7 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { listTypes, myRequests, submitRequest } from '../api/leave'
+import { listTypes, myRequests, submitRequest, uploadAttachment } from '../api/leave'
 import { useUserStore } from '../store/user'
 import { fmtTime } from '../utils/format'
 
@@ -105,6 +120,8 @@ const form = reactive({
   reason: '',
   parentId: null
 })
+/** 待上传的证明材料（先提交申请拿到 ID，再逐个上传到该申请）。 */
+const files = ref([])
 
 /** 病假需要附诊断证明（与学校请假单注 1 一致）。 */
 const needAttachment = computed(() => {
@@ -143,7 +160,7 @@ async function onSubmit() {
 
   loading.value = true
   try {
-    await submitRequest({
+    const res = await submitRequest({
       leaveTypeId: form.leaveTypeId,
       startTime: range.value[0],
       endTime: range.value[1],
@@ -152,7 +169,20 @@ async function onSubmit() {
       leaveCourses: form.leaveCourses || null,
       parentId: isRenew.value ? form.parentId : null
     })
-    ElMessage.success('提交成功，等待审批')
+    const requestId = res.data
+    const failed = []
+    for (const item of files.value) {
+      try {
+        await uploadAttachment(requestId, item.raw)
+      } catch (e) {
+        failed.push(item.name)
+      }
+    }
+    if (failed.length) {
+      ElMessage.warning(`申请已提交，但附件上传失败：${failed.join('、')}；可在“我的请假”详情里重新上传`)
+    } else {
+      ElMessage.success('提交成功，等待审批')
+    }
     router.push('/my')
   } finally {
     loading.value = false

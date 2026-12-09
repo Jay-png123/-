@@ -54,6 +54,24 @@
         {{ actionLabel(s.action) }}<span v-if="s.comment">（{{ s.comment }}）</span>
       </el-timeline-item>
     </el-timeline>
+
+    <el-divider content-position="left">证明材料</el-divider>
+    <div v-if="!attachments.length" class="tip">暂无附件</div>
+    <div v-for="a in attachments" :key="a.id" class="att-row">
+      <span class="att-name">{{ a.fileName }}</span>
+      <el-tag v-if="a.isMedical" size="small" type="danger">医疗</el-tag>
+      <el-button link type="primary" @click="onDownload(a)">下载</el-button>
+    </div>
+    <el-upload
+      v-if="canAddAttachment"
+      :auto-upload="false"
+      :show-file-list="false"
+      accept=".pdf,.jpg,.jpeg,.png"
+      :on-change="onPickFile"
+    >
+      <el-button size="small" style="margin-top:8px">补充材料</el-button>
+    </el-upload>
+    <div v-if="canAddAttachment" class="tip">支持 PDF / JPG / PNG，单个不超过 10MB</div>
   </el-drawer>
 
   <el-dialog v-model="checkInDialog" title="确认返校" width="480px">
@@ -74,17 +92,20 @@
 </template>
 
 <script setup>
-import { reactive, ref, onMounted } from 'vue'
+import { computed, reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest } from '../api/leave'
+import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest,
+  listAttachments, uploadAttachment, fetchAttachmentBlob } from '../api/leave'
 import { fmtTime, roleLabel } from '../utils/format'
+import { saveBlob } from '../utils/download'
 
 const router = useRouter()
 const list = ref([])
 const drawer = ref(false)
 const detail = ref(null)
 const steps = ref([])
+const attachments = ref([])
 const checkInDialog = ref(false)
 const checkInSubmitting = ref(false)
 const checkInRow = ref(null)
@@ -112,7 +133,29 @@ const canCheckIn = (r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)
 async function openDetail(row) {
   detail.value = (await requestDetail(row.id)).data
   steps.value = (await requestSteps(row.id)).data || []
+  attachments.value = (await listAttachments(row.id)).data || []
   drawer.value = true
+}
+
+/** 只有本人、且申请未终结时可以补充材料。 */
+const canAddAttachment = computed(
+  () => !!detail.value && ['PENDING', 'APPROVED', 'ON_LEAVE', 'RETURNED'].includes(detail.value.status)
+)
+
+async function onPickFile(uploadFile) {
+  if (!uploadFile?.raw) return
+  try {
+    await uploadAttachment(detail.value.id, uploadFile.raw)
+    ElMessage.success('附件已上传')
+    attachments.value = (await listAttachments(detail.value.id)).data || []
+  } catch (e) {
+    // 错误信息由拦截器统一提示
+  }
+}
+
+async function onDownload(a) {
+  const blob = await fetchAttachmentBlob(a.id)
+  saveBlob(blob, a.fileName)
 }
 
 async function onRevoke(row) {
@@ -158,4 +201,7 @@ function formatNow() {
 <style scoped>
 .bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .muted { color: #c0c4cc; }
+.tip { font-size: 12px; color: #909399; }
+.att-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.att-name { flex: 1; word-break: break-all; }
 </style>

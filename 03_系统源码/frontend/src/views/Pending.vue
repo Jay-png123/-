@@ -57,6 +57,15 @@
       </el-timeline>
     </template>
 
+    <template v-if="attachments.length">
+      <el-divider content-position="left">证明材料</el-divider>
+      <div v-for="a in attachments" :key="a.id" class="att-row">
+        <span class="att-name">{{ a.fileName }}</span>
+        <el-tag v-if="a.isMedical" size="small" type="danger">医疗</el-tag>
+        <el-button link type="primary" @click="onDownload(a)">下载</el-button>
+      </div>
+    </template>
+
     <el-alert
       v-if="detail && !detail.reason"
       type="info"
@@ -89,11 +98,14 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { pendingRequests, requestDetail, requestSteps, approveRequest } from '../api/leave'
+import { pendingRequests, requestDetail, requestSteps, approveRequest,
+  listAttachments, fetchAttachmentBlob } from '../api/leave'
 import { fmtTime, roleLabel } from '../utils/format'
+import { saveBlob } from '../utils/download'
 
 const list = ref([])
 const steps = ref([])
+const attachments = ref([])
 const dialog = ref(false)
 const detail = ref(null)
 const comment = ref('')
@@ -133,9 +145,15 @@ onMounted(load)
 async function openDetail(row) {
   detail.value = (await requestDetail(row.id)).data
   steps.value = (await requestSteps(row.id)).data || []
+  attachments.value = (await listAttachments(row.id)).data || []
   currentId.value = row.id
   comment.value = ''
   dialog.value = true
+}
+
+async function onDownload(a) {
+  const blob = await fetchAttachmentBlob(a.id)
+  saveBlob(blob, a.fileName)
 }
 
 async function onApprove(action) {
@@ -167,4 +185,6 @@ async function onApprove(action) {
 .step-state.active { color: #409eff; font-weight: 600; }
 .step-comment { font-size: 12px; color: #606266; margin-top: 2px; }
 .reason-tip { margin-top: 12px; }
+.att-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.att-name { flex: 1; word-break: break-all; }
 </style>

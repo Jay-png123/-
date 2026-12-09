@@ -15,3 +15,17 @@ export const verifyCheckInRequest = (id, data) => request.post(`/requests/${id}/
 export const checkInProgress = (id) => request.get(`/requests/${id}/check-in`)
 export const checkInPending = (params) => request.get('/requests/check-in/pending', { params })
 export const archiveRequest = (id) => request.post(`/requests/${id}/archive`)
+
+// ---- 附件：上传 / 列表 / 受控下载 ----
+export const uploadAttachment = (requestId, file) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post(`/requests/${requestId}/attachments`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' }
+  })
+}
+
+export const listAttachments = (requestId) => request.get(`/requests/${requestId}/attachments`)
+
+export const fetchAttachmentBlob = (id) =>
+  request.get(`/attachments/${id}`, { responseType: 'blob' })

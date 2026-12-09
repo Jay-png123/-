@@ -172,7 +172,27 @@ try {
         '"verifiedReturnTime":"2026-12-03T10:00:00","note":"冒烟核验"}') $te
     Check '辅导员核验完成销假' ($v.code -eq 0 -and $v.data.status -eq 'COMPLETED') "$($v.code) $($v.message)"
 
-    Write-Host "`n== 6. 归档与撤销 ==" -ForegroundColor Cyan
+    Write-Host "`n== 6. 附件上传与受控下载 ==" -ForegroundColor Cyan
+    $png = Join-Path $env:TEMP ("smoke_" + [guid]::NewGuid().ToString('N') + ".png")
+    [System.IO.File]::WriteAllBytes($png, [byte[]](137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137))
+    $up = curl.exe -s -X POST "http://127.0.0.1:8080/api/requests/$id10/attachments" -H "Authorization: Bearer $st" -F "file=@$png" 2>$null
+    Check '学生可为本人申请上传附件' ($up -match '"code":0') "响应 $up"
+    $attachmentId = ([regex]::Match($up, '"id":(\d+)')).Groups[1].Value
+
+    $listJson = curl.exe -s "http://127.0.0.1:8080/api/requests/$id10/attachments" -H "Authorization: Bearer $st" 2>$null
+    Check '附件清单包含刚上传的文件' ($listJson -match '"fileName"') "响应 $listJson"
+
+    $outFile = Join-Path $env:TEMP "smoke_download.png"
+    $dlCode = curl.exe -s -o $outFile -w "%{http_code}" "http://127.0.0.1:8080/api/attachments/$attachmentId" -H "Authorization: Bearer $st" 2>$null
+    Check '本人可下载附件' ("$dlCode" -eq '200') "HTTP $dlCode"
+
+    $s2 = Login 'student2'
+    $denyJson = curl.exe -s "http://127.0.0.1:8080/api/attachments/$attachmentId" -H "Authorization: Bearer $s2" 2>$null
+    Check '他人下载附件被拒绝（业务码 403）' ($denyJson -match '"code":403') "响应 $denyJson"
+
+    Remove-Item $png, $outFile -Force -ErrorAction SilentlyContinue
+
+    Write-Host "`n== 7. 归档与撤销 ==" -ForegroundColor Cyan
     $ar = Api 'POST' "/api/requests/$id3/archive" '' $ad
     Check '管理员归档' ($ar.code -eq 0) "$($ar.code) $($ar.message)"
 
