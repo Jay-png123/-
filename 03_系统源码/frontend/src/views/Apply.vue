@@ -10,6 +10,10 @@
       <el-form-item label="起止时间">
         <el-date-picker v-model="range" type="datetimerange" range-separator="至" start-placeholder="开始" end-placeholder="结束" />
       </el-form-item>
+      <el-form-item label="节数">
+        <el-input-number v-model="form.periodCount" :min="0" :step="1" :precision="0" placeholder="无排课填 0" />
+        <span style="margin-left: 12px; color: #909399; font-size: 12px;">按课表节次单独填报，不由天数推算</span>
+      </el-form-item>
       <el-form-item label="请假原因">
         <el-input v-model="form.reason" type="textarea" :rows="4" maxlength="500" show-word-limit />
       </el-form-item>
@@ -31,7 +35,7 @@ const router = useRouter()
 const types = ref([])
 const range = ref([])
 const loading = ref(false)
-const form = reactive({ leaveTypeId: null, reason: '' })
+const form = reactive({ leaveTypeId: null, reason: '', periodCount: null })
 
 onMounted(async () => {
   const res = await listTypes()
@@ -39,8 +43,8 @@ onMounted(async () => {
 })
 
 async function onSubmit() {
-  if (!form.leaveTypeId || !range.value?.length || !form.reason) {
-    ElMessage.warning('请完整填写类型、时间和原因')
+  if (!form.leaveTypeId || !range.value?.length || !form.reason || form.periodCount === null) {
+    ElMessage.warning('请完整填写类型、时间、节数和原因')
     return
   }
   loading.value = true
@@ -49,7 +53,8 @@ async function onSubmit() {
       leaveTypeId: form.leaveTypeId,
       startTime: range.value[0],
       endTime: range.value[1],
-      reason: form.reason
+      reason: form.reason,
+      periodCount: form.periodCount
     })
     ElMessage.success('提交成功')
     router.push('/my')

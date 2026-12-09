@@ -1,0 +1,251 @@
+DDL v1.3 隔离验证原始结构证据（临时 schema: leave_ddl_review_v13_20261208_a7c2e9；MySQL 8.0.36；未插入数据）
+
+===== SHOW CREATE TABLE org_college =====
+Table	Create Table
+org_college	CREATE TABLE `org_college` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `name` varchar(100) NOT NULL,\n  `enabled` tinyint NOT NULL,\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  `updated_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  CONSTRAINT `chk_org_college_enabled` CHECK ((`enabled` in (0,1)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='学院主数据'
+
+----- SHOW INDEX FROM org_college -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+org_college	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE org_class =====
+Table	Create Table
+org_class	CREATE TABLE `org_class` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `college_id` bigint NOT NULL,\n  `grade` varchar(20) DEFAULT NULL,\n  `name` varchar(100) NOT NULL,\n  `enabled` tinyint NOT NULL,\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  `updated_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_org_class_id_college` (`id`,`college_id`),\n  KEY `idx_org_class_college_grade_name` (`college_id`,`grade`,`name`),\n  KEY `idx_org_class_enabled_college` (`enabled`,`college_id`),\n  CONSTRAINT `fk_org_class_college` FOREIGN KEY (`college_id`) REFERENCES `org_college` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_org_class_enabled` CHECK ((`enabled` in (0,1)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='班级主数据'
+
+----- SHOW INDEX FROM org_class -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+org_class	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+org_class	0	uq_org_class_id_college	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+org_class	0	uq_org_class_id_college	2	college_id	A	0	NULL	NULL		BTREE			YES	NULL
+org_class	1	idx_org_class_college_grade_name	1	college_id	A	0	NULL	NULL		BTREE			YES	NULL
+org_class	1	idx_org_class_college_grade_name	2	grade	A	0	NULL	NULL	YES	BTREE			YES	NULL
+org_class	1	idx_org_class_college_grade_name	3	name	A	0	NULL	NULL		BTREE			YES	NULL
+org_class	1	idx_org_class_enabled_college	1	enabled	A	0	NULL	NULL		BTREE			YES	NULL
+org_class	1	idx_org_class_enabled_college	2	college_id	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE sys_user =====
+Table	Create Table
+sys_user	CREATE TABLE `sys_user` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `username` varchar(64) NOT NULL,\n  `password_hash` varchar(255) NOT NULL,\n  `real_name` varchar(100) NOT NULL,\n  `student_no` varchar(32) DEFAULT NULL,\n  `phone` varchar(32) DEFAULT NULL,\n  `enabled` tinyint NOT NULL,\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  `updated_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_sys_user_username` (`username`),\n  UNIQUE KEY `uq_sys_user_student_no` (`student_no`),\n  CONSTRAINT `chk_sys_user_enabled` CHECK ((`enabled` in (0,1)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='登录账号与人员基本信息'
+
+----- SHOW INDEX FROM sys_user -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+sys_user	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+sys_user	0	uq_sys_user_username	1	username	A	0	NULL	NULL		BTREE			YES	NULL
+sys_user	0	uq_sys_user_student_no	1	student_no	A	0	NULL	NULL	YES	BTREE			YES	NULL
+
+===== SHOW CREATE TABLE sys_role =====
+Table	Create Table
+sys_role	CREATE TABLE `sys_role` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `role_code` varchar(40) NOT NULL,\n  `role_name` varchar(100) NOT NULL,\n  `enabled` tinyint NOT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_sys_role_code` (`role_code`),\n  CONSTRAINT `chk_sys_role_enabled` CHECK ((`enabled` in (0,1)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='系统角色字典'
+
+----- SHOW INDEX FROM sys_role -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+sys_role	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+sys_role	0	uq_sys_role_code	1	role_code	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE sys_user_role =====
+Table	Create Table
+sys_user_role	CREATE TABLE `sys_user_role` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `user_id` bigint NOT NULL,\n  `role_id` bigint NOT NULL,\n  `effective_from` datetime(3) NOT NULL,\n  `effective_to` datetime(3) DEFAULT NULL,\n  `assigned_by` bigint DEFAULT NULL,\n  `assigned_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_user_role_start` (`user_id`,`role_id`,`effective_from`),\n  KEY `idx_user_role_lookup` (`role_id`,`effective_to`,`user_id`),\n  KEY `fk_user_role_assigner` (`assigned_by`),\n  CONSTRAINT `fk_user_role_assigner` FOREIGN KEY (`assigned_by`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_user_role_role` FOREIGN KEY (`role_id`) REFERENCES `sys_role` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_user_role_user` FOREIGN KEY (`user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_user_role_period` CHECK (((`effective_to` is null) or (`effective_to` > `effective_from`)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户角色有效期分配历史'
+
+----- SHOW INDEX FROM sys_user_role -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+sys_user_role	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+sys_user_role	0	uq_user_role_start	1	user_id	A	0	NULL	NULL		BTREE			YES	NULL
+sys_user_role	0	uq_user_role_start	2	role_id	A	0	NULL	NULL		BTREE			YES	NULL
+sys_user_role	0	uq_user_role_start	3	effective_from	A	0	NULL	NULL		BTREE			YES	NULL
+sys_user_role	1	idx_user_role_lookup	1	role_id	A	0	NULL	NULL		BTREE			YES	NULL
+sys_user_role	1	idx_user_role_lookup	2	effective_to	A	0	NULL	NULL	YES	BTREE			YES	NULL
+sys_user_role	1	idx_user_role_lookup	3	user_id	A	0	NULL	NULL		BTREE			YES	NULL
+sys_user_role	1	fk_user_role_assigner	1	assigned_by	A	0	NULL	NULL	YES	BTREE			YES	NULL
+
+===== SHOW CREATE TABLE user_college_scope =====
+Table	Create Table
+user_college_scope	CREATE TABLE `user_college_scope` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `user_role_id` bigint NOT NULL,\n  `college_id` bigint NOT NULL,\n  `effective_from` datetime(3) NOT NULL,\n  `effective_to` datetime(3) DEFAULT NULL,\n  `assigned_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  `assigned_by` bigint DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_college_scope_start` (`user_role_id`,`college_id`,`effective_from`),\n  KEY `idx_college_scope_lookup` (`college_id`,`user_role_id`,`effective_to`),\n  KEY `fk_college_scope_assigner` (`assigned_by`),\n  CONSTRAINT `fk_college_scope_assigner` FOREIGN KEY (`assigned_by`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_college_scope_college` FOREIGN KEY (`college_id`) REFERENCES `org_college` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_college_scope_user_role` FOREIGN KEY (`user_role_id`) REFERENCES `sys_user_role` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_college_scope_period` CHECK (((`effective_to` is null) or (`effective_to` > `effective_from`)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户角色的学院数据范围历史'
+
+----- SHOW INDEX FROM user_college_scope -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+user_college_scope	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+user_college_scope	0	uq_college_scope_start	1	user_role_id	A	0	NULL	NULL		BTREE			YES	NULL
+user_college_scope	0	uq_college_scope_start	2	college_id	A	0	NULL	NULL		BTREE			YES	NULL
+user_college_scope	0	uq_college_scope_start	3	effective_from	A	0	NULL	NULL		BTREE			YES	NULL
+user_college_scope	1	idx_college_scope_lookup	1	college_id	A	0	NULL	NULL		BTREE			YES	NULL
+user_college_scope	1	idx_college_scope_lookup	2	user_role_id	A	0	NULL	NULL		BTREE			YES	NULL
+user_college_scope	1	idx_college_scope_lookup	3	effective_to	A	0	NULL	NULL	YES	BTREE			YES	NULL
+user_college_scope	1	fk_college_scope_assigner	1	assigned_by	A	0	NULL	NULL	YES	BTREE			YES	NULL
+
+===== SHOW CREATE TABLE user_class_scope =====
+Table	Create Table
+user_class_scope	CREATE TABLE `user_class_scope` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `user_role_id` bigint NOT NULL,\n  `class_id` bigint NOT NULL,\n  `effective_from` datetime(3) NOT NULL,\n  `effective_to` datetime(3) DEFAULT NULL,\n  `assigned_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  `assigned_by` bigint DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_class_scope_start` (`user_role_id`,`class_id`,`effective_from`),\n  KEY `idx_class_scope_lookup` (`class_id`,`user_role_id`,`effective_to`),\n  KEY `fk_class_scope_assigner` (`assigned_by`),\n  CONSTRAINT `fk_class_scope_assigner` FOREIGN KEY (`assigned_by`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_class_scope_class` FOREIGN KEY (`class_id`) REFERENCES `org_class` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_class_scope_user_role` FOREIGN KEY (`user_role_id`) REFERENCES `sys_user_role` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_class_scope_period` CHECK (((`effective_to` is null) or (`effective_to` > `effective_from`)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户角色的班级数据范围历史'
+
+----- SHOW INDEX FROM user_class_scope -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+user_class_scope	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+user_class_scope	0	uq_class_scope_start	1	user_role_id	A	0	NULL	NULL		BTREE			YES	NULL
+user_class_scope	0	uq_class_scope_start	2	class_id	A	0	NULL	NULL		BTREE			YES	NULL
+user_class_scope	0	uq_class_scope_start	3	effective_from	A	0	NULL	NULL		BTREE			YES	NULL
+user_class_scope	1	idx_class_scope_lookup	1	class_id	A	0	NULL	NULL		BTREE			YES	NULL
+user_class_scope	1	idx_class_scope_lookup	2	user_role_id	A	0	NULL	NULL		BTREE			YES	NULL
+user_class_scope	1	idx_class_scope_lookup	3	effective_to	A	0	NULL	NULL	YES	BTREE			YES	NULL
+user_class_scope	1	fk_class_scope_assigner	1	assigned_by	A	0	NULL	NULL	YES	BTREE			YES	NULL
+
+===== SHOW CREATE TABLE leave_type =====
+Table	Create Table
+leave_type	CREATE TABLE `leave_type` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `code` varchar(40) NOT NULL,\n  `name` varchar(100) NOT NULL,\n  `need_attachment` tinyint NOT NULL,\n  `enabled` tinyint NOT NULL,\n  `sort_no` int NOT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_leave_type_code` (`code`),\n  CONSTRAINT `chk_leave_type_enabled` CHECK ((`enabled` in (0,1))),\n  CONSTRAINT `chk_leave_type_need_attachment` CHECK ((`need_attachment` in (0,1)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='请假类型字典'
+
+----- SHOW INDEX FROM leave_type -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+leave_type	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_type	0	uq_leave_type_code	1	code	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE approval_rule =====
+Table	Create Table
+approval_rule	CREATE TABLE `approval_rule` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `rule_set_version` int NOT NULL,\n  `leave_type_id` bigint DEFAULT NULL,\n  `min_days` int unsigned NOT NULL,\n  `min_inclusive` tinyint NOT NULL,\n  `max_days` int unsigned DEFAULT NULL,\n  `max_inclusive` tinyint NOT NULL,\n  `route_kind` varchar(32) NOT NULL,\n  `approver_role_id` bigint DEFAULT NULL,\n  `target_process_code` varchar(64) DEFAULT NULL,\n  `visible_reason` tinyint NOT NULL,\n  `visible_attachment` tinyint NOT NULL,\n  `enabled` tinyint NOT NULL,\n  `effective_from` datetime(3) NOT NULL,\n  `effective_to` datetime(3) DEFAULT NULL,\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  KEY `idx_approval_rule_match` (`enabled`,`rule_set_version`,`effective_from`,`leave_type_id`),\n  KEY `fk_approval_rule_type` (`leave_type_id`),\n  KEY `fk_approval_rule_role` (`approver_role_id`),\n  CONSTRAINT `fk_approval_rule_role` FOREIGN KEY (`approver_role_id`) REFERENCES `sys_role` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_approval_rule_type` FOREIGN KEY (`leave_type_id`) REFERENCES `leave_type` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_approval_rule_flags` CHECK (((`min_inclusive` in (0,1)) and (`max_inclusive` in (0,1)) and (`visible_reason` in (0,1)) and (`visible_attachment` in (0,1)) and (`enabled` in (0,1)))),\n  CONSTRAINT `chk_approval_rule_max_days` CHECK (((`max_days` is null) or (`max_days` > `min_days`))),\n  CONSTRAINT `chk_approval_rule_min_days` CHECK ((`min_days` >= 0)),\n  CONSTRAINT `chk_approval_rule_period` CHECK (((`effective_to` is null) or (`effective_to` > `effective_from`))),\n  CONSTRAINT `chk_approval_rule_route` CHECK ((((`route_kind` = _utf8mb4'APPROVAL') and (`approver_role_id` is not null) and (`target_process_code` is null)) or ((`route_kind` = _utf8mb4'SUSPENSION_REFERRAL') and (`approver_role_id` is null) and (`target_process_code` is not null))))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='分级审批与转介规则版本'
+
+----- SHOW INDEX FROM approval_rule -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+approval_rule	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+approval_rule	1	idx_approval_rule_match	1	enabled	A	0	NULL	NULL		BTREE			YES	NULL
+approval_rule	1	idx_approval_rule_match	2	rule_set_version	A	0	NULL	NULL		BTREE			YES	NULL
+approval_rule	1	idx_approval_rule_match	3	effective_from	A	0	NULL	NULL		BTREE			YES	NULL
+approval_rule	1	idx_approval_rule_match	4	leave_type_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+approval_rule	1	fk_approval_rule_type	1	leave_type_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+approval_rule	1	fk_approval_rule_role	1	approver_role_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+
+===== SHOW CREATE TABLE leave_request =====
+Table	Create Table
+leave_request	CREATE TABLE `leave_request` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `request_no` varchar(40) NOT NULL,\n  `student_id` bigint NOT NULL,\n  `parent_request_id` bigint DEFAULT NULL,\n  `current_revision_no` int NOT NULL,\n  `status` varchar(32) NOT NULL,\n  `current_round_no` int NOT NULL,\n  `current_step_no` int DEFAULT NULL,\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  `updated_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_leave_request_no` (`request_no`),\n  UNIQUE KEY `uq_leave_request_id_student` (`id`,`student_id`),\n  KEY `idx_leave_request_student_created` (`student_id`,`created_at`,`id`),\n  KEY `idx_leave_request_status_updated` (`status`,`updated_at`,`id`),\n  KEY `idx_leave_request_parent` (`parent_request_id`),\n  KEY `fk_leave_request_parent_same_student` (`parent_request_id`,`student_id`),\n  CONSTRAINT `fk_leave_request_parent_same_student` FOREIGN KEY (`parent_request_id`, `student_id`) REFERENCES `leave_request` (`id`, `student_id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_leave_request_student` FOREIGN KEY (`student_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_leave_request_revision_no` CHECK ((`current_revision_no` > 0)),\n  CONSTRAINT `chk_leave_request_round_no` CHECK ((`current_round_no` > 0)),\n  CONSTRAINT `chk_leave_request_step_no` CHECK (((`current_step_no` is null) or (`current_step_no` > 0)))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='请假业务主记录'
+
+----- SHOW INDEX FROM leave_request -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+leave_request	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	0	uq_leave_request_no	1	request_no	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	0	uq_leave_request_id_student	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	0	uq_leave_request_id_student	2	student_id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	1	idx_leave_request_student_created	1	student_id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	1	idx_leave_request_student_created	2	created_at	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	1	idx_leave_request_student_created	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	1	idx_leave_request_status_updated	1	status	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	1	idx_leave_request_status_updated	2	updated_at	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	1	idx_leave_request_status_updated	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request	1	idx_leave_request_parent	1	parent_request_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+leave_request	1	fk_leave_request_parent_same_student	1	parent_request_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+leave_request	1	fk_leave_request_parent_same_student	2	student_id	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE leave_request_revision =====
+Table	Create Table
+leave_request_revision	CREATE TABLE `leave_request_revision` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `request_id` bigint NOT NULL,\n  `revision_no` int NOT NULL,\n  `student_name_snapshot` varchar(100) NOT NULL,\n  `student_no_snapshot` varchar(32) DEFAULT NULL,\n  `college_id_snapshot` bigint NOT NULL,\n  `college_name_snapshot` varchar(100) NOT NULL,\n  `class_id_snapshot` bigint NOT NULL,\n  `class_name_snapshot` varchar(100) NOT NULL,\n  `leave_type_id` bigint NOT NULL,\n  `leave_type_code_snapshot` varchar(40) NOT NULL,\n  `leave_type_name_snapshot` varchar(100) NOT NULL,\n  `start_time` datetime(3) NOT NULL,\n  `end_time` datetime(3) NOT NULL,\n  `duration_days` int unsigned NOT NULL,\n  `duration_policy_version` varchar(40) NOT NULL,\n  `period_count` int unsigned NOT NULL,\n  `reason_ciphertext` mediumblob NOT NULL,\n  `reason_nonce` varbinary(12) NOT NULL,\n  `reason_key_version` varchar(40) NOT NULL,\n  `submitted_by` bigint NOT NULL,\n  `submitted_at` datetime(3) NOT NULL,\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_revision_request_no` (`request_id`,`revision_no`),\n  UNIQUE KEY `uq_revision_request_id` (`request_id`,`id`),\n  KEY `idx_revision_class_submitted` (`class_id_snapshot`,`submitted_at`,`id`),\n  KEY `idx_revision_college_submitted` (`college_id_snapshot`,`submitted_at`,`id`),\n  KEY `fk_revision_class_college` (`class_id_snapshot`,`college_id_snapshot`),\n  KEY `fk_revision_leave_type` (`leave_type_id`),\n  KEY `fk_revision_submitter` (`submitted_by`),\n  CONSTRAINT `fk_revision_class_college` FOREIGN KEY (`class_id_snapshot`, `college_id_snapshot`) REFERENCES `org_class` (`id`, `college_id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_revision_college` FOREIGN KEY (`college_id_snapshot`) REFERENCES `org_college` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_revision_leave_type` FOREIGN KEY (`leave_type_id`) REFERENCES `leave_type` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_revision_request` FOREIGN KEY (`request_id`) REFERENCES `leave_request` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_revision_submitter` FOREIGN KEY (`submitted_by`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_revision_duration` CHECK ((`duration_days` >= 1)),\n  CONSTRAINT `chk_revision_no` CHECK ((`revision_no` > 0)),\n  CONSTRAINT `chk_revision_time` CHECK ((`end_time` >= `start_time`))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='请假申请提交内容版本快照'
+
+----- SHOW INDEX FROM leave_request_revision -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+leave_request_revision	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	0	uq_revision_request_no	1	request_id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	0	uq_revision_request_no	2	revision_no	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	0	uq_revision_request_id	1	request_id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	0	uq_revision_request_id	2	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	idx_revision_class_submitted	1	class_id_snapshot	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	idx_revision_class_submitted	2	submitted_at	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	idx_revision_class_submitted	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	idx_revision_college_submitted	1	college_id_snapshot	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	idx_revision_college_submitted	2	submitted_at	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	idx_revision_college_submitted	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	fk_revision_class_college	1	class_id_snapshot	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	fk_revision_class_college	2	college_id_snapshot	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	fk_revision_leave_type	1	leave_type_id	A	0	NULL	NULL		BTREE			YES	NULL
+leave_request_revision	1	fk_revision_submitter	1	submitted_by	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE approval_step =====
+Table	Create Table
+approval_step	CREATE TABLE `approval_step` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `request_id` bigint NOT NULL,\n  `revision_id` bigint NOT NULL,\n  `round_no` int NOT NULL,\n  `step_no` int NOT NULL,\n  `rule_id` bigint DEFAULT NULL,\n  `rule_set_version` int NOT NULL,\n  `approver_role_id` bigint NOT NULL,\n  `approver_role_code_snapshot` varchar(40) NOT NULL,\n  `assigned_user_id` bigint DEFAULT NULL,\n  `action` varchar(24) DEFAULT NULL,\n  `comment` varchar(1000) DEFAULT NULL,\n  `visible_reason` tinyint NOT NULL,\n  `visible_attachment` tinyint NOT NULL,\n  `assigned_at` datetime(3) NOT NULL,\n  `acted_at` datetime(3) DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_approval_step_position` (`request_id`,`revision_id`,`round_no`,`step_no`),\n  KEY `idx_approval_step_inbox` (`assigned_user_id`,`action`,`assigned_at`,`id`),\n  KEY `idx_approval_step_request_order` (`request_id`,`round_no`,`step_no`),\n  KEY `fk_approval_step_rule` (`rule_id`),\n  KEY `fk_approval_step_role` (`approver_role_id`),\n  CONSTRAINT `fk_approval_step_assignee` FOREIGN KEY (`assigned_user_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_approval_step_revision_same_request` FOREIGN KEY (`request_id`, `revision_id`) REFERENCES `leave_request_revision` (`request_id`, `id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_approval_step_role` FOREIGN KEY (`approver_role_id`) REFERENCES `sys_role` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_approval_step_rule` FOREIGN KEY (`rule_id`) REFERENCES `approval_rule` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_approval_step_action` CHECK (((`action` is null) or (`action` in (_utf8mb4'APPROVE',_utf8mb4'REJECT',_utf8mb4'RETURN',_utf8mb4'CANCELLED',_utf8mb4'SKIPPED')))),\n  CONSTRAINT `chk_approval_step_action_time` CHECK ((((`action` is null) and (`acted_at` is null)) or ((`action` is not null) and (`acted_at` is not null)))),\n  CONSTRAINT `chk_approval_step_position` CHECK (((`round_no` > 0) and (`step_no` > 0))),\n  CONSTRAINT `chk_approval_step_visibility` CHECK (((`visible_reason` in (0,1)) and (`visible_attachment` in (0,1))))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='申请版本的审批节点及处理历史'
+
+----- SHOW INDEX FROM approval_step -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+approval_step	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	0	uq_approval_step_position	1	request_id	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	0	uq_approval_step_position	2	revision_id	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	0	uq_approval_step_position	3	round_no	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	0	uq_approval_step_position	4	step_no	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	1	idx_approval_step_inbox	1	assigned_user_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+approval_step	1	idx_approval_step_inbox	2	action	A	0	NULL	NULL	YES	BTREE			YES	NULL
+approval_step	1	idx_approval_step_inbox	3	assigned_at	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	1	idx_approval_step_inbox	4	id	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	1	idx_approval_step_request_order	1	request_id	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	1	idx_approval_step_request_order	2	round_no	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	1	idx_approval_step_request_order	3	step_no	A	0	NULL	NULL		BTREE			YES	NULL
+approval_step	1	fk_approval_step_rule	1	rule_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+approval_step	1	fk_approval_step_role	1	approver_role_id	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE attachment =====
+Table	Create Table
+attachment	CREATE TABLE `attachment` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `revision_id` bigint NOT NULL,\n  `original_file_name` varchar(255) NOT NULL,\n  `storage_key` varchar(200) NOT NULL,\n  `size_bytes` bigint NOT NULL,\n  `detected_mime` varchar(100) NOT NULL,\n  `sha256` binary(32) NOT NULL,\n  `is_medical` tinyint NOT NULL,\n  `upload_status` varchar(20) NOT NULL,\n  `uploader_id` bigint NOT NULL,\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_attachment_storage_key` (`storage_key`),\n  KEY `idx_attachment_revision_status` (`revision_id`,`upload_status`,`created_at`,`id`),\n  KEY `fk_attachment_uploader` (`uploader_id`),\n  CONSTRAINT `fk_attachment_revision` FOREIGN KEY (`revision_id`) REFERENCES `leave_request_revision` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_attachment_uploader` FOREIGN KEY (`uploader_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_attachment_medical` CHECK ((`is_medical` in (0,1))),\n  CONSTRAINT `chk_attachment_size` CHECK ((`size_bytes` > 0)),\n  CONSTRAINT `chk_attachment_upload_status` CHECK ((`upload_status` in (_utf8mb4'PENDING',_utf8mb4'READY',_utf8mb4'REJECTED')))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='请假附件元数据'
+
+----- SHOW INDEX FROM attachment -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+attachment	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+attachment	0	uq_attachment_storage_key	1	storage_key	A	0	NULL	NULL		BTREE			YES	NULL
+attachment	1	idx_attachment_revision_status	1	revision_id	A	0	NULL	NULL		BTREE			YES	NULL
+attachment	1	idx_attachment_revision_status	2	upload_status	A	0	NULL	NULL		BTREE			YES	NULL
+attachment	1	idx_attachment_revision_status	3	created_at	A	0	NULL	NULL		BTREE			YES	NULL
+attachment	1	idx_attachment_revision_status	4	id	A	0	NULL	NULL		BTREE			YES	NULL
+attachment	1	fk_attachment_uploader	1	uploader_id	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE attachment_access_log =====
+Table	Create Table
+attachment_access_log	CREATE TABLE `attachment_access_log` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `attachment_id` bigint NOT NULL,\n  `operator_id` bigint DEFAULT NULL,\n  `operator_role_code` varchar(40) DEFAULT NULL,\n  `access_action` varchar(16) NOT NULL,\n  `result` varchar(16) NOT NULL,\n  `accessed_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  `request_trace_id` varchar(64) DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  KEY `idx_attachment_access_time` (`attachment_id`,`accessed_at`,`id`),\n  KEY `idx_attachment_access_operator` (`operator_id`,`accessed_at`,`id`),\n  CONSTRAINT `fk_attachment_access_attachment` FOREIGN KEY (`attachment_id`) REFERENCES `attachment` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_attachment_access_operator` FOREIGN KEY (`operator_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_attachment_access_action` CHECK ((`access_action` in (_utf8mb4'VIEW',_utf8mb4'DOWNLOAD'))),\n  CONSTRAINT `chk_attachment_access_result` CHECK ((`result` in (_utf8mb4'ALLOW',_utf8mb4'DENY')))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='附件访问授权结果审计'
+
+----- SHOW INDEX FROM attachment_access_log -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+attachment_access_log	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+attachment_access_log	1	idx_attachment_access_time	1	attachment_id	A	0	NULL	NULL		BTREE			YES	NULL
+attachment_access_log	1	idx_attachment_access_time	2	accessed_at	A	0	NULL	NULL		BTREE			YES	NULL
+attachment_access_log	1	idx_attachment_access_time	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+attachment_access_log	1	idx_attachment_access_operator	1	operator_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+attachment_access_log	1	idx_attachment_access_operator	2	accessed_at	A	0	NULL	NULL		BTREE			YES	NULL
+attachment_access_log	1	idx_attachment_access_operator	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE return_record =====
+Table	Create Table
+return_record	CREATE TABLE `return_record` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `request_id` bigint NOT NULL,\n  `status` varchar(24) NOT NULL,\n  `verification_mode` varchar(32) NOT NULL,\n  `student_reported_return_time` datetime(3) DEFAULT NULL,\n  `student_confirmed_by` bigint DEFAULT NULL,\n  `student_confirmed_at` datetime(3) DEFAULT NULL,\n  `actual_return_time` datetime(3) DEFAULT NULL,\n  `verification_result` varchar(24) DEFAULT NULL,\n  `counselor_id` bigint DEFAULT NULL,\n  `counselor_verified_at` datetime(3) DEFAULT NULL,\n  `student_note` varchar(1000) DEFAULT NULL,\n  `counselor_note` varchar(1000) DEFAULT NULL,\n  `created_by` bigint NOT NULL,\n  `version` bigint NOT NULL DEFAULT '0',\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  `updated_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  UNIQUE KEY `uq_return_record_request` (`request_id`),\n  KEY `idx_return_record_status_student_time` (`status`,`student_confirmed_at`,`id`),\n  KEY `idx_return_record_counselor_status_time` (`counselor_id`,`status`,`student_confirmed_at`,`id`),\n  KEY `fk_return_record_student_confirmer` (`student_confirmed_by`),\n  KEY `fk_return_record_creator` (`created_by`),\n  CONSTRAINT `fk_return_record_counselor` FOREIGN KEY (`counselor_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_return_record_creator` FOREIGN KEY (`created_by`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_return_record_request` FOREIGN KEY (`request_id`) REFERENCES `leave_request` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_return_record_student_confirmer` FOREIGN KEY (`student_confirmed_by`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_return_record_version` CHECK ((`version` >= 0))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='请假申请当前销假状态'
+
+----- SHOW INDEX FROM return_record -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+return_record	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+return_record	0	uq_return_record_request	1	request_id	A	0	NULL	NULL		BTREE			YES	NULL
+return_record	1	idx_return_record_status_student_time	1	status	A	0	NULL	NULL		BTREE			YES	NULL
+return_record	1	idx_return_record_status_student_time	2	student_confirmed_at	A	0	NULL	NULL	YES	BTREE			YES	NULL
+return_record	1	idx_return_record_status_student_time	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+return_record	1	idx_return_record_counselor_status_time	1	counselor_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+return_record	1	idx_return_record_counselor_status_time	2	status	A	0	NULL	NULL		BTREE			YES	NULL
+return_record	1	idx_return_record_counselor_status_time	3	student_confirmed_at	A	0	NULL	NULL	YES	BTREE			YES	NULL
+return_record	1	idx_return_record_counselor_status_time	4	id	A	0	NULL	NULL		BTREE			YES	NULL
+return_record	1	fk_return_record_student_confirmer	1	student_confirmed_by	A	0	NULL	NULL	YES	BTREE			YES	NULL
+return_record	1	fk_return_record_creator	1	created_by	A	0	NULL	NULL		BTREE			YES	NULL
+
+===== SHOW CREATE TABLE return_record_event =====
+Table	Create Table
+return_record_event	CREATE TABLE `return_record_event` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `return_record_id` bigint NOT NULL,\n  `event_type` varchar(40) NOT NULL,\n  `operator_id` bigint DEFAULT NULL,\n  `operator_role_code` varchar(40) DEFAULT NULL,\n  `result` varchar(24) DEFAULT NULL,\n  `reported_return_time` datetime(3) DEFAULT NULL,\n  `note` varchar(1000) DEFAULT NULL,\n  `occurred_at` datetime(3) NOT NULL,\n  `created_at` datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (`id`),\n  KEY `idx_return_event_timeline` (`return_record_id`,`occurred_at`,`id`),\n  KEY `fk_return_event_operator` (`operator_id`),\n  CONSTRAINT `fk_return_event_operator` FOREIGN KEY (`operator_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `fk_return_event_record` FOREIGN KEY (`return_record_id`) REFERENCES `return_record` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='销假不可变事件历史'
+
+----- SHOW INDEX FROM return_record_event -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+return_record_event	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+return_record_event	1	idx_return_event_timeline	1	return_record_id	A	0	NULL	NULL		BTREE			YES	NULL
+return_record_event	1	idx_return_event_timeline	2	occurred_at	A	0	NULL	NULL		BTREE			YES	NULL
+return_record_event	1	idx_return_event_timeline	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+return_record_event	1	fk_return_event_operator	1	operator_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+
+===== SHOW CREATE TABLE audit_log =====
+Table	Create Table
+audit_log	CREATE TABLE `audit_log` (\n  `id` bigint NOT NULL AUTO_INCREMENT,\n  `operator_id` bigint DEFAULT NULL,\n  `operator_role_code` varchar(40) DEFAULT NULL,\n  `action_code` varchar(64) NOT NULL,\n  `target_type` varchar(40) NOT NULL,\n  `target_id` bigint DEFAULT NULL,\n  `result` varchar(16) NOT NULL,\n  `detail_json` json DEFAULT NULL,\n  `client_ip` varchar(45) DEFAULT NULL,\n  `occurred_at` datetime(3) NOT NULL,\n  `request_trace_id` varchar(64) DEFAULT NULL,\n  PRIMARY KEY (`id`),\n  KEY `idx_audit_time` (`occurred_at`,`id`),\n  KEY `idx_audit_operator_time` (`operator_id`,`occurred_at`,`id`),\n  KEY `idx_audit_action_time` (`action_code`,`occurred_at`,`id`),\n  KEY `idx_audit_target_time` (`target_type`,`target_id`,`occurred_at`),\n  CONSTRAINT `fk_audit_operator` FOREIGN KEY (`operator_id`) REFERENCES `sys_user` (`id`) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT `chk_audit_result` CHECK ((`result` in (_utf8mb4'SUCCESS',_utf8mb4'DENIED',_utf8mb4'FAILED')))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='关键业务与安全审计日志'
+
+----- SHOW INDEX FROM audit_log -----
+Table	Non_unique	Key_name	Seq_in_index	Column_name	Collation	Cardinality	Sub_part	Packed	Null	Index_type	Comment	Index_comment	Visible	Expression
+audit_log	0	PRIMARY	1	id	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_time	1	occurred_at	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_time	2	id	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_operator_time	1	operator_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+audit_log	1	idx_audit_operator_time	2	occurred_at	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_operator_time	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_action_time	1	action_code	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_action_time	2	occurred_at	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_action_time	3	id	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_target_time	1	target_type	A	0	NULL	NULL		BTREE			YES	NULL
+audit_log	1	idx_audit_target_time	2	target_id	A	0	NULL	NULL	YES	BTREE			YES	NULL
+audit_log	1	idx_audit_target_time	3	occurred_at	A	0	NULL	NULL		BTREE			YES	NULL

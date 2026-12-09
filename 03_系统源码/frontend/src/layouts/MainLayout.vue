@@ -11,6 +11,9 @@
         <template v-if="isTeacher">
           <el-menu-item index="/pending"><el-icon><Checked /></el-icon><span>审批待办</span></el-menu-item>
         </template>
+        <template v-if="isCounselor">
+          <el-menu-item index="/check-in-pending"><el-icon><Clock /></el-icon><span>销假待办</span></el-menu-item>
+        </template>
       </el-menu>
     </el-aside>
     <el-container>
@@ -34,6 +37,7 @@ const route = useRoute()
 const user = computed(() => store.user)
 const isStudent = computed(() => store.role === 'STUDENT')
 const isTeacher = computed(() => ['TEACHER', 'ADMIN'].includes(store.role))
+const isCounselor = computed(() => store.role === 'TEACHER')
 const active = computed(() => route.path)
 const roleLabel = computed(() => ({ STUDENT: '学生', TEACHER: '审批教师', ADMIN: '系统管理员' }[store.role] || store.role))
 

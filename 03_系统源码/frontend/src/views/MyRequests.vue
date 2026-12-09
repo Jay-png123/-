@@ -40,10 +40,26 @@
       </el-timeline-item>
     </el-timeline>
   </el-drawer>
+
+  <el-dialog v-model="checkInDialog" title="确认返校" width="480px">
+    <el-form label-width="100px">
+      <el-form-item label="返校时间">
+        <el-date-picker v-model="checkInForm.actualReturnTime" type="datetime"
+          placeholder="选择实际返校时间" value-format="YYYY-MM-DDTHH:mm:ss" style="width:100%" />
+      </el-form-item>
+      <el-form-item label="补充说明">
+        <el-input v-model="checkInForm.note" type="textarea" :rows="3" maxlength="500" />
+      </el-form-item>
+    </el-form>
+    <template #footer>
+      <el-button @click="checkInDialog = false">取消</el-button>
+      <el-button type="primary" :loading="checkInSubmitting" @click="submitCheckIn">提交确认</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest } from '../api/leave'
@@ -53,6 +69,10 @@ const list = ref([])
 const drawer = ref(false)
 const detail = ref(null)
 const steps = ref([])
+const checkInDialog = ref(false)
+const checkInSubmitting = ref(false)
+const checkInRow = ref(null)
+const checkInForm = reactive({ actualReturnTime: '', note: '' })
 
 const statusMap = {
   PENDING: ['审批中', 'warning'], APPROVED: ['已批准', 'success'], REJECTED: ['已驳回', 'danger'],
@@ -85,11 +105,36 @@ async function onRevoke(row) {
   load()
 }
 
-async function onCheckIn(row) {
-  await ElMessageBox.confirm('确认登记返校销假？', '提示', { type: 'info' })
-  await checkInRequest(row.id)
-  ElMessage.success('已销假')
-  load()
+function onCheckIn(row) {
+  checkInRow.value = row
+  checkInForm.actualReturnTime = formatNow()
+  checkInForm.note = ''
+  checkInDialog.value = true
+}
+
+async function submitCheckIn() {
+  if (!checkInForm.actualReturnTime) {
+    ElMessage.warning('请选择返校时间')
+    return
+  }
+  checkInSubmitting.value = true
+  try {
+    await checkInRequest(checkInRow.value.id, {
+      actualReturnTime: checkInForm.actualReturnTime,
+      note: checkInForm.note
+    })
+    ElMessage.success('已提交，等待辅导员核验')
+    checkInDialog.value = false
+    load()
+  } finally {
+    checkInSubmitting.value = false
+  }
+}
+
+function formatNow() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`
 }
 </script>
 

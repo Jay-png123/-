@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useUserStore } from '../store/user'
 
 const routes = [
   { path: '/login', component: () => import('../views/Login.vue') },
@@ -10,7 +11,8 @@ const routes = [
       { path: 'dashboard', component: () => import('../views/Dashboard.vue'), meta: { title: '首页' } },
       { path: 'my', component: () => import('../views/MyRequests.vue'), meta: { title: '我的请假', roles: ['STUDENT'] } },
       { path: 'apply', component: () => import('../views/Apply.vue'), meta: { title: '新建请假', roles: ['STUDENT'] } },
-      { path: 'pending', component: () => import('../views/Pending.vue'), meta: { title: '审批待办', roles: ['TEACHER', 'ADMIN'] } }
+      { path: 'pending', component: () => import('../views/Pending.vue'), meta: { title: '审批待办', roles: ['TEACHER', 'ADMIN'] } },
+      { path: 'check-in-pending', component: () => import('../views/CheckInPending.vue'), meta: { title: '销假待办', roles: ['TEACHER'] } }
     ]
   }
 ]
@@ -24,6 +26,12 @@ router.beforeEach((to) => {
   const token = localStorage.getItem('token')
   if (to.path !== '/login' && !token) return '/login'
   if (to.path === '/login' && token) return '/'
+  // 客户端按路由 meta.roles 做访问限制；服务端仍独立鉴权，前端隐藏/拦截不能替代后端授权
+  const roles = to.meta?.roles
+  if (roles && roles.length) {
+    const store = useUserStore()
+    if (!roles.includes(store.role)) return '/dashboard'
+  }
   return true
 })
 
