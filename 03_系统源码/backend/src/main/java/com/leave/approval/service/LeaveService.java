@@ -213,6 +213,7 @@ public class LeaveService {
         PeriodSummary summary = summarizePeriods(me.getId(), dto.getStartTime(), dto.getEndTime());
         rev.setPeriodCount(summary.periods());
         rev.setLeaveCourses(summary.courseNames());
+        rev.setScheduleMissing(summary.scheduleMissing() ? 1 : 0);
         ReasonCipherService.Ciphertext encrypted = requireCipher()
                 .encrypt(dto.getReason().getBytes(StandardCharsets.UTF_8), req.getId(), 1);
         rev.setReasonCiphertext(encrypted.data());
@@ -371,6 +372,7 @@ public class LeaveService {
         PeriodSummary summary = summarizePeriods(me.getId(), dto.getStartTime(), dto.getEndTime());
         rev.setPeriodCount(summary.periods());
         rev.setLeaveCourses(summary.courseNames());
+        rev.setScheduleMissing(summary.scheduleMissing() ? 1 : 0);
         ReasonCipherService.Ciphertext encrypted = requireCipher()
                 .encrypt(dto.getReason().getBytes(StandardCharsets.UTF_8), req.getId(), newRevisionNo);
         rev.setReasonCiphertext(encrypted.data());
@@ -527,6 +529,61 @@ public class LeaveService {
         }
         audit(me, "LEAVE_APPROVE_" + action, req.getId(), "SUCCESS",
                 "节点 " + step.getStepNo() + " 处理为 " + action);
+
+        // 续假通过后，把原申请的批准期限同步延长；否则查出勤时原单仍是旧期限
+        if ("APPROVED".equals(newStatus) && req.getParentRequestId() != null) {
+            extendParent(req.getParentRequestId(), rev, me);
+        }
+    }
+
+    /**
+     * 续假获批后延长原申请的当前版本期限。
+     *
+     * <p>只延长、不缩短：若续假结束时间不晚于原期限则不处理。原申请的状态保持不变，
+     * 由定时任务在假期开始时统一置为 ON_LEAVE。
+     */
+    private void extendParent(Long parentId, LeaveRequestRevision childRev, SysUser operator) {
+        LeaveRequest parent = requestMapper.selectById(parentId);
+        if (parent == null) {
+            return;
+        }
+        LeaveRequestRevision parentRev = revisionOf(parent);
+        if (parentRev == null) {
+            return;
+        }
+        if (!childRev.getEndTime().isAfter(parentRev.getEndTime())) {
+            return;
+        }
+        int newDays = naturalDays(parentRev.getStartTime(), childRev.getEndTime());
+        revisionMapper.update(null, new LambdaUpdateWrapper<LeaveRequestRevision>()
+                .eq(LeaveRequestRevision::getId, parentRev.getId())
+                .set(LeaveRequestRevision::getEndTime, childRev.getEndTime())
+                .set(LeaveRequestRevision::getDurationDays, newDays));
+        audit(operator, "LEAVE_RENEW_EXTEND", parentId, "SUCCESS",
+                "续假通过，原申请期限延长至 " + childRev.getEndTime().toLocalDate()
+                        + "（共 " + newDays + " 天）");
+    }
+
+    /** 定时任务调用：把已开始且尚未结束的已批准申请置为「休假中」。 */
+    @Transactional
+    public int promoteApprovedToOnLeave(int limit) {
+        List<LeaveRequest> candidates = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getStatus, "APPROVED")
+                .last("limit " + Math.max(1, limit)));
+        int changed = 0;
+        for (LeaveRequest r : candidates) {
+            LeaveRequestRevision rev = revisionOf(r);
+            if (rev == null) {
+                continue;
+            }
+            if (!now().isBefore(rev.getStartTime()) && now().isBefore(rev.getEndTime())) {
+                changed += requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                        .eq(LeaveRequest::getId, r.getId())
+                        .eq(LeaveRequest::getStatus, "APPROVED")
+                        .set(LeaveRequest::getStatus, "ON_LEAVE"));
+            }
+        }
+        return changed;
     }
 
     // ===================== 撤销 / 归档 =====================
@@ -791,7 +848,7 @@ public class LeaveService {
                 new LambdaQueryWrapper<com.leave.approval.entity.StudentCourse>()
                         .eq(com.leave.approval.entity.StudentCourse::getStudentId, studentId));
         if (enrollments.isEmpty()) {
-            return new PeriodSummary(0, null);
+            return new PeriodSummary(0, null, true);
         }
         List<Long> courseIds = enrollments.stream()
                 .map(com.leave.approval.entity.StudentCourse::getCourseId).toList();
@@ -799,7 +856,7 @@ public class LeaveService {
                 .filter(c -> c.getEnabled() == null || c.getEnabled() == 1)
                 .toList();
         if (courses.isEmpty()) {
-            return new PeriodSummary(0, null);
+            return new PeriodSummary(0, null, true);
         }
         Map<Integer, com.leave.approval.entity.AcademicSection> sections = new HashMap<>();
         for (com.leave.approval.entity.AcademicSection s : sectionMapper.selectList(null)) {
@@ -843,7 +900,7 @@ public class LeaveService {
             }
             d = d.plusDays(1);
         }
-        return new PeriodSummary(periods, names.isEmpty() ? null : String.join("、", names));
+        return new PeriodSummary(periods, names.isEmpty() ? null : String.join("、", names), false);
     }
 
     /** 判断某门课在第 week 周是否上课（周次范围 + 单双周）。 */
@@ -865,7 +922,7 @@ public class LeaveService {
     }
 
     /** 请假区间内受影响的节数与课程名称。 */
-    private record PeriodSummary(int periods, String courseNames) {
+    private record PeriodSummary(int periods, String courseNames, boolean scheduleMissing) {
     }
 
     /** 命中当前时长区间的审批规则；区间按 min/max 与含边界标记判断。 */

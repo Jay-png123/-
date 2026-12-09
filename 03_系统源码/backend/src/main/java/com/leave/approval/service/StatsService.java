@@ -8,6 +8,11 @@ import com.leave.approval.entity.SysUser;
 import com.leave.approval.mapper.LeaveRequestMapper;
 import com.leave.approval.mapper.LeaveRequestRevisionMapper;
 import com.leave.approval.mapper.SysUserMapper;
+import com.leave.approval.entity.AuditLog;
+import com.leave.approval.mapper.AuditLogMapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
+import java.util.Map;
 import com.leave.approval.security.LoginUser;
 import org.springframework.stereotype.Service;
 
@@ -32,15 +37,22 @@ public class StatsService {
     private final SysUserMapper userMapper;
     private final DataScopeService scopeService;
     private final com.leave.approval.mapper.StatsMapper statsMapper;
+    private final AuditLogMapper auditLogMapper;
+    private final ObjectMapper objectMapper;
+    private final Clock clock;
 
     public StatsService(LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
                         SysUserMapper userMapper, DataScopeService scopeService,
-                        com.leave.approval.mapper.StatsMapper statsMapper) {
+                        com.leave.approval.mapper.StatsMapper statsMapper,
+                        AuditLogMapper auditLogMapper, ObjectMapper objectMapper, Clock clock) {
         this.requestMapper = requestMapper;
         this.revisionMapper = revisionMapper;
         this.userMapper = userMapper;
         this.scopeService = scopeService;
         this.statsMapper = statsMapper;
+        this.auditLogMapper = auditLogMapper;
+        this.objectMapper = objectMapper;
+        this.clock = clock;
     }
 
     private void requireAdmin(LoginUser login) {
@@ -122,6 +134,7 @@ public class StatsService {
         requireAdmin(login);
         List<LeaveRequest> requests = load(from, to);
         Map<Long, LeaveRequestRevision> revs = revisionsOf(requests);
+        auditExport(login, from, to, requests.size());
         StringBuilder sb = new StringBuilder();
         sb.append("单号\t学生\t班级\t假别\t开始时间\t结束时间\t天数\t状态\n");
         for (LeaveRequest r : requests) {
@@ -136,6 +149,30 @@ public class StatsService {
             sb.append(nvl(r.getStatus())).append('\n');
         }
         return sb.toString();
+    }
+
+    /** 导出属于“查询/下载/导出留痕”要求的一部分，必须写审计。 */
+    private void auditExport(LoginUser login, String from, String to, int rows) {
+        AuditLog log = new AuditLog();
+        log.setOperatorId(login.getUserId());
+        SysUser operator = userMapper.selectById(login.getUserId());
+        log.setOperatorRoleCode(operator == null ? null : operator.getRoleCode());
+        log.setActionCode("LEAVE_EXPORT");
+        log.setTargetType("STATS");
+        log.setTargetId(null);
+        log.setResult("SUCCESS");
+        try {
+            Map<String, Object> detail = new java.util.LinkedHashMap<>();
+            detail.put("note", "导出请假统计");
+            detail.put("from", from == null ? "" : from);
+            detail.put("to", to == null ? "" : to);
+            detail.put("rows", rows);
+            log.setDetailJson(objectMapper.writeValueAsString(detail));
+        } catch (Exception e) {
+            log.setDetailJson(null);
+        }
+        log.setOccurredAt(java.time.LocalDateTime.now(clock));
+        auditLogMapper.insert(log);
     }
 
     private String nvl(String s) {

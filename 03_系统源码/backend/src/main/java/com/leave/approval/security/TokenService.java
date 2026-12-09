@@ -19,6 +19,11 @@ public class TokenService {
     private final long expireMillis;
 
     public TokenService(String secret, long expireHours) {
+        if (secret == null || secret.isBlank() || secret.length() < 32) {
+            throw new IllegalStateException(
+                    "令牌密钥缺失或过短：请通过环境变量 APP_TOKEN_SECRET（demo profile 为 DEMO_TOKEN_SECRET）"
+                            + "提供至少 32 个字符的随机密钥后再启动");
+        }
         this.secret = secret;
         this.expireMillis = expireHours * 3600_000L;
     }

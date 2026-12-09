@@ -1,7 +1,7 @@
 # 本地运行说明（README）
 
 > 毕业设计演示系统：《高校学生请假管理系统的设计与实现》。所有数据均为虚构。
-> 当前基线：**目标数据库模型 DDL v1.3（17 表）**，独立演示库 `leave_approval_demo_v1`。
+> 当前基线：**目标数据库模型 DDL v1.3（23 表）**，独立演示库 `leave_approval_demo_v1`。
 
 ## 1. 技术栈
 
@@ -28,7 +28,7 @@ mysql -uroot -p --default-character-set=utf8mb4 < 03_系统源码/database/schem
 mysql -uroot -p --default-character-set=utf8mb4 < 03_系统源码/database/seed_demo_v1.sql
 ```
 
-- `schema_demo_v1.sql`：创建 `leave_approval_demo_v1`，17 张表、34 条外键、31 个 CHECK 约束。
+- `schema_demo_v1.sql`：创建 `leave_approval_demo_v1`，23 张表（含课程、宿舍、作息、选课等增补表）、34 条外键、31 个 CHECK 约束。
 - `seed_demo_v1.sql`：虚构组织、角色、账号、数据范围、假别、审批规则。
 
 ## 4. 启动后端（demo profile）

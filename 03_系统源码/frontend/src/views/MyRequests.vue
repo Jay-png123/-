@@ -43,7 +43,12 @@
       <el-descriptions-item label="状态">{{ statusLabel(detail.status) }}</el-descriptions-item>
       <el-descriptions-item label="假别">{{ detail.typeName }}</el-descriptions-item>
       <el-descriptions-item label="天数（自然日）">{{ detail.days }}</el-descriptions-item>
-      <el-descriptions-item label="节数">{{ detail.periodCount == null ? '—' : detail.periodCount }}</el-descriptions-item>
+      <el-descriptions-item label="节数">
+          {{ detail.periodCount == null ? '—' : detail.periodCount }}
+          <el-tag v-if="detail.scheduleMissing === 1" type="warning" size="small" style="margin-left:6px">
+            课表未导入
+          </el-tag>
+        </el-descriptions-item>
       <el-descriptions-item label="班级">{{ detail.className || '—' }}</el-descriptions-item>
       <el-descriptions-item label="开始时间">{{ fmtTime(detail.startTime) }}</el-descriptions-item>
       <el-descriptions-item label="结束时间">{{ fmtTime(detail.endTime) }}</el-descriptions-item>
