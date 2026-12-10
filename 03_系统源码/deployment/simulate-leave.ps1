@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $base = 'http://127.0.0.1:8080/api'
 $log = Join-Path $PSScriptRoot 'simulate-leave-log.json'
 $results = New-Object System.Collections.Generic.List[object]

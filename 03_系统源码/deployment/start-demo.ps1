@@ -4,17 +4,21 @@
 # 常用：
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -ResetData    # 重建演示库（答辩/截图前用）
+#   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -ResetData -Seed mid  # 重建为中等规模演示数据
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -NoFrontend   # 只起后端
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -DbPassword 123456  # 非交互传入数据库口令
 #   powershell -ExecutionPolicy Bypass -File .\stop-demo.ps1                # 停止
 #
-# 参数：-ResetData 重建演示库；-SkipBuild 跳过 mvn package；-NoFrontend 不启前端；
+# 参数：-ResetData 重建演示库；-Seed 种子规模（demo=最小种子 / mid=中等规模虚构学校）；
+#       -SkipBuild 跳过 mvn package；-NoFrontend 不启前端；
 #       -DbPassword 本机 MySQL root 口令（不传则交互输入）；-MysqlExe 指定 mysql 客户端
 # ============================================================================
 param(
     [switch]$ResetData,
     [switch]$SkipBuild,
     [switch]$NoFrontend,
+    [ValidateSet('demo', 'mid')]
+    [string]$Seed = 'demo',
     [string]$DbPassword,
     [string]$MysqlExe = ''
 )
@@ -26,6 +30,10 @@ $repoRoot = Split-Path $srcDir -Parent
 $backendDir = Join-Path $srcDir 'backend'
 $frontendDir = Join-Path $srcDir 'frontend'
 $dbDir = Join-Path $srcDir 'database'
+# 种子二选一：demo=最小种子（默认，学生 3 人）；mid=中等规模虚构学校（96 学生/18 教职工/16 间宿舍）
+$seedFile = if ($Seed -eq 'mid') { 'seed_mid_v1.sql' } else { 'seed_demo_v1.sql' }
+$seedPath = Join-Path $dbDir $seedFile
+if (-not (Test-Path $seedPath)) { throw "未找到种子文件：$seedPath" }
 $jar = Join-Path $backendDir 'target\leave-approval-backend-0.1.0.jar'
 $keyFile = Join-Path $deployDir '.demo-key'
 $tokenFile = Join-Path $deployDir '.demo-token'
@@ -74,6 +82,7 @@ if (-not $MysqlExe) {
     }
 }
 Write-Host "mysql: $MysqlExe"
+Write-Host "种子规模：$Seed（$seedFile）" -ForegroundColor DarkGray
 
 if (-not $DbPassword) {
     $sec = Read-Host '请输入本机 MySQL root 口令' -AsSecureString
@@ -89,17 +98,17 @@ $tableCount = [int](@($countResult.Output) | Where-Object { "$_" -match '^\d+$' 
 if (-not $tableCount) { $tableCount = 0 }
 
 if ($ResetData) {
-    Write-Host '重建演示库（仅 leave_approval_demo_v1，不触碰旧库）...' -ForegroundColor Yellow
+    Write-Host "重建演示库（仅 leave_approval_demo_v1，不触碰旧库），种子：$seedFile ..." -ForegroundColor Yellow
     Invoke-SqlFile (Join-Path $dbDir 'reset_database.sql')
     Invoke-SqlFile (Join-Path $dbDir 'schema_demo_v1.sql')
-    Invoke-SqlFile (Join-Path $dbDir 'seed_demo_v1.sql')
-    Write-Host '演示库已重建并写入虚构种子数据' -ForegroundColor Green
+    Invoke-SqlFile $seedPath
+    Write-Host "演示库已重建并写入虚构种子数据（$seedFile）" -ForegroundColor Green
 } elseif ($tableCount -lt 17) {
-    Write-Host "演示库不存在或表不足（当前 $tableCount 张），执行初始化..." -ForegroundColor Yellow
+    Write-Host "演示库不存在或表不足（当前 $tableCount 张），执行初始化（种子：$seedFile）..." -ForegroundColor Yellow
     Invoke-SqlFile (Join-Path $dbDir 'schema_demo_v1.sql')
-    Invoke-SqlFile (Join-Path $dbDir 'seed_demo_v1.sql')
+    Invoke-SqlFile $seedPath
 } else {
-    Write-Host "演示库就绪：$tableCount 张表"
+    Write-Host "演示库就绪：$tableCount 张表（未改动数据；如需换种子请加 -ResetData -Seed mid）"
 }
 
 # ---------- 3. 构建后端 ----------
@@ -206,6 +215,13 @@ Write-Host @'
   学院管理 manager1（按授权学院看统计与导出）
   管理员  admin1（归档、账号与授权、假别、规则、统计导出、审计）
 '@ -ForegroundColor Gray
+
+if ($Seed -eq 'mid') {
+    Write-Host @'
+  本次使用中等规模种子：2 学院 / 8 班 / 96 学生 / 18 教职工 / 24 课程 / 16 间宿舍（每间 6 人）。
+  除上面固定账号外，其余学生账号为学号（2024001xxx 起），密文口令同为 12345678。
+'@ -ForegroundColor DarkGray
+}
 
 Write-Host @'
 
