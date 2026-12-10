@@ -1,7 +1,7 @@
 -- =============================================================
 -- 隔离演示库虚构种子数据（目标模型 DDL v1.3）
 -- 库名：leave_approval_demo_v1    全部数据虚构，禁止写入真实学生信息
--- 演示口令：各账号口令与其用户名相同（student1/student1 等），仅限本地演示
+-- 演示口令：所有演示账号默认密码均为 12345678（仅限本地演示，禁止用于真实数据）
 -- 审批层级（逐级累加，前一级通过后才进入下一级）：
 --   1-3 天   → 辅导员
 --   4-7 天   → 辅导员 → 学院分管领导
@@ -31,7 +31,7 @@ INSERT INTO sys_role (id, role_code, role_name, enabled) VALUES
 (5, 'PARTY_COMMITTEE','党政联席会',     1),
 (6, 'ADMIN',          '系统管理员',     1);
 
--- ---------- 账号（口令均为用户名本身，仅演示） ----------
+-- ---------- 账号（默认口令 12345678，仅演示） ----------
 INSERT INTO sys_user (id, username, password_hash, real_name, student_no, enabled) VALUES
 (1, '2024001001',   '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '张伟',     '2024001001', 1),
 (2, 'teacher1',   '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '李娜', NULL, 1),
@@ -87,10 +87,10 @@ INSERT INTO approval_rule
 (id, rule_set_version, leave_type_id, min_days, min_inclusive, max_days, max_inclusive,
  route_kind, approver_role_id, target_process_code, visible_reason, visible_attachment, enabled, effective_from)
 VALUES
-(1, 1, NULL,  0, 1,  3, 1, 'APPROVAL', 2, NULL, 1, 0, 1, '2020-01-01 00:00:00'),
-(2, 1, NULL,  3, 0,  7, 1, 'APPROVAL', 3, NULL, 1, 0, 1, '2020-01-01 00:00:00'),
-(3, 1, NULL,  7, 0, 14, 1, 'APPROVAL', 4, NULL, 1, 0, 1, '2020-01-01 00:00:00'),
-(4, 1, NULL, 14, 0, 42, 1, 'APPROVAL', 5, NULL, 1, 0, 1, '2020-01-01 00:00:00'),
+(1, 1, NULL,  0, 1,  3, 1, 'APPROVAL', 2, NULL, 1, 1, 1, '2020-01-01 00:00:00'),
+(2, 1, NULL,  3, 0,  7, 1, 'APPROVAL', 3, NULL, 1, 1, 1, '2020-01-01 00:00:00'),
+(3, 1, NULL,  7, 0, 14, 1, 'APPROVAL', 4, NULL, 1, 1, 1, '2020-01-01 00:00:00'),
+(4, 1, NULL, 14, 0, 42, 1, 'APPROVAL', 5, NULL, 1, 1, 1, '2020-01-01 00:00:00'),
 (5, 1, NULL, 42, 0, NULL, 0, 'SUSPENSION_REFERRAL', NULL, 'SUSPENSION_PROCESS', 1, 0, 1, '2020-01-01 00:00:00');
 
 -- ---------- 任课教师与查寝人员 ----------
@@ -98,16 +98,31 @@ INSERT INTO sys_role (id, role_code, role_name, enabled) VALUES
 (7, 'TEACHER', '任课教师', 1),
 (8, 'DORM',    '查寝人员', 1);
 
+-- ---------- 考勤人员与学院管理人员 ----------
+INSERT INTO sys_role (id, role_code, role_name, enabled) VALUES
+(9, 'ATTENDANCE', '考勤人员', 1),
+(10, 'MANAGER',   '学院管理人员', 1);
+
 INSERT INTO sys_user (id, username, password_hash, real_name, student_no, enabled) VALUES
 (10, 'teacher3', '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '张启明', NULL, 1),
-(11, 'dorm1',    '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '吴海燕', NULL, 1);
+(11, 'dorm1',    '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '吴海燕', NULL, 1),
+(12, 'attendance1', '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '刘洋', NULL, 1),
+(13, 'manager1',    '$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2', '陈静', NULL, 1);
 
 INSERT INTO sys_user_role (id, user_id, role_id, effective_from) VALUES
 (10, 10, 7, '2020-01-01 00:00:00'),
-(11, 11, 8, '2020-01-01 00:00:00');
+(11, 11, 8, '2020-01-01 00:00:00'),
+(12, 12, 9, '2020-01-01 00:00:00'),
+(13, 13, 10, '2020-01-01 00:00:00');
 
 INSERT INTO user_building_scope (id, user_role_id, building, effective_from) VALUES
 (1, 11, '1号楼', '2020-01-01 00:00:00');
+
+INSERT INTO user_class_scope (id, user_role_id, class_id, effective_from) VALUES
+(6, 12, 1, '2020-01-01 00:00:00');
+
+INSERT INTO user_college_scope (id, user_role_id, college_id, effective_from) VALUES
+(6, 13, 1, '2020-01-01 00:00:00');
 
 -- ---------- 课程课表（周一 1-2 数据结构、周三 3-4 计算机网络 等）----------
 INSERT INTO academic_section (period_no, start_time, end_time, label) VALUES

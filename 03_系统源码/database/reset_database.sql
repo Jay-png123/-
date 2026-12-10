@@ -5,7 +5,7 @@
 -- 旧库 leave_approval（历史 12 表基线）已不再被系统使用，本脚本不触碰它。
 --
 -- 禁止在含真实数据的任何环境执行；执行后需重新初始化：
---   schema_demo_v1.sql  （建表，17 张）
+--   schema_demo_v1.sql  （建表，25 表）
 --   seed_demo_v1.sql    （虚构演示数据）
 -- =============================================================
 DROP DATABASE IF EXISTS leave_approval_demo_v1;

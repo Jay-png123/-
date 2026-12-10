@@ -48,6 +48,7 @@ CREATE TABLE sys_user (
     phone         VARCHAR(32) NULL,
     enabled       TINYINT NOT NULL,
     must_change_password TINYINT NOT NULL DEFAULT 0 COMMENT '1=首次登录必须修改密码',
+    token_version  INT NOT NULL DEFAULT 0 COMMENT '改密后自增，使旧令牌失效',
     created_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
                                ON UPDATE CURRENT_TIMESTAMP(3),
@@ -221,6 +222,8 @@ CREATE TABLE leave_request (
     status              VARCHAR(32) NOT NULL,
     current_round_no    INT NOT NULL,
     current_step_no     INT NULL,
+    archived_at         DATETIME(3) NULL,
+    archived_by         BIGINT NULL,
     created_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
                                  ON UPDATE CURRENT_TIMESTAMP(3),
@@ -234,6 +237,10 @@ CREATE TABLE leave_request (
     CONSTRAINT chk_leave_request_round_no CHECK (current_round_no > 0),
     CONSTRAINT chk_leave_request_step_no CHECK (
         current_step_no IS NULL OR current_step_no > 0
+    ),
+    CONSTRAINT chk_leave_request_status CHECK (
+        status IN ('PENDING', 'APPROVED', 'REJECTED', 'RETURNED',
+                   'REVOKED', 'ON_LEAVE', 'REFERRED', 'COMPLETED', 'ARCHIVED')
     ),
     CONSTRAINT fk_leave_request_student FOREIGN KEY (student_id)
         REFERENCES sys_user (id)
@@ -424,6 +431,16 @@ CREATE TABLE return_record (
     KEY idx_return_record_status_student_time (status, student_confirmed_at, id),
     KEY idx_return_record_counselor_status_time (counselor_id, status, student_confirmed_at, id),
     CONSTRAINT chk_return_record_version CHECK (version >= 0),
+    CONSTRAINT chk_return_record_status CHECK (
+        status IN ('WAITING_COUNSELOR', 'FOLLOW_UP', 'COMPLETED')
+    ),
+    CONSTRAINT chk_return_record_mode CHECK (
+        verification_mode IN ('STUDENT_AND_COUNSELOR', 'COUNSELOR_OVERDUE_MANUAL')
+    ),
+    CONSTRAINT chk_return_record_result CHECK (
+        verification_result IS NULL OR verification_result IN
+            ('RETURNED', 'NOT_RETURNED', 'UNABLE_TO_VERIFY', 'DATE_DISCREPANCY')
+    ),
     CONSTRAINT fk_return_record_request FOREIGN KEY (request_id)
         REFERENCES leave_request (id)
         ON DELETE RESTRICT ON UPDATE RESTRICT,
@@ -460,6 +477,56 @@ CREATE TABLE return_record_event (
         ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='销假不可变事件历史';
+
+CREATE TABLE notification (
+    id            BIGINT NOT NULL AUTO_INCREMENT,
+    recipient_id  BIGINT NOT NULL,
+    notice_type   VARCHAR(40) NOT NULL,
+    notice_title  VARCHAR(200) NOT NULL,
+    notice_content VARCHAR(500) NULL,
+    related_type  VARCHAR(40) NULL,
+    related_id    BIGINT NULL,
+    dedup_key     VARCHAR(160) NOT NULL,
+    read_at       DATETIME(3) NULL,
+    created_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_notification_dedup (dedup_key),
+    KEY idx_notification_recipient (recipient_id, read_at, created_at, id),
+    CONSTRAINT fk_notification_recipient FOREIGN KEY (recipient_id)
+        REFERENCES sys_user (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='站内通知';
+
+CREATE TABLE return_reminder (
+    id              BIGINT NOT NULL AUTO_INCREMENT,
+    request_id      BIGINT NOT NULL,
+    recipient_id    BIGINT NOT NULL,
+    reminder_type   VARCHAR(40) NOT NULL,
+    sequence_no     INT NOT NULL DEFAULT 1,
+    due_at          DATETIME(3) NOT NULL,
+    delivery_status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
+    attempt_count   INT NOT NULL DEFAULT 0,
+    last_attempt_at DATETIME(3) NULL,
+    sent_at         DATETIME(3) NULL,
+    last_error      VARCHAR(500) NULL,
+    created_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at      DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+                                 ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_return_reminder (request_id, recipient_id, reminder_type, sequence_no),
+    KEY idx_return_reminder_scan (delivery_status, due_at),
+    CONSTRAINT fk_return_reminder_request FOREIGN KEY (request_id)
+        REFERENCES leave_request (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_return_reminder_recipient FOREIGN KEY (recipient_id)
+        REFERENCES sys_user (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT chk_return_reminder_delivery CHECK (
+        delivery_status IN ('PENDING', 'SENT', 'FAILED')
+    )
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='返校销假提醒 outbox（站内）';
 
 CREATE TABLE audit_log (
     id               BIGINT NOT NULL AUTO_INCREMENT,
@@ -541,6 +608,7 @@ CREATE TABLE user_building_scope (
     user_role_id   BIGINT      NOT NULL,
     building       VARCHAR(50) NOT NULL,
     effective_from DATETIME(3) NOT NULL,
+    effective_to   DATETIME(3) NULL,
     assigned_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id),
     KEY idx_building_scope_role (user_role_id),
@@ -572,12 +640,4 @@ CREATE TABLE student_course (
 -- 查询索引（规模化验证后补充；演示库数据量小，但保留以与生产一致）
 -- =============================================================
 CREATE INDEX idx_lr_student_status ON leave_request (student_id, status);
-CREATE INDEX idx_lr_status_updated ON leave_request (status, updated_at);
 CREATE INDEX idx_lr_created ON leave_request (created_at);
-CREATE INDEX idx_lrr_req ON leave_request_revision (request_id, revision_no);
-CREATE INDEX idx_step_user_action ON approval_step (assigned_user_id, action);
-CREATE INDEX idx_step_req ON approval_step (request_id, round_no, step_no);
-CREATE INDEX idx_audit_occurred ON audit_log (occurred_at);
-CREATE INDEX idx_audit_action ON audit_log (action_code, occurred_at);
-CREATE INDEX idx_ucs_class ON user_class_scope (class_id, user_role_id);
-CREATE INDEX idx_sc_course ON student_course (course_id);
