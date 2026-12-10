@@ -28,6 +28,7 @@ $frontendDir = Join-Path $srcDir 'frontend'
 $dbDir = Join-Path $srcDir 'database'
 $jar = Join-Path $backendDir 'target\leave-approval-backend-0.1.0.jar'
 $keyFile = Join-Path $deployDir '.demo-key'
+$tokenFile = Join-Path $deployDir '.demo-token'
 
 function Step($text) { Write-Host "`n== $text ==" -ForegroundColor Cyan }
 
@@ -140,9 +141,15 @@ if (-not (Test-Path $keyFile)) {
     Set-Content -Path $keyFile -Value ([Convert]::ToBase64String($bytes)) -Encoding ASCII
     Write-Host "已生成演示密钥：$keyFile（已被 .gitignore 忽略）" -ForegroundColor DarkGray
 }
+if (-not (Test-Path $tokenFile)) {
+    $tokenBytes = New-Object byte[] 32
+    [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($tokenBytes)
+    Set-Content -Path $tokenFile -Value ([Convert]::ToBase64String($tokenBytes)) -Encoding ASCII
+    Write-Host "已生成随机令牌密钥：$tokenFile（已被 .gitignore 忽略）" -ForegroundColor DarkGray
+}
 $env:DEMO_DB_USERNAME = 'root'
 $env:DEMO_DB_PASSWORD = $DbPassword
-$env:DEMO_TOKEN_SECRET = 'local-demo-token-secret-0123456789abcdef'
+$env:DEMO_TOKEN_SECRET = (Get-Content $tokenFile -Raw).Trim()
 $env:DEMO_REASON_KEY_V1 = (Get-Content $keyFile -Raw).Trim()
 
 # 运行副本：后端进程锁住的是这个副本，而不是 target 下的构建产物。
@@ -192,9 +199,11 @@ Step '演示账号（默认密码均为 12345678，均为虚构数据）'
 Write-Host @'
   学生    2024001001 / 2024001002 / 2024002003（学号即账号）
   辅导员  teacher1（软件工程2401班） / teacher2（2402班）
-  院领导  leader1（审批 4-7 天） / dean1（8-14 天） / committee1（15-42 天）
+  院领导  leader1（4-7 天逐级审批） / dean1（8-14 天逐级审批） / committee1（15-42 天逐级审批）
   任课教师 teacher3（我的课程，按课表看请假学生）
   查寝人员 dorm1（按楼栋房间看在寝情况）
+  考勤人员 attendance1（按班级看批准状态与有效时间）
+  学院管理 manager1（按授权学院看统计与导出）
   管理员  admin1（归档、账号与授权、假别、规则、统计导出、审计）
 '@ -ForegroundColor Gray
 

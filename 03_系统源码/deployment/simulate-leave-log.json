@@ -1,0 +1,107 @@
+﻿[
+    {
+        "name":  "login four roles",
+        "ok":  true,
+        "detail":  "student/counselor/leader/admin tokens returned"
+    },
+    {
+        "name":  "submit 5-day sick leave",
+        "ok":  true,
+        "detail":  "id=5"
+    },
+    {
+        "name":  "upload diagnosis attachment",
+        "ok":  true,
+        "detail":  "attachmentId=2"
+    },
+    {
+        "name":  "5-day route has two levels",
+        "ok":  true,
+        "detail":  "steps=2, roles=COUNSELOR,COLLEGE_LEADER"
+    },
+    {
+        "name":  "status and days after submit",
+        "ok":  true,
+        "detail":  "status=PENDING, days=5, reason=Acute gastroenteritis; hospital observation; diagnosis attached."
+    },
+    {
+        "name":  "counselor pending contains request",
+        "ok":  true,
+        "detail":  "pending count=2"
+    },
+    {
+        "name":  "student cannot approve",
+        "ok":  true,
+        "detail":  "http=400, body={\"code\":403,\"message\":\"无权处理该申请\",\"data\":null}"
+    },
+    {
+        "name":  "counselor approval moves to leader",
+        "ok":  true,
+        "detail":  "status=PENDING, step=2"
+    },
+    {
+        "name":  "leader pending contains request",
+        "ok":  true,
+        "detail":  "pending count=1"
+    },
+    {
+        "name":  "leader approval yields APPROVED",
+        "ok":  true,
+        "detail":  "status=APPROVED"
+    },
+    {
+        "name":  "student receives approval notification",
+        "ok":  true,
+        "detail":  "notice types=LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_SUBMIT,LEAVE_REVOKE,LEAVE_SUBMIT,LEAVE_ARCHIVE,CHECKIN_COMPLETED,CHECKIN_STUDENT_CONFIRMED,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_SUBMIT,LEAVE_SUBMIT,LEAVE_SUBMIT"
+    },
+    {
+        "name":  "student confirms return",
+        "ok":  true,
+        "detail":  "checkIn={\"returnRecordId\":2,\"status\":\"WAITING_COUNSELOR\"}"
+    },
+    {
+        "name":  "counselor check-in pending",
+        "ok":  true,
+        "detail":  "pending total=1"
+    },
+    {
+        "name":  "counselor verification completes return",
+        "ok":  true,
+        "detail":  "status=COMPLETED"
+    },
+    {
+        "name":  "student can preview attachment",
+        "ok":  true,
+        "detail":  "http=200, type=image/png"
+    },
+    {
+        "name":  "admin cannot open request detail",
+        "ok":  true,
+        "detail":  "http=400, body={\"code\":403,\"message\":\"无权查看该申请\",\"data\":null}"
+    },
+    {
+        "name":  "admin cannot preview medical attachment",
+        "ok":  true,
+        "detail":  "http=400, body={\"code\":403,\"message\":\"无权访问该附件\",\"data\":null}"
+    },
+    {
+        "name":  "admin archives request",
+        "ok":  true,
+        "detail":  "archive=0"
+    },
+    {
+        "name":  "sick leave can be created before proof upload",
+        "ok":  true,
+        "detail":  "id=6 (upload happens after create)"
+    },
+    {
+        "name":  "first approval blocked without diagnosis",
+        "ok":  true,
+        "detail":  "http=400, body={\"code\":400,\"message\":\"病假需先上传诊断证明后再提交审批\",\"data\":null}"
+    },
+    {
+        "name":  "approval passes after proof upload",
+        "ok":  true,
+        "detail":  "upload=0, approve=0"
+    }
+]

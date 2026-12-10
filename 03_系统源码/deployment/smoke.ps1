@@ -80,7 +80,19 @@ if ($StartServer) {
     $jar = (Resolve-Path $jar).Path
     if (-not $env:DEMO_DB_USERNAME) { $env:DEMO_DB_USERNAME = 'root' }
     if (-not $env:DEMO_DB_PASSWORD) { $env:DEMO_DB_PASSWORD = '123456' }
-    if (-not $env:DEMO_TOKEN_SECRET) { $env:DEMO_TOKEN_SECRET = 'local-demo-token-secret-0123456789abcdef' }
+    if (-not $env:DEMO_TOKEN_SECRET) {
+        $tokenFile = Join-Path $PSScriptRoot '.demo-token'
+        if (Test-Path $tokenFile) {
+            $env:DEMO_TOKEN_SECRET = (Get-Content $tokenFile -Raw).Trim()
+            Write-Host "复用本地令牌密钥：$tokenFile（已加入 .gitignore）" -ForegroundColor DarkGray
+        } else {
+            $tokenBytes = New-Object byte[] 32
+            [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($tokenBytes)
+            $env:DEMO_TOKEN_SECRET = [Convert]::ToBase64String($tokenBytes)
+            Set-Content -Path $tokenFile -Value $env:DEMO_TOKEN_SECRET -Encoding ASCII
+            Write-Host "已生成随机令牌密钥并保存：$tokenFile（已加入 .gitignore）" -ForegroundColor DarkGray
+        }
+    }
     if (-not $env:DEMO_REASON_KEY_V1) {
         $keyFile = Join-Path $PSScriptRoot '.demo-key'
         if (Test-Path $keyFile) {
