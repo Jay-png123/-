@@ -1,0 +1,43 @@
+-- =============================================================
+-- V9：修正教师排课同时段冲突
+-- 目标库：leave_approval_demo_v1
+-- 背景：种子演示数据中，同一教师（106、107）在同一 weekday+节次并排了 4 个班的课程，
+--       课表视图因此出现“同一时段上两个班”的冲突观感。
+-- 处理：按课程 id 把同一教师的不同班级课程错开 weekday 与节次；教师之间互不影响。
+-- 与 seed_mid_v1.sql 中 course 段的排课保持一致。
+
+UPDATE course
+SET weekday = CASE id
+    WHEN 1  THEN 1 WHEN 2  THEN 2 WHEN 3  THEN 3
+    WHEN 4  THEN 2 WHEN 5  THEN 3 WHEN 6  THEN 4
+    WHEN 7  THEN 3 WHEN 8  THEN 4 WHEN 9  THEN 1
+    WHEN 10 THEN 4 WHEN 11 THEN 1 WHEN 12 THEN 2
+    WHEN 13 THEN 1 WHEN 14 THEN 2 WHEN 15 THEN 3
+    WHEN 16 THEN 2 WHEN 17 THEN 3 WHEN 18 THEN 4
+    WHEN 19 THEN 3 WHEN 20 THEN 4 WHEN 21 THEN 1
+    WHEN 22 THEN 4 WHEN 23 THEN 1 WHEN 24 THEN 2
+    ELSE weekday
+  END,
+  start_period = CASE id
+    WHEN 1  THEN 1 WHEN 2  THEN 3 WHEN 3  THEN 7
+    WHEN 4  THEN 1 WHEN 5  THEN 3 WHEN 6  THEN 7
+    WHEN 7  THEN 1 WHEN 8  THEN 3 WHEN 9  THEN 7
+    WHEN 10 THEN 1 WHEN 11 THEN 3 WHEN 12 THEN 7
+    WHEN 13 THEN 1 WHEN 14 THEN 3 WHEN 15 THEN 7
+    WHEN 16 THEN 1 WHEN 17 THEN 3 WHEN 18 THEN 7
+    WHEN 19 THEN 1 WHEN 20 THEN 3 WHEN 21 THEN 7
+    WHEN 22 THEN 1 WHEN 23 THEN 3 WHEN 24 THEN 7
+    ELSE start_period
+  END,
+  end_period = CASE id
+    WHEN 1  THEN 2 WHEN 2  THEN 4 WHEN 3  THEN 8
+    WHEN 4  THEN 2 WHEN 5  THEN 4 WHEN 6  THEN 8
+    WHEN 7  THEN 2 WHEN 8  THEN 4 WHEN 9  THEN 8
+    WHEN 10 THEN 2 WHEN 11 THEN 4 WHEN 12 THEN 8
+    WHEN 13 THEN 2 WHEN 14 THEN 4 WHEN 15 THEN 8
+    WHEN 16 THEN 2 WHEN 17 THEN 4 WHEN 18 THEN 8
+    WHEN 19 THEN 2 WHEN 20 THEN 4 WHEN 21 THEN 8
+    WHEN 22 THEN 2 WHEN 23 THEN 4 WHEN 24 THEN 8
+    ELSE end_period
+  END
+WHERE id BETWEEN 1 AND 24;

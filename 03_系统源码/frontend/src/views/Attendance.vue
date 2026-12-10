@@ -8,16 +8,22 @@
       <div class="filters">
         <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD"
                         placeholder="选择日期" style="width:160px" @change="load" />
+        <el-select v-model="classFilter" placeholder="全部班级" clearable style="width: 160px">
+          <el-option v-for="c in classOptions" :key="c" :label="c" :value="c" />
+        </el-select>
+        <el-select v-model="typeFilter" placeholder="全部假别" clearable style="width: 150px">
+          <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
+        </el-select>
         <el-button :loading="loading" @click="load">刷新</el-button>
       </div>
     </div>
 
     <div class="summary">
       <span>日期：<b>{{ date }}</b></span>
-      <span>当天有效请假：<b>{{ items.length }}</b> 条</span>
+      <span>当天有效请假：<b>{{ filteredItems.length }}</b> 条</span>
     </div>
 
-    <el-table :data="items" stripe v-loading="loading">
+    <el-table :data="filteredItems" stripe v-loading="loading">
       <el-table-column prop="studentName" label="学生" width="110" />
       <el-table-column prop="studentNo" label="学号" width="130" />
       <el-table-column prop="className" label="班级" width="150" />
@@ -38,22 +44,32 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { getAttendanceLeaves } from '../api/duty'
-import { fmtTime, nowInput } from '../utils/format'
+import { fmtMinute, nowInput } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 import { PERIOD_SLOTS } from '../utils/periodSlots'
 
 function slotText(row) {
   const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
 }
 
 const date = ref(nowInput().slice(0, 10))
 const items = ref([])
 const loading = ref(false)
 const error = ref(false)
+const classFilter = ref('')
+const typeFilter = ref('')
+
+const classOptions = computed(() => [...new Set(items.value.map((r) => r.className).filter(Boolean))])
+const typeOptions = computed(() => [...new Set(items.value.map((r) => r.leaveTypeName).filter(Boolean))])
+
+/** 纯前端本地筛选：班级、假别；后端已按职责班级范围返回，不改动接口。 */
+const filteredItems = computed(() => items.value.filter((r) =>
+  (!classFilter.value || r.className === classFilter.value)
+  && (!typeFilter.value || r.leaveTypeName === typeFilter.value)))
 // 竞态防护：仅最后一次请求的结果可写入，旧请求返回后直接丢弃，避免日期与数据错配。
 let loadSeq = 0
 

@@ -251,7 +251,7 @@ import {
   getStats, fetchExport
 } from '../api/admin'
 import { archiveRequest } from '../api/leave'
-import { ROLE_LABELS, fmtTime, roleLabel } from '../utils/format'
+import { ROLE_LABELS, fmtTime, fmtMinute, roleLabel } from '../utils/format'
 import { saveBlob } from '../utils/download'
 import { PERIOD_SLOTS } from '../utils/periodSlots'
 
@@ -265,7 +265,7 @@ const range = ref([])
 function slotText(row) {
   const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
 }
 
 function formatDays(row) {

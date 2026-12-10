@@ -135,7 +135,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { listTypes, myRequests, submitRequest, resubmitRequest, requestDetail, uploadAttachment } from '../api/leave'
 import { useUserStore } from '../store/user'
-import { fmtTime } from '../utils/format'
+import { fmtMinute } from '../utils/format'
 import { PERIOD_SLOTS, ALL_DAY_TIME as ALL_DAY_TIME_SLOT } from '../utils/periodSlots'
 
 const router = useRouter()
@@ -252,7 +252,7 @@ const needAttachment = computed(() => {
 const renewable = computed(() => mine.value.filter((r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)))
 
 function slotText(row) {
-  return `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+  return `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
 }
 
 /** 表单是否被改动：用于路由离开前提醒，避免理由与附件被静默丢弃。 */

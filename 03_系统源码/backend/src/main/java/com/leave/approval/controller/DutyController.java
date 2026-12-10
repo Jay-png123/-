@@ -42,6 +42,13 @@ public class DutyController {
         return Result.ok(dormService.rooms(userContext.current(), date));
     }
 
+    /** 查寝人员：随机抽查指定人数的住宿学生及请假状态。 */
+    @GetMapping("/dorm/spot-check")
+    public Result<Map<String, Object>> dormSpotCheck(@RequestParam(required = false) String date,
+                                                      @RequestParam(required = false) Integer size) {
+        return Result.ok(dormService.spotCheck(userContext.current(), date, size));
+    }
+
     /** 考勤人员：职责班级内的批准状态与有效时间（不返回原因/附件）。 */
     @GetMapping("/attendance/leaves")
     public Result<Map<String, Object>> attendanceLeaves(@RequestParam(required = false) String date) {

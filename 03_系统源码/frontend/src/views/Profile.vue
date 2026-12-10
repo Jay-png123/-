@@ -5,7 +5,7 @@
 
     <el-card class="card">
       <div class="head">
-        <el-avatar :size="56" class="avatar">{{ initial }}</el-avatar>
+        <el-avatar :size="64" class="avatar">{{ initial }}</el-avatar>
         <div class="who">
           <div class="name">
             {{ info.realName }}
@@ -192,13 +192,13 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.wrap { max-width: 880px; margin: 0 auto; }
+.wrap { max-width: 1080px; margin: 0 auto; }
 .force-tip { margin-bottom: 12px; }
 .card { margin-bottom: 16px; }
-.head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
-.avatar { background: var(--app-primary); font-size: 22px; }
+.head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; padding: 20px; border-radius: var(--app-radius); background: linear-gradient(135deg, #f5f8ff 0%, #eef3ff 100%); }
+.avatar { background: var(--app-primary); font-size: 24px; }
 .who { flex: 1; }
-.name { font-size: 18px; font-weight: 600; }
+.name { font-size: 20px; font-weight: 600; color: var(--app-text); }
 .role { margin-left: 8px; }
 .sub { color: #6b7789; font-size: 13px; margin-top: 4px; }
 .title { font-weight: 600; }

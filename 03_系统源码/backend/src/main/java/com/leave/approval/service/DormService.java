@@ -21,6 +21,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -183,6 +184,104 @@ public class DormService {
 
         data.put("rooms", roomItems);
         data.put("onLeaveCount", onLeave);
+        return data;
+    }
+
+    /**
+     * 随机抽查：从职责楼栋的在册住宿学生中随机抽取指定数量，返回抽样名单及请假状态。
+     *
+     * <p>学生会夜间查寝通常为随机抽查，不固定到某一间房；本方法不替代全量名单，
+     * 仅在全量视图之外提供一份可复跑的抽样结果。抽样只在本次会话内随机，不落库。
+     *
+     * @param sampleSize 期望抽查人数；为空取 5，上限 20，不超过在册总数
+     */
+    public Map<String, Object> spotCheck(LoginUser login, String dateStr, Integer sampleSize) {
+        SysUser me = requireUser(login);
+        if (!scopeService.roleCodes(me.getId()).contains("DORM")) {
+            throw new BusinessException(403, "无权限访问查寝视图");
+        }
+        LocalDate date = parseDate(dateStr);
+        Set<String> buildings = scopeService.buildingsOf(me.getId());
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("date", date.toString());
+        data.put("buildings", buildings);
+        if (buildings.isEmpty()) {
+            data.put("total", 0);
+            data.put("sampleSize", 0);
+            data.put("students", List.of());
+            return data;
+        }
+
+        List<DormRoom> rooms = roomMapper.selectList(new LambdaQueryWrapper<DormRoom>()
+                .in(DormRoom::getBuilding, buildings)
+                .eq(DormRoom::getEnabled, 1)
+                .orderByAsc(DormRoom::getBuilding)
+                .orderByAsc(DormRoom::getRoomNo));
+        List<Long> roomIds = rooms.stream().map(DormRoom::getId).toList();
+        List<StudentDorm> assignments = roomIds.isEmpty() ? List.of()
+                : studentDormMapper.selectList(new LambdaQueryWrapper<StudentDorm>()
+                .in(StudentDorm::getRoomId, roomIds));
+        List<Long> studentIds = assignments.stream().map(StudentDorm::getStudentId).toList();
+
+        Map<Long, SysUser> users = new HashMap<>();
+        if (!studentIds.isEmpty()) {
+            for (SysUser u : userMapper.selectBatchIds(studentIds)) {
+                users.put(u.getId(), u);
+            }
+        }
+        Map<Long, Long> classByStudent = new HashMap<>();
+        if (!studentIds.isEmpty()) {
+            for (Map<String, Object> row : classScopeMapper.selectClassIdsByUserIds(studentIds)) {
+                Long userId = number(row.get("userId"));
+                Long classId = number(row.get("classId"));
+                if (userId != null && classId != null) {
+                    classByStudent.put(userId, classId);
+                }
+            }
+        }
+        Map<Long, OrgClass> classesById = new HashMap<>();
+        if (!classByStudent.isEmpty()) {
+            for (OrgClass c : classMapper.selectBatchIds(classByStudent.values())) {
+                classesById.put(c.getId(), c);
+            }
+        }
+        Map<Long, Map<String, Object>> leaves = leavesOn(date, studentIds);
+
+        List<Map<String, Object>> pool = new ArrayList<>();
+        for (StudentDorm a : assignments) {
+            SysUser u = users.get(a.getStudentId());
+            if (u == null) {
+                continue;
+            }
+            Map<String, Object> info = leaves.get(u.getId());
+            boolean leaving = info != null;
+            Long classId = classByStudent.get(u.getId());
+            OrgClass org = classId == null ? null : classesById.get(classId);
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("studentId", u.getId());
+            row.put("studentName", u.getRealName());
+            row.put("studentNo", u.getStudentNo());
+            row.put("className", org == null ? null : org.getName());
+            row.put("onLeave", leaving);
+            if (leaving) {
+                row.put("requestNo", info.get("requestNo"));
+                row.put("typeName", info.get("typeName"));
+                row.put("startTime", info.get("startTime"));
+                row.put("endTime", info.get("endTime"));
+                row.put("days", info.get("days"));
+            }
+            pool.add(row);
+        }
+
+        int total = pool.size();
+        int size = sampleSize == null ? 5 : Math.max(1, Math.min(sampleSize, 20));
+        Collections.shuffle(pool);
+        List<Map<String, Object>> sample = pool.size() > size ? new ArrayList<>(pool.subList(0, size)) : pool;
+
+        data.put("total", total);
+        data.put("sampleSize", sample.size());
+        data.put("students", sample);
         return data;
     }
 

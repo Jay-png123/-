@@ -3,7 +3,15 @@
     <div class="bar">
       <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
     </div>
-    <el-table :data="list" stripe v-loading="loading">
+    <div class="filters">
+      <el-select v-model="typeFilter" placeholder="全部假别" clearable style="width: 160px">
+        <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
+      </el-select>
+      <el-select v-model="statusFilter" placeholder="全部状态" clearable style="width: 160px">
+        <el-option v-for="s in statusOptions" :key="s.value" :label="s.label" :value="s.value" />
+      </el-select>
+    </div>
+    <el-table :data="filteredList" stripe v-loading="loading">
       <template #empty>
         <el-result v-if="error" icon="error" title="加载失败" sub-title="网络或服务异常，请稍后重试">
           <template #extra>
@@ -22,7 +30,7 @@
       </el-table-column>
       <el-table-column label="状态" width="120">
         <template #default="{ row }">
-          <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+          <el-tag class="status-link" :type="statusType(row.status)" @click="openDetail(row)">{{ statusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="当前环节" width="130">
@@ -122,8 +130,8 @@ import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest,
   listAttachments, uploadAttachment, fetchAttachmentBlob, previewAttachmentBlob } from '../api/leave'
-import { fmtTime, nowInput, roleLabel } from '../utils/format'
-import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
+import { fmtTime, fmtMinute, nowInput, roleLabel } from '../utils/format'
+import { REQUEST_STATUS, requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 import { PERIOD_SLOTS } from '../utils/periodSlots'
 import { saveBlob } from '../utils/download'
 
@@ -131,6 +139,16 @@ const router = useRouter()
 const route = useRoute()
 const list = ref([])
 const loading = ref(false)
+const typeFilter = ref('')
+const statusFilter = ref('')
+
+const typeOptions = computed(() => [...new Set(list.value.map((r) => r.typeName).filter(Boolean))])
+const statusOptions = Object.entries(REQUEST_STATUS).map(([value, v]) => ({ value, label: v.label }))
+
+/** 纯前端本地筛选：假别、申请状态。 */
+const filteredList = computed(() => list.value.filter((r) =>
+  (!typeFilter.value || r.typeName === typeFilter.value)
+  && (!statusFilter.value || r.status === statusFilter.value)))
 const error = ref(false)
 const drawer = ref(false)
 const detail = ref(null)
@@ -147,7 +165,7 @@ const actionLabel = (a) => ({ APPROVE: '通过', REJECT: '驳回', RETURN: '退�
 function slotText(row) {
   const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
 }
 
 function formatDays(row) {
@@ -298,9 +316,11 @@ async function submitCheckIn() {
 
 <style scoped>
 .bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
+.filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .tip { font-size: 12px; color: var(--app-text-3); }
 .att-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .att-name { flex: 1; word-break: break-all; }
 .preview-frame { width: 100%; height: 60vh; border: 0; }
 .preview-image { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; }
+.status-link { cursor: pointer; }
 </style>

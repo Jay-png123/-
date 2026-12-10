@@ -61,7 +61,9 @@
           </el-button>
         </header>
         <div v-if="stats.length" class="stats">
-          <div v-for="s in stats" :key="s.key" class="stat" :class="`s-${s.key}`">
+          <div v-for="s in stats" :key="s.key" class="stat" :class="`s-${s.key}`"
+               role="button" tabindex="0" :aria-label="`查看${s.label}记录`"
+               @click="router.push('/my')" @keydown.enter="router.push('/my')">
             <span class="num">{{ s.value }}</span>
             <span class="label">{{ s.label }}</span>
           </div>
@@ -145,7 +147,7 @@ import { ElMessage } from 'element-plus'
 import { useUserStore } from '../store/user'
 import { checkInRequest, myRequests } from '../api/leave'
 import { getBadges } from '../api/profile'
-import { fmtTime, nowInput, roleLabel } from '../utils/format'
+import { fmtMinute, nowInput, roleLabel } from '../utils/format'
 import { PERIOD_SLOTS } from '../utils/periodSlots'
 
 const store = useUserStore()
@@ -163,7 +165,7 @@ const isAdmin = computed(() => store.role === 'ADMIN')
 const list = ref([])
 const loading = ref(true)
 const failed = ref(false)
-const badges = ref({ pending: 0, checkIn: 0, overdue: 0, archivable: 0 })
+const badges = ref({ pending: 0, checkIn: 0, overdue: 0, archivable: 0, teacherCourses: 0, teacherTodayLeaving: 0 })
 
 async function load() {
   loading.value = true
@@ -203,6 +205,10 @@ const overviewCards = computed(() => {
     cards.push({ key: 'checkin', label: '待核验', value: badges.value.checkIn, to: '/check-in-pending', icon: 'Clock', tone: 'warning' })
     cards.push({ key: 'overdue', label: '逾期未销假', value: badges.value.overdue, to: '/check-in-pending', icon: 'AlarmClock', tone: 'danger' })
   }
+  if (isLecturer.value) {
+    cards.push({ key: 'courses', label: '承担课程', value: badges.value.teacherCourses, to: '/teacher-schedule', icon: 'Reading', tone: 'primary' })
+    cards.push({ key: 'todayLeaving', label: '当天请假学生', value: badges.value.teacherTodayLeaving, to: '/teacher-schedule', icon: 'UserFilled', tone: 'warning' })
+  }
   if (isAdmin.value) {
     cards.push({ key: 'archivable', label: '待归档', value: badges.value.archivable, to: '/admin', icon: 'FolderOpened', tone: 'success' })
   }
@@ -220,7 +226,7 @@ function parseTime(value) {
 function slotText(row) {
   const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
 }
 
 const ended = (r) => {
@@ -379,7 +385,7 @@ async function submitCheckIn() {
 
 <style scoped>
 .dash {
-  max-width: 1080px;
+  max-width: 1280px;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -500,6 +506,16 @@ async function submitCheckIn() {
   padding: 10px 16px;
   border-radius: 10px;
   background: #f6f8fb;
+  cursor: pointer;
+  transition: box-shadow .15s ease, transform .15s ease;
+}
+.stat:hover {
+  box-shadow: var(--app-shadow-hover);
+  transform: translateY(-1px);
+}
+.stat:focus-visible {
+  outline: 2px solid var(--app-primary-2);
+  outline-offset: 2px;
 }
 .stat .num { font-size: 22px; font-weight: 600; color: var(--ink); line-height: 1.2; }
 .stat .label { font-size: 12px; color: var(--muted); }

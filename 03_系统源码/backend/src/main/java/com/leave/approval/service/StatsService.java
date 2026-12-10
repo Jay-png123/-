@@ -141,6 +141,7 @@ public class StatsService {
         data.put("byStatus", statsMapper.countByStatus(start, end, collegeIds));
         data.put("byType", statsMapper.countByType(start, end, collegeIds));
         data.put("byClass", statsMapper.countByClass(start, end, collegeIds));
+        data.put("trend", statsMapper.countByDay(start, end, collegeIds));
         return data;
     }
 

@@ -1,6 +1,17 @@
 <template>
   <el-card>
-    <el-table :data="list" stripe v-loading="loading">
+    <div class="filters">
+      <el-select v-model="typeFilter" placeholder="全部假别" clearable style="width: 160px">
+        <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
+      </el-select>
+      <el-select v-model="classFilter" placeholder="全部班级" clearable style="width: 170px">
+        <el-option v-for="c in classOptions" :key="c" :label="c" :value="c" />
+      </el-select>
+      <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
+                      range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
+                      style="width: 240px" />
+    </div>
+    <el-table :data="filteredList" stripe v-loading="loading">
       <template #empty>
         <el-result v-if="error" icon="error" title="加载失败" sub-title="网络或服务异常，请稍后重试">
           <template #extra>
@@ -124,7 +135,7 @@ import { ref, computed, onMounted, reactive } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { pendingRequests, requestDetail, requestSteps, approveRequest,
   listAttachments, fetchAttachmentBlob, previewAttachmentBlob } from '../api/leave'
-import { fmtTime, roleLabel } from '../utils/format'
+import { fmtTime, fmtMinute, roleLabel } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 import { PERIOD_SLOTS } from '../utils/periodSlots'
 import { saveBlob } from '../utils/download'
@@ -132,6 +143,23 @@ import { saveBlob } from '../utils/download'
 const list = ref([])
 const loading = ref(false)
 const error = ref(false)
+const typeFilter = ref('')
+const classFilter = ref('')
+const dateRange = ref([])
+
+const typeOptions = computed(() => [...new Set(list.value.map((r) => r.typeName).filter(Boolean))])
+const classOptions = computed(() => [...new Set(list.value.map((r) => r.className).filter(Boolean))])
+
+/** 纯前端本地筛选：假别、班级、请假日期范围；后端待办一次性返回，无需改接口。 */
+const filteredList = computed(() => list.value.filter((r) => {
+  if (typeFilter.value && r.typeName !== typeFilter.value) return false
+  if (classFilter.value && r.className !== classFilter.value) return false
+  if (dateRange.value?.length === 2) {
+    const day = (r.leaveDate || r.startTime?.slice(0, 10) || '')
+    if (day < dateRange.value[0] || day > dateRange.value[1]) return false
+  }
+  return true
+}))
 const steps = ref([])
 const attachments = ref([])
 const dialog = ref(false)
@@ -159,7 +187,7 @@ const actionLabels = { APPROVE: '已通过', REJECT: '已驳回', RETURN: '退�
 function slotText(row) {
   const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
 }
 
 function formatDays(row) {
@@ -271,6 +299,7 @@ async function onApprove(action) {
 </script>
 
 <style scoped>
+.filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .chain { padding-left: 4px; margin: 8px 0 0; }
 .step-title { font-weight: 600; }
 .step-state { margin-left: 8px; font-size: 12px; color: #6b7789; }

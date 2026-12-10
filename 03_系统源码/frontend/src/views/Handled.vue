@@ -1,10 +1,20 @@
 <template>
   <el-card>
     <div class="bar">
-      
+      <div class="filters">
+        <el-select v-model="typeFilter" placeholder="全部假别" clearable style="width: 160px">
+          <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
+        </el-select>
+        <el-select v-model="classFilter" placeholder="全部班级" clearable style="width: 170px">
+          <el-option v-for="c in classOptions" :key="c" :label="c" :value="c" />
+        </el-select>
+        <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
+                        range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
+                        style="width: 240px" />
+      </div>
       <el-button :loading="loading" @click="load">刷新</el-button>
     </div>
-    <el-table :data="data.items" stripe v-loading="loading" size="small">
+    <el-table :data="filteredItems" stripe v-loading="loading" size="small">
       <el-table-column label="类型" width="100">
         <template #default="{ row }">
           <el-tag size="small" :type="row.kind === 'CHECKIN' ? 'success' : 'primary'">
@@ -44,7 +54,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { handledRequests } from '../api/leave'
 import { fmtTime } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
@@ -52,6 +62,23 @@ import { requestStatusLabel as statusLabel, requestStatusType as statusType } fr
 const loading = ref(false)
 const error = ref(false)
 const data = reactive({ items: [], page: 1, pageSize: 15, total: 0 })
+const typeFilter = ref('')
+const classFilter = ref('')
+const dateRange = ref([])
+
+const typeOptions = computed(() => [...new Set(data.items.map((r) => r.typeName).filter(Boolean))])
+const classOptions = computed(() => [...new Set(data.items.map((r) => r.className).filter(Boolean))])
+
+/** 纯前端本地筛选：假别、班级、处理日期范围。 */
+const filteredItems = computed(() => data.items.filter((r) => {
+  if (typeFilter.value && r.typeName !== typeFilter.value) return false
+  if (classFilter.value && r.className !== classFilter.value) return false
+  if (dateRange.value?.length === 2) {
+    const day = (r.actedAt || '').slice(0, 10)
+    if (day < dateRange.value[0] || day > dateRange.value[1]) return false
+  }
+  return true
+}))
 
 const labels = {
   APPROVE: '通过', REJECT: '驳回', RETURN: '退回补充',
@@ -86,7 +113,8 @@ onMounted(load)
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
+.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; }
 .pager { margin-top: 16px; justify-content: flex-end; }
 .no { color: #6b7789; margin-left: 6px; font-size: 12px; }
 </style>

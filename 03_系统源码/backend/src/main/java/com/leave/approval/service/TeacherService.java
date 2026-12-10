@@ -184,6 +184,35 @@ public class TeacherService {
         return data;
     }
 
+    /**
+     * 教师工作台概览：承担课程数、当天有课门数、当天课程请假学生人次。
+     *
+     * <p>复用 {@link #schedule} 的计算结果聚合，不另写一套课程/请假匹配逻辑，避免口径分叉。
+     */
+    public Map<String, Object> overview(LoginUser login) {
+        Map<String, Object> schedule = schedule(login, null);
+        List<?> courses = (List<?>) schedule.getOrDefault("courses", List.of());
+        int courseCount = courses.size();
+        int todayCourseCount = 0;
+        int leavingCount = 0;
+        for (Object o : courses) {
+            if (!(o instanceof Map<?, ?> c)) {
+                continue;
+            }
+            if (Boolean.TRUE.equals(c.get("meetsToday"))) {
+                todayCourseCount++;
+            }
+            if (c.get("leavingStudents") instanceof List<?> leaving) {
+                leavingCount += leaving.size();
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("courseCount", courseCount);
+        out.put("todayCourseCount", todayCourseCount);
+        out.put("todayLeavingCount", leavingCount);
+        return out;
+    }
+
     private String classNameOf(Long classId) {
         if (classId == null) {
             return null;

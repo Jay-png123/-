@@ -1,8 +1,16 @@
 <template>
   <el-card>
+    <div class="filters">
+      <el-select v-model="typeFilter" placeholder="全部假别" clearable style="width: 160px">
+        <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
+      </el-select>
+      <el-select v-model="classFilter" placeholder="全部班级" clearable style="width: 170px">
+        <el-option v-for="c in classOptions" :key="c" :label="c" :value="c" />
+      </el-select>
+    </div>
     <el-tabs v-model="tab" @tab-change="onTab">
       <el-tab-pane label="待核验" name="verify">
-        <el-table :data="list" stripe v-loading="loading">
+        <el-table :data="filteredList" stripe v-loading="loading">
           <el-table-column prop="requestNo" label="单号" width="190" show-overflow-tooltip />
           <el-table-column label="学生" width="140">
             <template #default="{ row }">{{ row.studentName }}<span class="no">{{ row.studentNo }}</span></template>
@@ -38,7 +46,7 @@
           <span>待销假</span>
           <el-tag v-if="overdueTotal" type="danger" size="small" style="margin-left:6px">{{ overdueTotal }}</el-tag>
         </template>
-        <el-table :data="overdueList" stripe v-loading="loading2">
+        <el-table :data="filteredOverdue" stripe v-loading="loading2">
           <el-table-column prop="requestNo" label="单号" width="190" show-overflow-tooltip />
           <el-table-column label="学生" width="140">
             <template #default="{ row }">{{ row.studentName }}<span class="no">{{ row.studentNo }}</span></template>
@@ -126,7 +134,7 @@
 </template>
 
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { checkInPending, checkInProgress, verifyCheckInRequest, checkInOverdue,
   overdueReviewRequest } from '../api/leave'
@@ -134,6 +142,23 @@ import { fmtTime } from '../utils/format'
 import { checkInStatusLabel as statusLabel, checkInStatusType as statusType } from '../utils/leaveStatus'
 
 const tab = ref('verify')
+const typeFilter = ref('')
+const classFilter = ref('')
+
+const typeOptions = computed(() => [
+  ...new Set([...list.value, ...overdueList.value].map((r) => r.leaveTypeName).filter(Boolean))
+])
+const classOptions = computed(() => [
+  ...new Set([...list.value, ...overdueList.value].map((r) => r.className).filter(Boolean))
+])
+
+/** 纯前端本地筛选：假别、班级，分别作用于待核验与逾期两个列表。 */
+const filteredList = computed(() => list.value.filter((r) =>
+  (!typeFilter.value || r.leaveTypeName === typeFilter.value)
+  && (!classFilter.value || r.className === classFilter.value)))
+const filteredOverdue = computed(() => overdueList.value.filter((r) =>
+  (!typeFilter.value || r.leaveTypeName === typeFilter.value)
+  && (!classFilter.value || r.className === classFilter.value)))
 const list = ref([])
 const events = ref([])
 const loading = ref(false)
@@ -259,6 +284,7 @@ onMounted(load)
 
 <style scoped>
 .pagination { margin-top: 16px; justify-content: flex-end; }
+.filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
 .no { color: #6b7789; margin-left: 6px; font-size: 12px; }
 .muted { color: #6b7789; }
 </style>

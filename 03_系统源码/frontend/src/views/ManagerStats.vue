@@ -24,7 +24,19 @@
       <div class="stat"><div class="num">{{ stats.total }}</div><div class="label">申请总数</div></div>
       <div class="stat"><div class="num">{{ formatTotalDays(stats.totalDays) }}</div><div class="label">总天数</div></div>
       <div class="stat"><div class="num">{{ stats.collegeIds?.length || 0 }}</div><div class="label">授权学院数</div></div>
+      <div class="stat"><div class="num">{{ avgDays.toFixed(1) }}</div><div class="label">平均每条天数</div></div>
     </div>
+
+    <el-card shadow="never" class="panel trend-panel">
+      <div class="panel-title">申请趋势（按日）</div>
+      <div v-if="trend.length" class="trend-chart">
+        <div v-for="t in trend" :key="t.day" class="trend-col" :title="`${t.day}：${t.count} 条`">
+          <div class="trend-bar" :style="{ height: barHeight(t.count) }"></div>
+          <div class="trend-day">{{ shortDay(t.day) }}</div>
+        </div>
+      </div>
+      <el-empty v-else description="所选区间内暂无申请记录" :image-size="60" />
+    </el-card>
 
     <el-row :gutter="16">
       <el-col :span="8">
@@ -34,7 +46,12 @@
             <el-table-column label="状态">
               <template #default="{ row }">{{ statusLabel(row.name) }}</template>
             </el-table-column>
-            <el-table-column prop="count" label="数量" width="80" />
+            <el-table-column prop="count" label="数量" width="70" />
+            <el-table-column label="占比">
+              <template #default="{ row }">
+                <div class="bar-track"><div class="bar-fill" :style="{ width: pct(row.count, statusMax) }"></div></div>
+              </template>
+            </el-table-column>
           </el-table>
         </el-card>
       </el-col>
@@ -43,7 +60,12 @@
           <div class="panel-title">假别分布</div>
           <el-table :data="stats.byType || []" size="small">
             <el-table-column prop="name" label="假别" />
-            <el-table-column prop="count" label="数量" width="80" />
+            <el-table-column prop="count" label="数量" width="70" />
+            <el-table-column label="占比">
+              <template #default="{ row }">
+                <div class="bar-track"><div class="bar-fill" :style="{ width: pct(row.count, typeMax) }"></div></div>
+              </template>
+            </el-table-column>
           </el-table>
         </el-card>
       </el-col>
@@ -52,7 +74,12 @@
           <div class="panel-title">班级分布（前 50）</div>
           <el-table :data="stats.byClass || []" size="small">
             <el-table-column prop="name" label="班级" />
-            <el-table-column prop="count" label="数量" width="80" />
+            <el-table-column prop="count" label="数量" width="70" />
+            <el-table-column label="占比">
+              <template #default="{ row }">
+                <div class="bar-track"><div class="bar-fill" :style="{ width: pct(row.count, classMax) }"></div></div>
+              </template>
+            </el-table-column>
           </el-table>
         </el-card>
       </el-col>
@@ -61,7 +88,7 @@
 </template>
 
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getStats, fetchExport } from '../api/admin'
 import { saveBlob } from '../utils/download'
@@ -71,7 +98,21 @@ const range = ref([])
 const loading = ref(false)
 const error = ref(false)
 const exporting = ref(false)
-const stats = reactive({ total: 0, totalDays: 0, collegeIds: [], byStatus: [], byType: [], byClass: [] })
+const stats = reactive({ total: 0, totalDays: 0, collegeIds: [], byStatus: [], byType: [], byClass: [], trend: [] })
+
+const maxOf = (list) => Math.max(1, ...(list || []).map((i) => i.count || 0))
+const statusMax = computed(() => maxOf(stats.byStatus))
+const typeMax = computed(() => maxOf(stats.byType))
+const classMax = computed(() => maxOf(stats.byClass))
+const pct = (count, max) => `${Math.round(((count || 0) / max) * 100)}%`
+/** 平均每条请假占用天数，作为概览补充派生指标。 */
+const avgDays = computed(() => stats.total > 0 ? (stats.totalDays / stats.total) : 0)
+
+// ---------- 按日趋势（纯 CSS 柱状，不引入图表库） ----------
+const trend = computed(() => stats.trend || [])
+const trendMax = computed(() => Math.max(1, ...trend.value.map((i) => i.count || 0)))
+const barHeight = (count) => `${Math.max(4, Math.round(((count || 0) / trendMax.value) * 100))}%`
+const shortDay = (d) => (d ? String(d).slice(5) : '')
 
 /** 总天数：全天显示整数，半天折算后显示一位小数（如 0.5、1.5）。 */
 function formatTotalDays(v) {
@@ -123,4 +164,13 @@ onMounted(load)
 .num { font-size: 24px; font-weight: 700; }
 .label { color: var(--app-text-3); font-size: 12px; margin-top: 4px; }
 .panel-title { font-weight: 600; margin-bottom: 8px; }
+.bar-track { width: 100%; height: 8px; background: #f5f7fa; border-radius: 4px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--app-primary); border-radius: 4px; }
+
+/* ---------- 按日趋势柱状 ---------- */
+.trend-panel { margin-bottom: 16px; }
+.trend-chart { display: flex; align-items: flex-end; gap: 6px; overflow-x: auto; height: 160px; padding-top: 12px; }
+.trend-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; flex: 0 0 28px; height: 100%; gap: 4px; }
+.trend-bar { width: 100%; max-width: 22px; min-height: 4px; background: var(--app-primary); border-radius: 4px 4px 0 0; }
+.trend-day { font-size: 11px; color: var(--app-text-3); white-space: nowrap; }
 </style>

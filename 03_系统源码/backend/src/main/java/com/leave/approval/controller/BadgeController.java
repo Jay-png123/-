@@ -4,8 +4,10 @@ import com.leave.approval.common.Result;
 import com.leave.approval.security.LoginUser;
 import com.leave.approval.security.UserContext;
 import com.leave.approval.service.AdminService;
+import com.leave.approval.service.DataScopeService;
 import com.leave.approval.service.LeaveService;
 import com.leave.approval.service.NotificationService;
+import com.leave.approval.service.TeacherService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,13 +28,18 @@ public class BadgeController {
     private final LeaveService leaveService;
     private final AdminService adminService;
     private final NotificationService notificationService;
+    private final TeacherService teacherService;
+    private final DataScopeService scopeService;
     private final UserContext userContext;
 
     public BadgeController(LeaveService leaveService, AdminService adminService,
-                           NotificationService notificationService, UserContext userContext) {
+                           NotificationService notificationService, TeacherService teacherService,
+                           DataScopeService scopeService, UserContext userContext) {
         this.leaveService = leaveService;
         this.adminService = adminService;
         this.notificationService = notificationService;
+        this.teacherService = teacherService;
+        this.scopeService = scopeService;
         this.userContext = userContext;
     }
 
@@ -45,6 +52,8 @@ public class BadgeController {
         int overdue = 0;
         int archivable = 0;
         int notifications = 0;
+        int teacherCourses = 0;
+        int teacherTodayLeaving = 0;
         try {
             pending = ((Number) leaveService.pendingForTeacher(login, 1, 1000).getOrDefault("total", 0)).intValue();
         } catch (Exception ignored) {
@@ -73,11 +82,22 @@ public class BadgeController {
         } catch (Exception ignored) {
             // 通知表未迁移时不影响其他红点
         }
+        try {
+            if (scopeService.hasRole(login.getUserId(), "TEACHER")) {
+                Map<String, Object> overview = teacherService.overview(login);
+                teacherCourses = ((Number) overview.getOrDefault("courseCount", 0)).intValue();
+                teacherTodayLeaving = ((Number) overview.getOrDefault("todayLeavingCount", 0)).intValue();
+            }
+        } catch (Exception ignored) {
+            // 非任课教师或课表未配置时不影响其他计数
+        }
         data.put("pending", pending);
         data.put("checkIn", checkIn);
         data.put("overdue", overdue);
         data.put("archivable", archivable);
         data.put("notifications", notifications);
+        data.put("teacherCourses", teacherCourses);
+        data.put("teacherTodayLeaving", teacherTodayLeaving);
         return Result.ok(data);
     }
 }

@@ -61,4 +61,17 @@ public interface StatsMapper {
             "</script>")
     Map<String, Object> summary(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                                 @Param("collegeIds") List<Long> collegeIds);
+
+    @Select("<script>" +
+            "SELECT DATE(r.created_at) AS day, COUNT(*) AS count FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE r.created_at &gt;= #{from} AND r.created_at &lt; #{to} " +
+            "<if test='collegeIds != null and collegeIds.size() > 0'>" +
+            "AND v.college_id_snapshot IN " +
+            "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "</if> " +
+            "GROUP BY DATE(r.created_at) ORDER BY day" +
+            "</script>")
+    List<Map<String, Object>> countByDay(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                         @Param("collegeIds") List<Long> collegeIds);
 }
