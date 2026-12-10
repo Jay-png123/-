@@ -23,7 +23,10 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-empty v-if="!loading && !archivable.items.length" description="暂无待归档申请" />
+        <el-empty v-if="!loading && archivableError" description="加载失败，请点击重试" :image-size="70">
+          <el-button type="primary" plain @click="loadArchivable">重新加载</el-button>
+        </el-empty>
+        <el-empty v-else-if="!loading && !archivable.items.length" description="暂无待归档申请" />
         <el-pagination class="pager" layout="total, prev, pager, next" :total="archivable.total"
                        :page-size="archivable.pageSize" :current-page="archivable.page"
                        @current-change="(p) => { archivable.page = p; loadArchivable() }" />
@@ -250,6 +253,7 @@ import {
 import { archiveRequest } from '../api/leave'
 import { ROLE_LABELS, fmtTime, roleLabel } from '../utils/format'
 import { saveBlob } from '../utils/download'
+import { PERIOD_SLOTS } from '../utils/periodSlots'
 
 const tab = ref('archivable')
 const loading = ref(false)
@@ -258,14 +262,8 @@ const actions = ref([])
 const userKeyword = ref('')
 const range = ref([])
 
-const periodSlots = {
-  MORNING: { label: '上午', range: '08:20–12:00' },
-  AFTERNOON: { label: '下午', range: '14:30–18:10' },
-  EVENING: { label: '晚上', range: '19:00–22:30' }
-}
-
 function slotText(row) {
-  const slot = periodSlots[row.periodSlot]
+  const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
   return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
 }
@@ -276,6 +274,7 @@ function formatDays(row) {
 }
 
 const archivable = reactive({ items: [], page: 1, pageSize: 10, total: 0 })
+const archivableError = ref(false)
 const logs = reactive({ items: [], page: 1, pageSize: 15, total: 0 })
 const users = reactive({ items: [], page: 1, pageSize: 10, total: 0 })
 const types = ref([])
@@ -340,9 +339,12 @@ function noteOf(json) {
 
 async function loadArchivable() {
   loading.value = true
+  archivableError.value = false
   try {
     const res = await listArchivable({ page: archivable.page, pageSize: archivable.pageSize })
     Object.assign(archivable, res.data)
+  } catch (e) {
+    archivableError.value = true
   } finally { loading.value = false }
 }
 
@@ -401,7 +403,11 @@ function onTabChange(name) {
 }
 
 async function onArchive(row) {
-  await ElMessageBox.confirm(`确认归档申请 ${row.requestNo}？归档后只读保留。`, '归档确认', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`确认归档申请 ${row.requestNo}？归档后只读保留。`, '归档确认', { type: 'warning' })
+  } catch (e) {
+    return // 用户取消
+  }
   await archiveRequest(row.id)
   ElMessage.success('已归档')
   loadArchivable()
@@ -490,18 +496,36 @@ async function onExport() {
   } finally { loading.value = false }
 }
 
-onMounted(async () => {
-  const [a, o] = await Promise.all([listAuditActions(), listOrg()])
-  actions.value = a.data || []
-  classes.value = o.data?.classes || []
-  colleges.value = o.data?.colleges || []
+onMounted(() => {
+  // 待归档是默认 tab 的主数据，独立优先加载；组织/审计动作失败只影响弹窗与筛选，不阻塞主列表。
   loadArchivable()
+  loadOrgSafe()
+  loadActionsSafe()
 })
+
+async function loadOrgSafe() {
+  try {
+    const o = await listOrg()
+    classes.value = o.data?.classes || []
+    colleges.value = o.data?.colleges || []
+  } catch (e) {
+    // 组织范围读取失败：打开“设置范围”弹窗时下拉为空，不影响归档主流程。
+  }
+}
+
+async function loadActionsSafe() {
+  try {
+    const a = await listAuditActions()
+    actions.value = a.data || []
+  } catch (e) {
+    // 审计动作选项读取失败：筛选下拉为空，不影响审计日志列表。
+  }
+}
 </script>
 
 <style scoped>
 .bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
-.hint { color: #909399; font-size: 12px; }
+.hint { color: #6b7789; font-size: 12px; }
 .pager { margin-top: 16px; justify-content: flex-end; }
 .scope-tag { margin-right: 4px; }
 .num { font-size: 26px; font-weight: 600; color: var(--app-primary); }

@@ -14,9 +14,15 @@
       </div>
     </div>
 
-    <div class="cards">
+    <el-result v-if="error" icon="error" title="统计数据加载失败" sub-title="网络或服务异常，请点击重试">
+      <template #extra>
+        <el-button type="primary" plain @click="load">重新加载</el-button>
+      </template>
+    </el-result>
+
+    <div v-else class="cards">
       <div class="stat"><div class="num">{{ stats.total }}</div><div class="label">申请总数</div></div>
-      <div class="stat"><div class="num">{{ stats.totalDays }}</div><div class="label">总天数</div></div>
+      <div class="stat"><div class="num">{{ formatTotalDays(stats.totalDays) }}</div><div class="label">总天数</div></div>
       <div class="stat"><div class="num">{{ stats.collegeIds?.length || 0 }}</div><div class="label">授权学院数</div></div>
     </div>
 
@@ -63,8 +69,15 @@ import { requestStatusLabel as statusLabel } from '../utils/leaveStatus'
 
 const range = ref([])
 const loading = ref(false)
+const error = ref(false)
 const exporting = ref(false)
 const stats = reactive({ total: 0, totalDays: 0, collegeIds: [], byStatus: [], byType: [], byClass: [] })
+
+/** 总天数：全天显示整数，半天折算后显示一位小数（如 0.5、1.5）。 */
+function formatTotalDays(v) {
+  if (v == null) return '—'
+  return Number.isInteger(v) ? String(v) : v.toFixed(1)
+}
 
 function params() {
   return {
@@ -75,9 +88,12 @@ function params() {
 
 async function load() {
   loading.value = true
+  error.value = false
   try {
     const res = await getStats(params())
     Object.assign(stats, res.data || {})
+  } catch (e) {
+    error.value = true
   } finally {
     loading.value = false
   }

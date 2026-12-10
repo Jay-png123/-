@@ -273,7 +273,7 @@ CREATE TABLE leave_request_revision (
     departure_time           DATETIME(3) NULL COMMENT '离校时间',
     planned_return_time      DATETIME(3) NULL COMMENT '计划返校时间',
     destination              VARCHAR(200) NULL COMMENT '外出地点/去向',
-    duration_days            INT UNSIGNED NOT NULL,
+    duration_days            DECIMAL(5, 1) NOT NULL,
     duration_policy_version  VARCHAR(40) NOT NULL,
     period_count             INT UNSIGNED NOT NULL,
     schedule_missing         TINYINT NOT NULL DEFAULT 0 COMMENT '课表数据缺失：1 表示未导入选课',
@@ -291,7 +291,7 @@ CREATE TABLE leave_request_revision (
     KEY idx_revision_college_submitted (college_id_snapshot, submitted_at, id),
     CONSTRAINT chk_revision_no CHECK (revision_no > 0),
     CONSTRAINT chk_revision_time CHECK (end_time >= start_time),
-    CONSTRAINT chk_revision_duration CHECK (duration_days >= 1),
+    CONSTRAINT chk_revision_duration CHECK (duration_days >= 0.5),
     CONSTRAINT fk_revision_request FOREIGN KEY (request_id)
         REFERENCES leave_request (id)
         ON DELETE RESTRICT ON UPDATE RESTRICT,

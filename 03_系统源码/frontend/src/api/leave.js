@@ -3,8 +3,8 @@ import request from './request'
 export const login = (data) => request.post('/auth/login', data)
 export const listTypes = () => request.get('/types')
 
-export const myRequests = () => request.get('/requests/mine')
-export const pendingRequests = () => request.get('/requests/pending')
+export const myRequests = (params) => request.get('/requests/mine', { params })
+export const pendingRequests = (params) => request.get('/requests/pending', { params })
 export const handledRequests = (params) => request.get('/requests/handled', { params })
 export const requestDetail = (id) => request.get(`/requests/${id}`)
 export const requestSteps = (id) => request.get(`/requests/${id}/steps`)

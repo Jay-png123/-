@@ -34,7 +34,9 @@
         </template>
       </el-table-column>
     </el-table>
-    <el-empty v-if="!loading && !data.items.length" description="你还没有处理过事项" :image-size="70" />
+    <el-empty v-if="!loading && error" description="加载失败，请点击重试" :image-size="70">
+      <el-button type="primary" plain @click="load">重新加载</el-button>
+    </el-empty>
     <el-pagination class="pager" layout="total, prev, pager, next" :total="data.total"
                    :page-size="data.pageSize" :current-page="data.page"
                    @current-change="onPage" />
@@ -48,6 +50,7 @@ import { fmtTime } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 
 const loading = ref(false)
+const error = ref(false)
 const data = reactive({ items: [], page: 1, pageSize: 15, total: 0 })
 
 const labels = {
@@ -63,9 +66,12 @@ const resultType = (row) => {
 
 async function load() {
   loading.value = true
+  error.value = false
   try {
     const res = await handledRequests({ page: data.page, pageSize: data.pageSize })
     Object.assign(data, res.data)
+  } catch (e) {
+    error.value = true
   } finally {
     loading.value = false
   }
@@ -82,5 +88,5 @@ onMounted(load)
 <style scoped>
 .bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
 .pager { margin-top: 16px; justify-content: flex-end; }
-.no { color: #909399; margin-left: 6px; font-size: 12px; }
+.no { color: #6b7789; margin-left: 6px; font-size: 12px; }
 </style>

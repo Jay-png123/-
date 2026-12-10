@@ -28,7 +28,17 @@ request.interceptors.response.use(
   },
   (error) => {
     const status = error.response?.status
-    if (status === 401) {
+    let message = error.response?.data?.message || error.message || '网络错误'
+    // blob 响应在错误时也可能是二进制流，尝试读出其中的 JSON 中文提示。
+    const data = error.response?.data
+    if (data instanceof Blob && data.type && data.type.includes('json')) {
+      data.text().then((text) => {
+        try {
+          const parsed = JSON.parse(text)
+          if (parsed?.message) ElMessage.error(parsed.message)
+        } catch (e) { /* 解析失败走兜底文案 */ }
+      }).catch(() => ElMessage.error(message))
+    } else if (status === 401) {
       localStorage.removeItem('token')
       localStorage.removeItem('user')
       ElMessage.error('登录已过期，请重新登录')
@@ -37,7 +47,7 @@ request.interceptors.response.use(
       ElMessage.warning('首次登录请先修改密码')
       window.location.href = '/profile'
     } else {
-      ElMessage.error(error.response?.data?.message || error.message || '网络错误')
+      ElMessage.error(message)
     }
     return Promise.reject(error)
   }

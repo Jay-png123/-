@@ -46,7 +46,7 @@ public class BadgeController {
         int archivable = 0;
         int notifications = 0;
         try {
-            pending = leaveService.pendingForTeacher(login).size();
+            pending = ((Number) leaveService.pendingForTeacher(login, 1, 1000).getOrDefault("total", 0)).intValue();
         } catch (Exception ignored) {
             // 学生没有审批待办；这里吞掉异常，不影响其他计数
         }

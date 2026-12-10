@@ -87,7 +87,8 @@
         </div>
         <div class="header-right">
           <el-badge :value="badges.notifications" :hidden="!badges.notifications" class="bell">
-            <el-icon class="bell-icon" @click="router.push('/notifications')"><Bell /></el-icon>
+            <el-icon class="bell-icon" role="button" tabindex="0" aria-label="通知" @click="router.push('/notifications')"
+              @keydown.enter="router.push('/notifications')"><Bell /></el-icon>
           </el-badge>
           <el-dropdown trigger="click" @command="onCommand">
             <span class="user-entry">
@@ -238,6 +239,11 @@ function onCommand(command) {
 .menu :deep(.el-menu-item:hover) {
   background: #f4f6fa;
   color: var(--app-text);
+}
+
+.menu :deep(.el-menu-item:focus-visible) {
+  outline: 2px solid var(--app-primary-2);
+  outline-offset: -2px;
 }
 
 .menu :deep(.el-menu-item.is-active) {

@@ -171,10 +171,10 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    void businessExceptionKeepsExistingHttp400AndBusinessCode() throws Exception {
-        // 既有约定保持不变：业务异常仍映射 HTTP 400，body 保留业务 code 与 message。
+    void businessExceptionKeepsBusinessCodeAndMapsHttpStatus() throws Exception {
+        // 409 业务冲突映射 HTTP 409，body 保留业务 code 与 message。
         mockMvc.perform(get("/test/business"))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value(409))
                 .andExpect(jsonPath("$.message").value("业务冲突占位"));
     }

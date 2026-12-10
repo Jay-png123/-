@@ -1,6 +1,14 @@
 <template>
   <el-card>
-    <el-table :data="list" stripe>
+    <el-table :data="list" stripe v-loading="loading">
+      <template #empty>
+        <el-result v-if="error" icon="error" title="加载失败" sub-title="网络或服务异常，请稍后重试">
+          <template #extra>
+            <el-button type="primary" plain @click="load">重新加载</el-button>
+          </template>
+        </el-result>
+        <el-empty v-else description="暂无待办事项" :image-size="70" />
+      </template>
       <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
       <el-table-column prop="typeName" label="假别" width="90" />
       <el-table-column label="请假时段" min-width="170">
@@ -95,9 +103,9 @@
       </el-form-item>
     </el-form>
     <template #footer>
-      <el-button type="success" :loading="submitting" @click="onApprove('APPROVE')">通过本级</el-button>
-      <el-button type="danger" :loading="submitting" @click="onApprove('REJECT')">驳回</el-button>
-      <el-button type="warning" :loading="submitting" @click="onApprove('RETURN')">退回补充</el-button>
+      <el-button type="success" :loading="actingAction === 'APPROVE'" @click="onApprove('APPROVE')">通过本级</el-button>
+      <el-button type="danger" :loading="actingAction === 'REJECT'" @click="onApprove('REJECT')">驳回</el-button>
+      <el-button type="warning" :loading="actingAction === 'RETURN'" @click="onApprove('RETURN')">退回补充</el-button>
     </template>
   </el-dialog>
 
@@ -113,14 +121,17 @@
 
 <script setup>
 import { ref, computed, onMounted, reactive } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { pendingRequests, requestDetail, requestSteps, approveRequest,
   listAttachments, fetchAttachmentBlob, previewAttachmentBlob } from '../api/leave'
 import { fmtTime, roleLabel } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
+import { PERIOD_SLOTS } from '../utils/periodSlots'
 import { saveBlob } from '../utils/download'
 
 const list = ref([])
+const loading = ref(false)
+const error = ref(false)
 const steps = ref([])
 const attachments = ref([])
 const dialog = ref(false)
@@ -128,6 +139,8 @@ const detail = ref(null)
 const comment = ref('')
 const currentId = ref(null)
 const submitting = ref(false)
+// 分动作记录当前提交的操作，避免三个按钮共用一个 loading 互相连带禁用。
+const actingAction = ref('')
 const preview = reactive({ visible: false, url: '', mime: '', name: '' })
 
 /** 当前轮次的节点；退回重提后上一轮节点作为历史展示。 */
@@ -143,14 +156,8 @@ const currentIndex = computed(() => {
 
 const actionLabels = { APPROVE: '已通过', REJECT: '已驳回', RETURN: '退回补充' }
 
-const periodSlots = {
-  MORNING: { label: '上午', range: '08:20–12:00' },
-  AFTERNOON: { label: '下午', range: '14:30–18:10' },
-  EVENING: { label: '晚上', range: '19:00–22:30' }
-}
-
 function slotText(row) {
-  const slot = periodSlots[row.periodSlot]
+  const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
   return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
 }
@@ -172,8 +179,16 @@ function stepType(s) {
 }
 
 async function load() {
-  const res = await pendingRequests()
-  list.value = res.data || []
+  loading.value = true
+  error.value = false
+  try {
+    const res = await pendingRequests({ page: 1, pageSize: 20 })
+    list.value = res.data?.items || []
+  } catch (e) {
+    error.value = true
+  } finally {
+    loading.value = false
+  }
 }
 onMounted(load)
 
@@ -223,7 +238,20 @@ async function onApprove(action) {
     ElMessage.warning('驳回或退回补充时请填写审批意见')
     return
   }
+  if (action === 'APPROVE') {
+    // 通过属于不可逆流转，先二次确认，避免单击误触直接进入下一级。
+    try {
+      await ElMessageBox.confirm('确认通过该请假申请？通过后将流转至下一审批节点。', '审批通过', {
+        type: 'info',
+        confirmButtonText: '确认通过',
+        cancelButtonText: '取消'
+      })
+    } catch (e) {
+      return
+    }
+  }
   submitting.value = true
+  actingAction.value = action
   try {
     await approveRequest(currentId.value, { action, comment: comment.value })
     const tips = {
@@ -237,6 +265,7 @@ async function onApprove(action) {
     window.dispatchEvent(new Event('badge:refresh'))
   } finally {
     submitting.value = false
+    actingAction.value = ''
   }
 }
 </script>
@@ -244,7 +273,7 @@ async function onApprove(action) {
 <style scoped>
 .chain { padding-left: 4px; margin: 8px 0 0; }
 .step-title { font-weight: 600; }
-.step-state { margin-left: 8px; font-size: 12px; color: #909399; }
+.step-state { margin-left: 8px; font-size: 12px; color: #6b7789; }
 .step-state.active { color: var(--app-primary); font-weight: 600; }
 .step-comment { font-size: 12px; color: #606266; margin-top: 2px; }
 .reason-tip { margin-top: 12px; }

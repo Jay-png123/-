@@ -5,11 +5,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
@@ -35,11 +38,36 @@ public class GlobalExceptionHandler {
     /** 500 通用提示：固定文案，不携带任何服务端内部信息。 */
     private static final String INTERNAL_ERROR_MESSAGE = "服务器内部错误，请稍后重试";
 
-    /** 业务异常：保持既有约定，HTTP 400，body 保留业务 code 与 message。 */
+    /**
+     * 业务异常：按业务 code 映射 HTTP 状态，body 保留业务 code 与 message。
+     * 401 未登录 / 403 无权限 / 409 资源冲突分别映射对应状态；其余业务校验码仍按 400。
+     */
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Result<Void>> handleBusiness(BusinessException ex) {
-        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+        HttpStatus status = switch (ex.getCode()) {
+            case 401 -> HttpStatus.UNAUTHORIZED;
+            case 403 -> HttpStatus.FORBIDDEN;
+            case 409 -> HttpStatus.CONFLICT;
+            default -> HttpStatus.BAD_REQUEST;
+        };
+        return ResponseEntity.status(status)
                 .body(Result.fail(ex.getCode(), ex.getMessage()));
+    }
+
+    /** 接口不存在：404 通用提示。 */
+    @ExceptionHandler({NoHandlerFoundException.class, NoResourceFoundException.class})
+    public ResponseEntity<Result<Void>> handleNotFound(Exception ex) {
+        log.warn("接口不存在: 路径={}", currentPath());
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Result.fail(404, "请求的接口不存在"));
+    }
+
+    /** 请求方法不被支持：405 通用提示。 */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Result<Void>> handleMethodNotSupported(HttpRequestMethodNotSupportedException ex) {
+        log.warn("请求方法不支持: 方法={}, 路径={}", ex.getMethod(), currentPath());
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(Result.fail(405, "请求方法不被支持"));
     }
 
     /** 参数校验失败（@Valid / 约束注解不通过）：400 通用提示，细节仅记服务端日志。 */

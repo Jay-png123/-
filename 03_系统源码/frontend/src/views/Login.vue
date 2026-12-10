@@ -12,7 +12,8 @@
 
         <el-form :model="form" label-position="top" @submit.prevent>
           <el-form-item label="账号">
-            <el-input v-model="form.username" size="large" placeholder="学号 / 工号" autocomplete="off" />
+            <el-input v-model="form.username" size="large" placeholder="学号 / 工号" autocomplete="off"
+                      @keyup.enter="onLogin" />
           </el-form-item>
           <el-form-item label="密码">
             <el-input v-model="form.password" size="large" type="password" show-password
@@ -96,7 +97,9 @@ async function onLogin() {
       return
     }
     ElMessage.success('登录成功')
-    router.push('/')
+    // 回跳登录前试图访问的地址；无 redirect 时回首页。
+    const redirect = router.currentRoute.value.query.redirect
+    router.push(typeof redirect === 'string' && redirect.startsWith('/') ? redirect : '/')
   } catch (e) {
     // 具体错误信息已由 axios 拦截器统一提示，这里只保证按钮恢复可用
   } finally {

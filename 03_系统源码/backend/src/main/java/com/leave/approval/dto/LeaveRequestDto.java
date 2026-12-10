@@ -40,6 +40,10 @@ public class LeaveRequestDto {
     /** 续假时关联的原申请ID，首次申请为空。 */
     private Long parentId;
 
+    /** 班次/时段：MORNING 上午 / AFTERNOON 下午 / EVENING 晚上；为空表示全天请假。单日单时段。 */
+    @Size(max = 10, message = "班次取值非法")
+    private String periodSlot;
+
     /** 课表节次数与课程名称由服务端按课表自动计算，该字段仅为兼容保留，传入值会被忽略。 */
     private Integer periodCount;
 
@@ -65,6 +69,8 @@ public class LeaveRequestDto {
     public void setDestination(String destination) { this.destination = destination; }
     public Long getParentId() { return parentId; }
     public void setParentId(Long parentId) { this.parentId = parentId; }
+    public String getPeriodSlot() { return periodSlot; }
+    public void setPeriodSlot(String periodSlot) { this.periodSlot = periodSlot; }
     public Integer getPeriodCount() { return periodCount; }
     public void setPeriodCount(Integer periodCount) { this.periodCount = periodCount; }
     public String getLeaveCourses() { return leaveCourses; }

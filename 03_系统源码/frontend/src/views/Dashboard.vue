@@ -109,7 +109,11 @@
         :key="c.key"
         class="overview-card"
         :class="`oc-${c.tone}`"
+        role="button"
+        tabindex="0"
+        :aria-label="c.label"
         @click="router.push(c.to)"
+        @keydown.enter="router.push(c.to)"
       >
         <div class="oc-icon"><el-icon><component :is="c.icon" /></el-icon></div>
         <div class="oc-body">
@@ -142,6 +146,7 @@ import { useUserStore } from '../store/user'
 import { checkInRequest, myRequests } from '../api/leave'
 import { getBadges } from '../api/profile'
 import { fmtTime, nowInput, roleLabel } from '../utils/format'
+import { PERIOD_SLOTS } from '../utils/periodSlots'
 
 const store = useUserStore()
 const router = useRouter()
@@ -165,7 +170,7 @@ async function load() {
   failed.value = false
   try {
     const res = await myRequests()
-    list.value = res.data || []
+    list.value = res.data?.items || []
   } catch (e) {
     // 具体错误信息由 axios 拦截器统一提示，这里只需要让页面能重试
     failed.value = true
@@ -212,14 +217,8 @@ function parseTime(value) {
   return Number.isNaN(ts) ? null : ts
 }
 
-const periodSlots = {
-  MORNING: { label: '上午', range: '08:20–12:00' },
-  AFTERNOON: { label: '下午', range: '14:30–18:10' },
-  EVENING: { label: '晚上', range: '19:00–22:30' }
-}
-
 function slotText(row) {
-  const slot = periodSlots[row.periodSlot]
+  const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
   return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
 }
@@ -386,7 +385,7 @@ async function submitCheckIn() {
   flex-direction: column;
   gap: 16px;
   --ink: var(--app-text);
-  --muted: #7d8a9c;
+  --muted: #6b7789;
   --line: #e9eef5;
 }
 
@@ -474,7 +473,7 @@ async function submitCheckIn() {
 .todo-top .no {
   margin-left: auto;
   font-size: 12px;
-  color: #b4becb;
+  color: #6b7789;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -507,14 +506,14 @@ async function submitCheckIn() {
 .s-pending { background: var(--app-warning-soft); }
 .s-pending .num { color: var(--app-warning); }
 .s-upcoming { background: #f4f4f5; }
-.s-upcoming .num { color: #909399; }
+.s-upcoming .num { color: #6b7789; }
 .s-onleave { background: var(--app-primary-soft); }
 .s-onleave .num { color: var(--app-primary); }
 .s-verifying { background: var(--app-success-soft); }
 .s-verifying .num { color: var(--app-success); }
 .empty-line { margin: 0; font-size: 13px; color: var(--muted); }
 
-.dialog-tip { margin: 0; font-size: 12px; color: var(--muted, #7d8a9c); }
+.dialog-tip { margin: 0; font-size: 12px; color: var(--muted, #6b7789); }
 
 /* ---------- 其他角色：统计卡与入口 ---------- */
 .overview-grid {

@@ -87,6 +87,9 @@ public class DormService {
     /** 我的楼栋下所有房间与住宿学生，并标注当天是否请假。 */
     public Map<String, Object> rooms(LoginUser login, String dateStr) {
         SysUser me = requireUser(login);
+        if (!scopeService.roleCodes(me.getId()).contains("DORM")) {
+            throw new BusinessException(403, "无权限访问查寝视图");
+        }
         LocalDate date = parseDate(dateStr);
         Set<String> buildings = scopeService.buildingsOf(me.getId());
 

@@ -30,7 +30,8 @@ const routes = [
       { path: 'admin', component: () => import('../views/Admin.vue'), meta: { title: '管理', roles: ['ADMIN'] } },
       { path: 'profile', component: () => import('../views/Profile.vue'), meta: { title: '个人中心' } }
     ]
-  }
+  },
+  { path: '/:pathMatch(.*)*', component: () => import('../views/NotFound.vue') }
 ]
 
 const router = createRouter({
@@ -40,7 +41,9 @@ const router = createRouter({
 
 router.beforeEach((to) => {
   const token = localStorage.getItem('token')
-  if (to.path !== '/login' && !token) return '/login'
+  if (to.path !== '/login' && !token) {
+    return { path: '/login', query: { redirect: to.fullPath } }
+  }
   if (to.path === '/login' && token) return '/'
   // 首次登录必须改密的账号，除个人中心外一律拦回改密
   const raw = localStorage.getItem('user')

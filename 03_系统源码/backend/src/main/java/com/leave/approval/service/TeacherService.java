@@ -78,6 +78,12 @@ public class TeacherService {
         return scopeService.enrich(me);
     }
 
+    private void requireRole(SysUser me, String roleCode) {
+        if (!scopeService.roleCodes(me.getId()).contains(roleCode)) {
+            throw new BusinessException(403, "无权限访问任课教师视图");
+        }
+    }
+
     private LocalDate parseDate(String dateStr) {
         if (dateStr == null || dateStr.isBlank()) {
             return LocalDate.now(clock);
@@ -92,6 +98,7 @@ public class TeacherService {
     /** 某天该教师的课程，以及每门课当天真正受影响的请假学生。 */
     public Map<String, Object> schedule(LoginUser login, String dateStr) {
         SysUser me = requireUser(login);
+        requireRole(me, "TEACHER");
         LocalDate date = parseDate(dateStr);
         int weekday = date.getDayOfWeek().getValue();
         int week = termCalendar.weekOf(date);

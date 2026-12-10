@@ -170,7 +170,12 @@ public class AdminService {
     }
 
     /** 审计日志可选的动作前缀，供前端下拉。 */
-    public List<String> auditActionOptions() {
+    public List<String> auditActionOptions(LoginUser login) {
+        requireAdmin(login);
+        return auditActionOptions0();
+    }
+
+    private List<String> auditActionOptions0() {
         return List.of("LEAVE_SUBMIT", "LEAVE_APPROVE", "LEAVE_REVOKE", "LEAVE_RESUBMIT",
                 "LEAVE_ARCHIVE", "CHECKIN_", "ATTACHMENT_");
     }

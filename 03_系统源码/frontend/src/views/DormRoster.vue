@@ -53,6 +53,10 @@
         </el-card>
       </el-col>
     </el-row>
+
+    <el-empty v-if="!loading && error" description="加载失败，请点击重试" :image-size="70">
+      <el-button type="primary" plain @click="load">重新加载</el-button>
+    </el-empty>
   </el-card>
 </template>
 
@@ -60,21 +64,19 @@
 import { computed, onMounted, ref } from 'vue'
 import { getDormRooms } from '../api/duty'
 import { fmtTime, nowInput } from '../utils/format'
+import { PERIOD_SLOTS } from '../utils/periodSlots'
 
 const loading = ref(false)
+const error = ref(false)
 const date = ref(nowInput().slice(0, 10))
 const rooms = ref([])
 const buildings = ref([])
 const onLeaveCount = ref(0)
-
-const periodSlots = {
-  MORNING: { label: '上午', range: '08:20–12:00' },
-  AFTERNOON: { label: '下午', range: '14:30–18:10' },
-  EVENING: { label: '晚上', range: '19:00–22:30' }
-}
+// 竞态防护：仅最后一次请求的结果可写入，旧请求返回后直接丢弃，避免日期与数据错配。
+let loadSeq = 0
 
 function slotText(row) {
-  const slot = periodSlots[row.periodSlot]
+  const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
   return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
 }
@@ -83,13 +85,19 @@ const occupants = computed(() => rooms.value.reduce((n, r) => n + (r.occupants?.
 
 async function load() {
   loading.value = true
+  error.value = false
+  const seq = ++loadSeq
   try {
     const res = await getDormRooms(date.value)
+    if (seq !== loadSeq) return
     rooms.value = res.data?.rooms || []
     buildings.value = res.data?.buildings || []
     onLeaveCount.value = res.data?.onLeaveCount || 0
+  } catch (e) {
+    if (seq !== loadSeq) return
+    error.value = true
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -98,7 +106,7 @@ onMounted(load)
 
 <style scoped>
 .bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
-.hint { color: #909399; font-size: 12px; }
+.hint { color: #6b7789; font-size: 12px; }
 .room-card { margin-top: 12px; }
 .room-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .room-name { font-size: 16px; font-weight: 600; }

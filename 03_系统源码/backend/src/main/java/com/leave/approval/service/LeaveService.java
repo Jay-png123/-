@@ -82,6 +82,8 @@ public class LeaveService {
     private static final DateTimeFormatter NO_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
     private static final String OFF_CAMPUS_YES = "YES";
     private static final String OFF_CAMPUS_NO = "NO";
+    /** 班次/时段：上午/下午/晚上；为空表示全天请假。仅支持单日单时段。 */
+    private static final Set<String> PERIOD_SLOTS = Set.of("MORNING", "AFTERNOON", "EVENING");
 
     private final LeaveRequestMapper requestMapper;
     private final LeaveRequestRevisionMapper revisionMapper;
@@ -165,13 +167,18 @@ public class LeaveService {
         if (dto.getEndTime().isBefore(dto.getStartTime())) {
             throw new BusinessException("结束时间不能早于开始时间");
         }
-        int days = naturalDays(dto.getStartTime(), dto.getEndTime());
+        double days = effectiveDays(dto.getStartTime(), dto.getEndTime(), dto.getPeriodSlot());
         if (days > 366) {
             throw new BusinessException(400, "请假时长超出系统限制（最多 366 个自然日）");
         }
         LocalDateTime start = dto.getStartTime();
         LocalDateTime end = dto.getEndTime();
+        // 服务端兜底：开始日期不得早于今天（Asia/Shanghai），与前端日期选择器口径一致。
+        if (start.toLocalDate().isBefore(LocalDate.now(clock))) {
+            throw new BusinessException(400, "开始日期不能早于今天");
+        }
         validateOffCampus(dto);
+        validatePeriodSlot(dto);
 
         LeaveType type = typeMapper.selectById(dto.getLeaveTypeId());
         if (type == null || !Integer.valueOf(1).equals(type.getEnabled())) {
@@ -261,6 +268,7 @@ public class LeaveService {
         rev.setEndTime(end);
         rev.setLeaveDate(start.toLocalDate());
         rev.setDurationDays(days);
+        rev.setPeriodSlot(dto.getPeriodSlot());
         rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
         applyOffCampus(rev, dto);
         PeriodSummary summary = summarizePeriods(me.getId(), start, end);
@@ -306,16 +314,26 @@ public class LeaveService {
 
     // ===================== 查询 =====================
 
-    /** 学生查看本人申请列表。 */
-    public List<Map<String, Object>> myRequests(LoginUser login) {
+    /** 学生查看本人申请列表（有界分页，默认 20 条）。 */
+    public Map<String, Object> myRequests(LoginUser login, Integer pageParam, Integer sizeParam) {
         SysUser me = requireCurrentUser(login);
+        int page = pageParam == null || pageParam < 1 ? 1 : pageParam;
+        int size = sizeParam == null || sizeParam < 1 ? 20 : Math.min(sizeParam, 100);
+        long total = requestMapper.selectCount(new LambdaQueryWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getStudentId, me.getId()));
         List<LeaveRequest> list = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
                 .eq(LeaveRequest::getStudentId, me.getId())
                 .orderByDesc(LeaveRequest::getCreatedAt)
-                .orderByDesc(LeaveRequest::getId));
+                .orderByDesc(LeaveRequest::getId)
+                .last("limit " + size + " offset " + ((long) (page - 1) * size)));
         List<Map<String, Object>> views = toViews(list, me);
         attachCheckInStatus(views);
-        return views;
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("items", views);
+        data.put("page", page);
+        data.put("pageSize", size);
+        data.put("total", total);
+        return data;
     }
 
     /**
@@ -356,16 +374,18 @@ public class LeaveService {
     }
 
     /** 审批人待办：当前节点未处理、角色与数据范围匹配、申请处于审批中。 */
-    public List<Map<String, Object>> pendingForTeacher(LoginUser login) {
+    public Map<String, Object> pendingForTeacher(LoginUser login, Integer pageParam, Integer sizeParam) {
         SysUser me = requireCurrentUser(login);
+        int page = pageParam == null || pageParam < 1 ? 1 : pageParam;
+        int size = sizeParam == null || sizeParam < 1 ? 20 : Math.min(sizeParam, 100);
         // 非审批角色（学生/任课教师/查寝/管理员等）直接返回，不触发全表扫描。
         Set<String> myRoles = scopeService.roleCodes(me.getId());
         if (myRoles.stream().noneMatch(APPROVER_ROLES::contains)) {
-            return List.of();
+            return pendingPage(List.of(), page, size);
         }
         List<ApprovalStep> openSteps = stepMapper.selectCurrentOpen();
         if (openSteps.isEmpty()) {
-            return List.of();
+            return pendingPage(List.of(), page, size);
         }
         Map<Long, List<ApprovalStep>> byRequest = new HashMap<>();
         for (ApprovalStep s : openSteps) {
@@ -389,7 +409,16 @@ public class LeaveService {
                 mine.add(req);
             }
         }
-        return toViews(mine, me);
+        return pendingPage(toViews(mine, me), page, size);
+    }
+
+    private Map<String, Object> pendingPage(List<Map<String, Object>> items, int page, int size) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("items", items);
+        data.put("page", page);
+        data.put("pageSize", size);
+        data.put("total", items.size());
+        return data;
     }
 
     /** 申请详情：本人、当前审批人、该班级辅导员或管理员可见。 */
@@ -437,13 +466,17 @@ public class LeaveService {
         if (dto.getEndTime().isBefore(dto.getStartTime())) {
             throw new BusinessException("结束时间不能早于开始时间");
         }
-        int days = naturalDays(dto.getStartTime(), dto.getEndTime());
+        double days = effectiveDays(dto.getStartTime(), dto.getEndTime(), dto.getPeriodSlot());
         if (days > 366) {
             throw new BusinessException(400, "请假时长超出系统限制（最多 366 个自然日）");
         }
         LocalDateTime start = dto.getStartTime();
         LocalDateTime end = dto.getEndTime();
+        if (start.toLocalDate().isBefore(LocalDate.now(clock))) {
+            throw new BusinessException(400, "开始日期不能早于今天");
+        }
         validateOffCampus(dto);
+        validatePeriodSlot(dto);
         LeaveType type = typeMapper.selectById(dto.getLeaveTypeId());
         if (type == null || !Integer.valueOf(1).equals(type.getEnabled())) {
             throw new BusinessException("假别不存在或已停用");
@@ -478,6 +511,7 @@ public class LeaveService {
         rev.setEndTime(end);
         rev.setLeaveDate(start.toLocalDate());
         rev.setDurationDays(days);
+        rev.setPeriodSlot(dto.getPeriodSlot());
         rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
         applyOffCampus(rev, dto);
         PeriodSummary summary = summarizePeriods(me.getId(), start, end);
@@ -1121,6 +1155,30 @@ public class LeaveService {
         return (int) (ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1);
     }
 
+    /**
+     * 有效请假时长：全天按自然日（含首尾）；单日单时段按 0.5 天。
+     * 审批链档位、时长统计、末级休学判定统一使用这一口径，避免前端/统计各自折算。
+     */
+    private double effectiveDays(LocalDateTime start, LocalDateTime end, String periodSlot) {
+        boolean halfDay = periodSlot != null && !periodSlot.isBlank();
+        return halfDay ? 0.5 : naturalDays(start, end);
+    }
+
+    /** 校验班次合法；非空班次必须是单日单时段（起止同日），空值归一为 null 表示全天。 */
+    private void validatePeriodSlot(LeaveRequestDto dto) {
+        String slot = dto.getPeriodSlot();
+        if (slot == null || slot.isBlank()) {
+            dto.setPeriodSlot(null);
+            return;
+        }
+        if (!PERIOD_SLOTS.contains(slot)) {
+            throw new BusinessException("请假时段取值非法");
+        }
+        if (!dto.getStartTime().toLocalDate().equals(dto.getEndTime().toLocalDate())) {
+            throw new BusinessException("单时段请假只能选择同一天的上午/下午/晚上");
+        }
+    }
+
     private void validateOffCampus(LeaveRequestDto dto) {
         boolean yes = OFF_CAMPUS_YES.equals(dto.getOffCampus());
         boolean no = OFF_CAMPUS_NO.equals(dto.getOffCampus());
@@ -1268,12 +1326,12 @@ public class LeaveService {
     }
 
     /** 命中当前时长区间的审批规则；区间按 min/max 与含边界标记判断。 */
-    private RouteChain routeChain(int days, Long leaveTypeId) {
+    private RouteChain routeChain(double days, Long leaveTypeId) {
         return routeChain(days, leaveTypeId, null);
     }
 
     /** 指定规则版本的路由；审批末级判定使用该申请节点快照的版本，避免规则更新后改变在途单结论。 */
-    private RouteChain routeChain(int days, Long leaveTypeId, Integer ruleSetVersion) {
+    private RouteChain routeChain(double days, Long leaveTypeId, Integer ruleSetVersion) {
         List<ApprovalRule> rules = effectiveRules(leaveTypeId, ruleSetVersion);
         // 逐级审批：把“起始时长已达到”的所有层级按由低到高排列，
         // 例如 10 天 = 辅导员 → 学院分管领导 → 院长 三级，而不是只选中某一级。
@@ -1314,7 +1372,7 @@ public class LeaveService {
     }
 
     /** 该层级的起始时长是否已达到（按 min_inclusive 决定是否含等号）。 */
-    private boolean lowerBoundReached(ApprovalRule rule, int days) {
+    private boolean lowerBoundReached(ApprovalRule rule, double days) {
         return Integer.valueOf(1).equals(rule.getMinInclusive())
                 ? days >= rule.getMinDays()
                 : days > rule.getMinDays();
@@ -1325,11 +1383,11 @@ public class LeaveService {
      * 后面还有节点 → 继续审批中；已是末级 → 超过最长区间转休学（REFERRED），否则通过（APPROVED）。
      * 包级可见，便于单元测试直接验证末级判定。
      */
-    String nextStatusAfterApprove(Integer durationDays, Long leaveTypeId, boolean hasNextStep) {
+    String nextStatusAfterApprove(Double durationDays, Long leaveTypeId, boolean hasNextStep) {
         return nextStatusAfterApprove(durationDays, leaveTypeId, hasNextStep, null);
     }
 
-    String nextStatusAfterApprove(Integer durationDays, Long leaveTypeId, boolean hasNextStep,
+    String nextStatusAfterApprove(Double durationDays, Long leaveTypeId, boolean hasNextStep,
                                   Integer ruleSetVersion) {
         if (hasNextStep) {
             return "PENDING";
@@ -1343,7 +1401,7 @@ public class LeaveService {
     private record RouteChain(List<ApprovalRule> tiers, boolean referral, String referralTarget) {
     }
 
-    private boolean inRange(ApprovalRule rule, int days) {
+    private boolean inRange(ApprovalRule rule, double days) {
         boolean minOk = Integer.valueOf(1).equals(rule.getMinInclusive())
                 ? days >= rule.getMinDays()
                 : days > rule.getMinDays();

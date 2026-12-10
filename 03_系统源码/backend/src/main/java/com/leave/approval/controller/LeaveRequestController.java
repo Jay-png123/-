@@ -34,16 +34,18 @@ public class LeaveRequestController {
         return Result.ok(leaveService.submit(user, dto));
     }
 
-    /** 我的申请。 */
+    /** 我的申请（有界分页）。 */
     @GetMapping("/mine")
-    public Result<List<Map<String, Object>>> mine() {
-        return Result.ok(leaveService.myRequests(userContext.current()));
+    public Result<Map<String, Object>> mine(@RequestParam(required = false) Integer page,
+                                            @RequestParam(required = false) Integer pageSize) {
+        return Result.ok(leaveService.myRequests(userContext.current(), page, pageSize));
     }
 
-    /** 教师待办。 */
+    /** 教师待办（有界分页）。 */
     @GetMapping("/pending")
-    public Result<List<Map<String, Object>>> pending() {
-        return Result.ok(leaveService.pendingForTeacher(userContext.current()));
+    public Result<Map<String, Object>> pending(@RequestParam(required = false) Integer page,
+                                              @RequestParam(required = false) Integer pageSize) {
+        return Result.ok(leaveService.pendingForTeacher(userContext.current(), page, pageSize));
     }
 
     /** 审批人已办列表。 */

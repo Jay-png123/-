@@ -352,21 +352,21 @@ class LeaveServiceTest {
     @DisplayName("R-11 末级判定：还有下一级时保持审批中")
     void keepsPendingWhenNextTierExists() {
         stubRules();
-        assertEquals("PENDING", service.nextStatusAfterApprove(10, 2L, true));
+        assertEquals("PENDING", service.nextStatusAfterApprove(10.0, 2L, true));
     }
 
     @Test
     @DisplayName("R-12 末级判定：42 天以内走完即通过")
     void approvesWhenChainFinished() {
         stubRules();
-        assertEquals("APPROVED", service.nextStatusAfterApprove(42, 2L, false));
+        assertEquals("APPROVED", service.nextStatusAfterApprove(42.0, 2L, false));
     }
 
     @Test
     @DisplayName("R-13 末级判定：超过 42 天走完转休学")
     void refersWhenChainFinishedOverLimit() {
         stubRules();
-        assertEquals("REFERRED", service.nextStatusAfterApprove(43, 2L, false));
+        assertEquals("REFERRED", service.nextStatusAfterApprove(43.0, 2L, false));
     }
     // ---------------- 退回后重新提交 ----------------
 
@@ -442,6 +442,29 @@ class LeaveServiceTest {
     void rejectsInvalidSlot() {
         stubRules();
         LeaveRequestDto d = dto("2026-12-15T18:00:00", "2026-12-15T09:00:00");
+        assertThrows(BusinessException.class,
+                () -> service.submit(login(1L), d));
+    }
+
+    @Test
+    @DisplayName("SLOT-01 单日上午时段：记录班次并走最低档审批")
+    void submitsMorningHalfDay() {
+        stubRules();
+        LeaveRequestDto d = dto("2026-12-15T08:20:00", "2026-12-15T12:00:00");
+        d.setPeriodSlot("MORNING");
+        service.submit(login(1L), d);
+        ArgumentCaptor<LeaveRequestRevision> captor = ArgumentCaptor.forClass(LeaveRequestRevision.class);
+        verify(revisionMapper).insert(captor.capture());
+        assertEquals("MORNING", captor.getValue().getPeriodSlot());
+        assertEquals(List.of("COUNSELOR"), capturedRoles());
+    }
+
+    @Test
+    @DisplayName("SLOT-02 时段请假跨天被拒绝")
+    void rejectsSlotAcrossDays() {
+        stubRules();
+        LeaveRequestDto d = dto("2026-12-15T08:20:00", "2026-12-16T12:00:00");
+        d.setPeriodSlot("MORNING");
         assertThrows(BusinessException.class,
                 () -> service.submit(login(1L), d));
     }
@@ -665,7 +688,8 @@ class LeaveServiceTest {
         record.setStudentConfirmedAt(LocalDateTime.of(2026, 12, 3, 10, 0));
         when(recordMapper.selectList(any())).thenReturn(List.of(record));
 
-        List<Map<String, Object>> views = service.myRequests(login(1L));
+        List<Map<String, Object>> views = service.myRequests(login(1L), 1, 20).get("items") instanceof List<?> v
+                ? (List<Map<String, Object>>) v : List.of();
 
         assertEquals(1, views.size());
         // 申请状态仍是休假中，销假进度必须单独带出，前端才能区分“待销假”和“待核验”
@@ -681,7 +705,8 @@ class LeaveServiceTest {
         when(requestMapper.selectList(any())).thenReturn(List.of(req));
         when(recordMapper.selectList(any())).thenReturn(List.of());
 
-        List<Map<String, Object>> views = service.myRequests(login(1L));
+        List<Map<String, Object>> views = service.myRequests(login(1L), 1, 20).get("items") instanceof List<?> v
+                ? (List<Map<String, Object>>) v : List.of();
 
         assertEquals(1, views.size());
         assertNull(views.get(0).get("checkInStatus"));

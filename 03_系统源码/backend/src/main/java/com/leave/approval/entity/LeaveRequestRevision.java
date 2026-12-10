@@ -32,7 +32,7 @@ public class LeaveRequestRevision {
     private LocalDate leaveDate;
     /** 班次：MORNING / AFTERNOON / EVENING。 */
     private String periodSlot;
-    private Integer durationDays;
+    private Double durationDays;
     private String durationPolicyVersion;
     private Integer periodCount;
     private Integer scheduleMissing;
@@ -82,8 +82,8 @@ public class LeaveRequestRevision {
     public void setLeaveDate(LocalDate leaveDate) { this.leaveDate = leaveDate; }
     public String getPeriodSlot() { return periodSlot; }
     public void setPeriodSlot(String periodSlot) { this.periodSlot = periodSlot; }
-    public Integer getDurationDays() { return durationDays; }
-    public void setDurationDays(Integer durationDays) { this.durationDays = durationDays; }
+    public Double getDurationDays() { return durationDays; }
+    public void setDurationDays(Double durationDays) { this.durationDays = durationDays; }
     public String getDurationPolicyVersion() { return durationPolicyVersion; }
     public void setDurationPolicyVersion(String durationPolicyVersion) { this.durationPolicyVersion = durationPolicyVersion; }
     public Integer getScheduleMissing() { return scheduleMissing; }

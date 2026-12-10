@@ -31,7 +31,9 @@
         </template>
       </el-table-column>
     </el-table>
-    <el-empty v-if="!loading && !items.length" description="当天职责班级内没有有效请假" :image-size="70" />
+    <el-empty v-if="!loading && error" description="加载失败，请点击重试" :image-size="70">
+      <el-button type="primary" plain @click="load">重新加载</el-button>
+    </el-empty>
   </el-card>
 </template>
 
@@ -40,15 +42,10 @@ import { onMounted, ref } from 'vue'
 import { getAttendanceLeaves } from '../api/duty'
 import { fmtTime, nowInput } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
-
-const periodSlots = {
-  MORNING: { label: '上午', range: '08:20–12:00' },
-  AFTERNOON: { label: '下午', range: '14:30–18:10' },
-  EVENING: { label: '晚上', range: '19:00–22:30' }
-}
+import { PERIOD_SLOTS } from '../utils/periodSlots'
 
 function slotText(row) {
-  const slot = periodSlots[row.periodSlot]
+  const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
   return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
 }
@@ -56,14 +53,23 @@ function slotText(row) {
 const date = ref(nowInput().slice(0, 10))
 const items = ref([])
 const loading = ref(false)
+const error = ref(false)
+// 竞态防护：仅最后一次请求的结果可写入，旧请求返回后直接丢弃，避免日期与数据错配。
+let loadSeq = 0
 
 async function load() {
   loading.value = true
+  error.value = false
+  const seq = ++loadSeq
   try {
     const res = await getAttendanceLeaves(date.value)
+    if (seq !== loadSeq) return
     items.value = res.data?.items || []
+  } catch (e) {
+    if (seq !== loadSeq) return
+    error.value = true
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 

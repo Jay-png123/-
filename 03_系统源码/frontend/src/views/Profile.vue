@@ -149,7 +149,7 @@ async function load() {
   info.value = res.data || {}
   if (isStudent.value) {
     try {
-      const list = (await myRequests()).data || []
+      const list = (await myRequests()).data?.items || []
       stats.pending = list.filter((r) => r.status === 'PENDING').length
       stats.approved = list.filter((r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)).length
       stats.completed = list.filter((r) => ['COMPLETED', 'ARCHIVED'].includes(r.status)).length
@@ -182,8 +182,12 @@ async function submit() {
 }
 
 onMounted(async () => {
-  await load()
-  if (forced.value) dialog.value = true
+  try {
+    await load()
+  } finally {
+    // 资料接口失败不阻断首登改密弹窗，避免 forced 账号被锁在空白页。
+    if (forced.value) dialog.value = true
+  }
 })
 </script>
 
@@ -196,16 +200,16 @@ onMounted(async () => {
 .who { flex: 1; }
 .name { font-size: 18px; font-weight: 600; }
 .role { margin-left: 8px; }
-.sub { color: #909399; font-size: 13px; margin-top: 4px; }
+.sub { color: #6b7789; font-size: 13px; margin-top: 4px; }
 .title { font-weight: 600; }
 .stats { display: flex; align-items: center; gap: 40px; }
 .stat { text-align: center; min-width: 72px; }
 .num { font-size: 26px; font-weight: 600; color: var(--app-primary); }
-.label { color: #909399; font-size: 13px; margin-top: 2px; }
+.label { color: #6b7789; font-size: 13px; margin-top: 2px; }
 .stat-actions { margin-left: auto; display: flex; gap: 8px; }
 .security-row { display: flex; align-items: center; justify-content: space-between; }
 .sec-title { font-size: 14px; color: #303133; }
-.sec-desc { font-size: 12px; color: #909399; margin-top: 4px; }
+.sec-desc { font-size: 12px; color: #6b7789; margin-top: 4px; }
 .row { display: flex; align-items: center; margin-bottom: 10px; }
 .row .label { width: 56px; color: #606266; font-size: 13px; }
 .tag { margin-right: 8px; }

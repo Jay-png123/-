@@ -3,7 +3,15 @@
     <div class="bar">
       <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
     </div>
-    <el-table :data="list" stripe>
+    <el-table :data="list" stripe v-loading="loading">
+      <template #empty>
+        <el-result v-if="error" icon="error" title="加载失败" sub-title="网络或服务异常，请稍后重试">
+          <template #extra>
+            <el-button type="primary" plain @click="load">重新加载</el-button>
+          </template>
+        </el-result>
+        <el-empty v-else description="还没有请假记录，点击右上角新建请假" :image-size="70" />
+      </template>
       <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
       <el-table-column prop="typeName" label="假别" width="90" />
       <el-table-column label="请假时段" min-width="170">
@@ -110,16 +118,20 @@
 </template>
 <script setup>
 import { computed, reactive, ref, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest,
   listAttachments, uploadAttachment, fetchAttachmentBlob, previewAttachmentBlob } from '../api/leave'
 import { fmtTime, nowInput, roleLabel } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
+import { PERIOD_SLOTS } from '../utils/periodSlots'
 import { saveBlob } from '../utils/download'
 
 const router = useRouter()
+const route = useRoute()
 const list = ref([])
+const loading = ref(false)
+const error = ref(false)
 const drawer = ref(false)
 const detail = ref(null)
 const steps = ref([])
@@ -132,14 +144,8 @@ const preview = reactive({ visible: false, url: '', mime: '', name: '' })
 
 const actionLabel = (a) => ({ APPROVE: '通过', REJECT: '驳回', RETURN: '退回补充' }[a] || '待处理')
 
-const periodSlots = {
-  MORNING: { label: '上午', range: '08:20–12:00' },
-  AFTERNOON: { label: '下午', range: '14:30–18:10' },
-  EVENING: { label: '晚上', range: '19:00–22:30' }
-}
-
 function slotText(row) {
-  const slot = periodSlots[row.periodSlot]
+  const slot = PERIOD_SLOTS[row.periodSlot]
   const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
   return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
 }
@@ -150,10 +156,26 @@ function formatDays(row) {
 }
 
 async function load() {
-  const res = await myRequests()
-  list.value = res.data || []
+  loading.value = true
+  error.value = false
+  try {
+    const res = await myRequests({ page: 1, pageSize: 20 })
+    list.value = res.data?.items || []
+  } catch (e) {
+    error.value = true
+  } finally {
+    loading.value = false
+  }
 }
-onMounted(load)
+onMounted(async () => {
+  await load()
+  // 从通知跳转过来时，自动打开对应单据的详情抽屉。
+  const qid = Number(route.query.id)
+  if (qid) {
+    const row = list.value.find((r) => r.id === qid)
+    if (row) openDetail(row)
+  }
+})
 
 const canRevoke = (r) => ['PENDING', 'APPROVED'].includes(r.status) && !started(r)
 const canCheckIn = (r) => r.offCampus === 'YES' && ['APPROVED', 'ON_LEAVE'].includes(r.status) && started(r) && !r.checkInStatus
@@ -232,7 +254,11 @@ function closePreview() {
 }
 
 async function onRevoke(row) {
-  await ElMessageBox.confirm('确认撤销该申请？', '提示', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm('确认撤销该申请？', '提示', { type: 'warning' })
+  } catch (e) {
+    return // 用户取消，不执行撤销
+  }
   await revokeRequest(row.id)
   ElMessage.success('已撤销')
   load()

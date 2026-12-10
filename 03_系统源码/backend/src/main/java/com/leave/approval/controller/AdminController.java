@@ -58,7 +58,7 @@ public class AdminController {
 
     @GetMapping("/audit-actions")
     public Result<List<String>> auditActions() {
-        return Result.ok(adminService.auditActionOptions());
+        return Result.ok(adminService.auditActionOptions(userContext.current()));
     }
 
     // ---------------- 账号 ----------------

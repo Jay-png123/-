@@ -26,7 +26,9 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-empty v-if="!loading && !list.length" description="暂无待核验的销假" :image-size="70" />
+        <el-empty v-if="!loading && error" description="加载失败，请点击重试" :image-size="70">
+          <el-button type="primary" plain @click="load">重新加载</el-button>
+        </el-empty>
         <el-pagination class="pagination" layout="total, prev, pager, next" :total="total"
                        :page-size="pageSize" :current-page="page" @current-change="onPageChange" />
       </el-tab-pane>
@@ -62,7 +64,9 @@
             </template>
           </el-table-column>
         </el-table>
-        <el-empty v-if="!loading2 && !overdueList.length" description="没有逾期未销假的记录" :image-size="70" />
+        <el-empty v-if="!loading2 && error2" description="加载失败，请点击重试" :image-size="70">
+          <el-button type="primary" plain @click="loadOverdue">重新加载</el-button>
+        </el-empty>
         <el-pagination class="pagination" layout="total, prev, pager, next" :total="overdueTotal"
                        :page-size="overduePageSize" :current-page="overduePage" @current-change="onOverduePage" />
       </el-tab-pane>
@@ -134,6 +138,8 @@ const list = ref([])
 const events = ref([])
 const loading = ref(false)
 const loading2 = ref(false)
+const error = ref(false)
+const error2 = ref(false)
 const verifying = ref(false)
 const page = ref(1)
 const pageSize = ref(20)
@@ -158,10 +164,13 @@ const form = ref({ result: '', verifiedReturnTime: null, note: '' })
 
 async function load() {
   loading.value = true
+  error.value = false
   try {
     const res = await checkInPending({ page: page.value, pageSize: pageSize.value })
     list.value = res.data?.items || []
     total.value = res.data?.total || 0
+  } catch (e) {
+    error.value = true
   } finally {
     loading.value = false
   }
@@ -169,10 +178,13 @@ async function load() {
 
 async function loadOverdue() {
   loading2.value = true
+  error2.value = false
   try {
     const res = await checkInOverdue({ page: overduePage.value, pageSize: overduePageSize.value })
     overdueList.value = res.data?.items || []
     overdueTotal.value = res.data?.total || 0
+  } catch (e) {
+    error2.value = true
   } finally {
     loading2.value = false
   }
@@ -247,6 +259,6 @@ onMounted(load)
 
 <style scoped>
 .pagination { margin-top: 16px; justify-content: flex-end; }
-.no { color: #909399; margin-left: 6px; font-size: 12px; }
-.muted { color: #909399; }
+.no { color: #6b7789; margin-left: 6px; font-size: 12px; }
+.muted { color: #6b7789; }
 </style>
