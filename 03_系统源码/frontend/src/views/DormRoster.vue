@@ -45,7 +45,7 @@
             </el-table-column>
             <el-table-column label="假别 / 时间" min-width="200">
               <template #default="{ row }">
-                <span v-if="row.onLeave">{{ row.typeName }}｜{{ fmtTime(row.startTime) }} ~ {{ fmtTime(row.endTime) }}</span>
+                <span v-if="row.onLeave">{{ row.typeName }}｜{{ slotText(row) }}</span>
                 <span v-else class="hint">—</span>
               </template>
             </el-table-column>
@@ -66,6 +66,18 @@ const date = ref(nowInput().slice(0, 10))
 const rooms = ref([])
 const buildings = ref([])
 const onLeaveCount = ref(0)
+
+const periodSlots = {
+  MORNING: { label: '上午', range: '08:20–12:00' },
+  AFTERNOON: { label: '下午', range: '14:30–18:10' },
+  EVENING: { label: '晚上', range: '19:00–22:30' }
+}
+
+function slotText(row) {
+  const slot = periodSlots[row.periodSlot]
+  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+}
 
 const occupants = computed(() => rooms.value.reduce((n, r) => n + (r.occupants?.length || 0), 0))
 

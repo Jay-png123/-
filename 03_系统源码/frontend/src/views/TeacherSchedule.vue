@@ -31,10 +31,12 @@
         <el-table-column prop="studentName" label="学生" width="110" />
         <el-table-column prop="studentNo" label="学号" width="130" />
         <el-table-column prop="typeName" label="假别" width="90" />
-        <el-table-column label="请假时间" min-width="260">
-          <template #default="{ row }">{{ fmtTime(row.startTime) }} ~ {{ fmtTime(row.endTime) }}</template>
+        <el-table-column label="请假时间" min-width="220">
+          <template #default="{ row }">{{ slotText(row) }}</template>
         </el-table-column>
-        <el-table-column prop="days" label="天数" width="80" />
+        <el-table-column label="时长" width="80">
+          <template #default="{ row }">{{ formatDays(row) }}</template>
+        </el-table-column>
         <el-table-column prop="requestNo" label="单号" min-width="180" show-overflow-tooltip />
       </el-table>
       <el-empty v-if="!c.leavingStudents.length" description="本课程当天无人请假" :image-size="60" />
@@ -54,6 +56,23 @@ const week = ref(0)
 
 const weekdays = ['', '一', '二', '三', '四', '五', '六', '日']
 const weekdayLabel = (n) => weekdays[n] || n
+
+const periodSlots = {
+  MORNING: { label: '上午', range: '08:20–12:00' },
+  AFTERNOON: { label: '下午', range: '14:30–18:10' },
+  EVENING: { label: '晚上', range: '19:00–22:30' }
+}
+
+function slotText(row) {
+  const slot = periodSlots[row.periodSlot]
+  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+}
+
+function formatDays(row) {
+  if (!row.periodSlot) return row.days == null ? '—' : `${row.days} 天`
+  return '0.5 天'
+}
 
 async function load() {
   loading.value = true

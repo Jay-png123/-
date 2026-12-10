@@ -11,13 +11,12 @@
           <el-table-column prop="studentName" label="学生" width="100" />
           <el-table-column prop="className" label="班级" width="150" />
           <el-table-column prop="typeName" label="假别" width="90" />
-          <el-table-column label="开始" width="150">
-            <template #default="{ row }">{{ fmtTime(row.startTime) }}</template>
+          <el-table-column label="请假时段" min-width="170">
+            <template #default="{ row }">{{ slotText(row) }}</template>
           </el-table-column>
-          <el-table-column label="结束" width="150">
-            <template #default="{ row }">{{ fmtTime(row.endTime) }}</template>
+          <el-table-column label="时长" width="80">
+            <template #default="{ row }">{{ formatDays(row) }}</template>
           </el-table-column>
-          <el-table-column prop="days" label="天数" width="70" />
           <el-table-column label="操作" width="110">
             <template #default="{ row }">
               <el-button link type="primary" @click="onArchive(row)">归档</el-button>
@@ -258,6 +257,23 @@ const action = ref('')
 const actions = ref([])
 const userKeyword = ref('')
 const range = ref([])
+
+const periodSlots = {
+  MORNING: { label: '上午', range: '08:20–12:00' },
+  AFTERNOON: { label: '下午', range: '14:30–18:10' },
+  EVENING: { label: '晚上', range: '19:00–22:30' }
+}
+
+function slotText(row) {
+  const slot = periodSlots[row.periodSlot]
+  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+}
+
+function formatDays(row) {
+  if (!row.periodSlot) return row.days == null ? '—' : `${row.days} 天`
+  return '0.5 天'
+}
 
 const archivable = reactive({ items: [], page: 1, pageSize: 10, total: 0 })
 const logs = reactive({ items: [], page: 1, pageSize: 15, total: 0 })

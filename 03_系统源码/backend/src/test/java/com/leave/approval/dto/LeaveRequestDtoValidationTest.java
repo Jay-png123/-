@@ -6,6 +6,7 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Set;
 
@@ -30,8 +31,9 @@ class LeaveRequestDtoValidationTest {
     private LeaveRequestDto validDto() {
         LeaveRequestDto dto = new LeaveRequestDto();
         dto.setLeaveTypeId(1L);
-        dto.setStartTime(LocalDateTime.now().plusDays(1));
-        dto.setEndTime(LocalDateTime.now().plusDays(2));
+        dto.setLeaveDate(LocalDate.now().plusDays(1));
+        dto.setPeriodSlot("MORNING");
+        dto.setOffCampus("NO");
         dto.setReason("虚构请假原因");
         return dto;
     }
@@ -66,12 +68,16 @@ class LeaveRequestDtoValidationTest {
     }
 
     @Test
-    void timeAndTypeAreRequired() {
+    void dateSlotAndTypeAreRequired() {
         LeaveRequestDto dto = validDto();
-        dto.setStartTime(null);
+        dto.setLeaveDate(null);
+        dto.setPeriodSlot(null);
+        dto.setOffCampus(null);
         dto.setLeaveTypeId(null);
         Set<ConstraintViolation<LeaveRequestDto>> violations = validator.validate(dto);
-        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("startTime")));
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("leaveDate")));
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("periodSlot")));
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("offCampus")));
         assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("leaveTypeId")));
     }
 }

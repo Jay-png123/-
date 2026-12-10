@@ -44,9 +44,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
-import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -78,6 +79,13 @@ public class LeaveService {
     private static final Set<String> APPROVER_ROLES =
             Set.of("COUNSELOR", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE");
     private static final DateTimeFormatter NO_FORMAT = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
+    /** 班次固定起止时间：上午 / 下午 / 晚上。 */
+    private static final Map<String, SlotWindow> PERIOD_SLOTS = Map.of(
+            "MORNING", new SlotWindow(LocalTime.of(8, 20), LocalTime.of(12, 0)),
+            "AFTERNOON", new SlotWindow(LocalTime.of(14, 30), LocalTime.of(18, 10)),
+            "EVENING", new SlotWindow(LocalTime.of(19, 0), LocalTime.of(22, 30)));
+    private static final String OFF_CAMPUS_YES = "YES";
+    private static final String OFF_CAMPUS_NO = "NO";
 
     private final LeaveRequestMapper requestMapper;
     private final LeaveRequestRevisionMapper revisionMapper;
@@ -155,13 +163,11 @@ public class LeaveService {
         if (!"STUDENT".equals(me.getRoleCode())) {
             throw new BusinessException(403, "仅学生可提交请假申请");
         }
-        if (dto.getEndTime().isBefore(dto.getStartTime())) {
-            throw new BusinessException("结束时间不能早于开始时间");
-        }
-        int days = naturalDays(dto.getStartTime(), dto.getEndTime());
-        if (days > 366) {
-            throw new BusinessException(400, "请假时长超出系统限制（最多 366 个自然日）");
-        }
+        SlotWindow slot = resolveSlot(dto);
+        LocalDateTime start = dto.getLeaveDate().atTime(slot.start());
+        LocalDateTime end = dto.getLeaveDate().atTime(slot.end());
+        validateOffCampus(dto);
+        int days = 1;
 
         LeaveType type = typeMapper.selectById(dto.getLeaveTypeId());
         if (type == null || !Integer.valueOf(1).equals(type.getEnabled())) {
@@ -188,7 +194,7 @@ public class LeaveService {
             if (!now().isBefore(parentRev.getEndTime())) {
                 throw new BusinessException(409, "原批准期限已届满，不能申请续假");
             }
-            if (dto.getStartTime().isBefore(parentRev.getEndTime())) {
+            if (start.isBefore(parentRev.getEndTime())) {
                 throw new BusinessException(400, "续假开始时间必须晚于原请假结束时间");
             }
             // 同一父单允许多次续假，但新续假不得与已有续假时段重叠。
@@ -200,8 +206,8 @@ public class LeaveService {
                 if (sr == null) {
                     continue;
                 }
-                boolean overlap = dto.getStartTime().isBefore(sr.getEndTime())
-                        && dto.getEndTime().isAfter(sr.getStartTime());
+                boolean overlap = start.isBefore(sr.getEndTime())
+                        && end.isAfter(sr.getStartTime());
                 if (overlap) {
                     throw new BusinessException(409, "续假时段与已有续假重叠");
                 }
@@ -219,7 +225,8 @@ public class LeaveService {
         OrgCollege college = orgCollegeMapper.selectById(org.getCollegeId());
         String collegeName = college == null ? "" : college.getName();
 
-        RouteChain chain = routeChain(days, type.getId());
+        int routeDays = dto.getPeriodCount() != null && dto.getPeriodCount() > 0 ? dto.getPeriodCount() : days;
+        RouteChain chain = routeChain(routeDays, type.getId());
         List<String> chainCodes = chain.tiers().stream()
                 .map(t -> roleCodeOf(t.getApproverRoleId()))
                 .toList();
@@ -247,12 +254,18 @@ public class LeaveService {
         rev.setLeaveTypeId(type.getId());
         rev.setLeaveTypeCodeSnapshot(type.getCode());
         rev.setLeaveTypeNameSnapshot(type.getName());
-        rev.setStartTime(dto.getStartTime());
-        rev.setEndTime(dto.getEndTime());
+        rev.setStartTime(start);
+        rev.setEndTime(end);
+        rev.setLeaveDate(dto.getLeaveDate());
+        rev.setPeriodSlot(dto.getPeriodSlot());
         rev.setDurationDays(days);
-        rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
-        PeriodSummary summary = summarizePeriods(me.getId(), dto.getStartTime(), dto.getEndTime());
-        rev.setPeriodCount(summary.periods());
+        rev.setDurationPolicyVersion("FIXED_SLOT_HALF_DAY_V1");
+        applyOffCampus(rev, dto);
+        PeriodSummary summary = summarizePeriods(me.getId(), start, end);
+        int periodCount = dto.getPeriodCount() != null && dto.getPeriodCount() > 0
+                ? dto.getPeriodCount()
+                : summary.periods();
+        rev.setPeriodCount(periodCount);
         rev.setLeaveCourses(summary.courseNames());
         rev.setScheduleMissing(summary.scheduleMissing() ? 1 : 0);
         ReasonCipherService.Ciphertext encrypted = requireCipher()
@@ -419,13 +432,11 @@ public class LeaveService {
             throw new BusinessException(409, "仅被退回补充的申请可重新提交");
         }
         LeaveRequestRevision previousRevision = revisionOf(req);
-        if (dto.getEndTime().isBefore(dto.getStartTime())) {
-            throw new BusinessException("结束时间不能早于开始时间");
-        }
-        int days = naturalDays(dto.getStartTime(), dto.getEndTime());
-        if (days > 366) {
-            throw new BusinessException(400, "请假时长超出系统限制（最多 366 个自然日）");
-        }
+        SlotWindow slot = resolveSlot(dto);
+        LocalDateTime start = dto.getLeaveDate().atTime(slot.start());
+        LocalDateTime end = dto.getLeaveDate().atTime(slot.end());
+        validateOffCampus(dto);
+        int days = 1;
         LeaveType type = typeMapper.selectById(dto.getLeaveTypeId());
         if (type == null || !Integer.valueOf(1).equals(type.getEnabled())) {
             throw new BusinessException("假别不存在或已停用");
@@ -439,7 +450,8 @@ public class LeaveService {
             throw new BusinessException(400, "当前账号的班级不存在");
         }
         OrgCollege college = orgCollegeMapper.selectById(org.getCollegeId());
-        RouteChain chain = routeChain(days, type.getId());
+        int routeDays = dto.getPeriodCount() != null && dto.getPeriodCount() > 0 ? dto.getPeriodCount() : days;
+        RouteChain chain = routeChain(routeDays, type.getId());
 
         int newRevisionNo = req.getCurrentRevisionNo() == null ? 1 : req.getCurrentRevisionNo() + 1;
         int newRoundNo = req.getCurrentRoundNo() == null ? 1 : req.getCurrentRoundNo() + 1;
@@ -456,12 +468,18 @@ public class LeaveService {
         rev.setLeaveTypeId(type.getId());
         rev.setLeaveTypeCodeSnapshot(type.getCode());
         rev.setLeaveTypeNameSnapshot(type.getName());
-        rev.setStartTime(dto.getStartTime());
-        rev.setEndTime(dto.getEndTime());
+        rev.setStartTime(start);
+        rev.setEndTime(end);
+        rev.setLeaveDate(dto.getLeaveDate());
+        rev.setPeriodSlot(dto.getPeriodSlot());
         rev.setDurationDays(days);
-        rev.setDurationPolicyVersion("NATURAL_DAY_INCLUSIVE_V1");
-        PeriodSummary summary = summarizePeriods(me.getId(), dto.getStartTime(), dto.getEndTime());
-        rev.setPeriodCount(summary.periods());
+        rev.setDurationPolicyVersion("FIXED_SLOT_HALF_DAY_V1");
+        applyOffCampus(rev, dto);
+        PeriodSummary summary = summarizePeriods(me.getId(), start, end);
+        int periodCount = dto.getPeriodCount() != null && dto.getPeriodCount() > 0
+                ? dto.getPeriodCount()
+                : summary.periods();
+        rev.setPeriodCount(periodCount);
         rev.setLeaveCourses(summary.courseNames());
         rev.setScheduleMissing(summary.scheduleMissing() ? 1 : 0);
         ReasonCipherService.Ciphertext encrypted = requireCipher()
@@ -677,19 +695,23 @@ public class LeaveService {
         if (!childRev.getEndTime().isAfter(parentRev.getEndTime())) {
             return;
         }
-        int newDays = naturalDays(parentRev.getStartTime(), childRev.getEndTime());
         PeriodSummary summary = summarizePeriods(parent.getStudentId(), parentRev.getStartTime(),
                 childRev.getEndTime());
         revisionMapper.update(null, new LambdaUpdateWrapper<LeaveRequestRevision>()
                 .eq(LeaveRequestRevision::getId, parentRev.getId())
                 .set(LeaveRequestRevision::getEndTime, childRev.getEndTime())
-                .set(LeaveRequestRevision::getDurationDays, newDays)
+                .set(LeaveRequestRevision::getLeaveDate, childRev.getLeaveDate())
+                .set(LeaveRequestRevision::getPeriodSlot, childRev.getPeriodSlot())
+                .set(LeaveRequestRevision::getOffCampus, childRev.getOffCampus())
+                .set(LeaveRequestRevision::getDepartureTime, childRev.getDepartureTime())
+                .set(LeaveRequestRevision::getPlannedReturnTime, childRev.getPlannedReturnTime())
+                .set(LeaveRequestRevision::getDestination, childRev.getDestination())
                 .set(LeaveRequestRevision::getPeriodCount, summary.periods())
                 .set(LeaveRequestRevision::getLeaveCourses, summary.courseNames())
                 .set(LeaveRequestRevision::getScheduleMissing, summary.scheduleMissing() ? 1 : 0));
         audit(operator, "LEAVE_RENEW_EXTEND", parentId, "SUCCESS",
                 "续假通过，原申请期限延长至 " + childRev.getEndTime().toLocalDate()
-                        + "（共 " + newDays + " 天）");
+                        + " " + slotLabel(childRev.getPeriodSlot()));
     }
 
     /** 定时任务调用：把已开始且尚未结束的已批准申请置为「休假中」。 */
@@ -778,6 +800,9 @@ public class LeaveService {
         LeaveRequestRevision rev = revisionOf(req);
         if (rev == null) {
             throw new BusinessException(409, "申请版本缺失，无法办理销假");
+        }
+        if (OFF_CAMPUS_NO.equals(rev.getOffCampus())) {
+            throw new BusinessException(409, "本次请假未离校，无需办理销假");
         }
         LocalDateTime reported = dto.getActualReturnTime();
         if (reported.isBefore(rev.getStartTime())) {
@@ -923,6 +948,9 @@ public class LeaveService {
         LeaveRequestRevision rev = revisionOf(req);
         if (rev == null) {
             throw new BusinessException(409, "申请版本缺失，无法核实");
+        }
+        if (OFF_CAMPUS_NO.equals(rev.getOffCampus())) {
+            throw new BusinessException(409, "本次请假未离校，无需办理销假");
         }
         if (!scopeService.isCounselorOf(me.getId(), rev.getClassIdSnapshot())) {
             throw new BusinessException(403, "仅该班级辅导员可核实");
@@ -1086,10 +1114,58 @@ public class LeaveService {
 
     // ===================== 内部：路由与视图 =====================
 
-    /** 自然日含首尾：同日为 1 天，周末与法定节假日不扣除。 */
-    private int naturalDays(LocalDateTime start, LocalDateTime end) {
-        return (int) (ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1);
+    private SlotWindow resolveSlot(LeaveRequestDto dto) {
+        if (dto.getLeaveDate() == null) {
+            throw new BusinessException("请假日期不能为空");
+        }
+        SlotWindow slot = PERIOD_SLOTS.get(dto.getPeriodSlot());
+        if (slot == null) {
+            throw new BusinessException("请假时段只能是上午、下午或晚上");
+        }
+        return slot;
     }
+
+    private void validateOffCampus(LeaveRequestDto dto) {
+        boolean yes = OFF_CAMPUS_YES.equals(dto.getOffCampus());
+        boolean no = OFF_CAMPUS_NO.equals(dto.getOffCampus());
+        if (!yes && !no) {
+            throw new BusinessException("请选择是否离校");
+        }
+        if (!yes) {
+            dto.setDepartureTime(null);
+            dto.setPlannedReturnTime(null);
+            dto.setDestination(null);
+            return;
+        }
+        if (dto.getDepartureTime() == null || dto.getPlannedReturnTime() == null) {
+            throw new BusinessException("离校时必须填写离校时间和返校时间");
+        }
+        if (dto.getPlannedReturnTime().isBefore(dto.getDepartureTime())) {
+            throw new BusinessException("返校时间不能早于离校时间");
+        }
+        if (dto.getDestination() == null || dto.getDestination().isBlank()) {
+            throw new BusinessException("离校时必须填写外出地点");
+        }
+    }
+
+    private void applyOffCampus(LeaveRequestRevision rev, LeaveRequestDto dto) {
+        rev.setOffCampus(dto.getOffCampus());
+        rev.setDepartureTime(dto.getDepartureTime());
+        rev.setPlannedReturnTime(dto.getPlannedReturnTime());
+        rev.setDestination(dto.getDestination());
+    }
+
+    private String slotLabel(String slot) {
+        return switch (slot == null ? "" : slot) {
+            case "MORNING" -> "上午";
+            case "AFTERNOON" -> "下午";
+            case "EVENING" -> "晚上";
+            default -> "未知时段";
+        };
+    }
+
+    /** 固定班次时间窗。 */
+    private record SlotWindow(LocalTime start, LocalTime end) { }
 
     private String limitText(String s, int max) {
         if (s == null || s.length() <= max) {
@@ -1377,10 +1453,17 @@ public class LeaveService {
             m.put("typeName", rev.getLeaveTypeNameSnapshot());
             m.put("startTime", rev.getStartTime());
             m.put("endTime", rev.getEndTime());
+            m.put("leaveDate", rev.getLeaveDate());
+            m.put("periodSlot", rev.getPeriodSlot());
+            m.put("periodSlotLabel", slotLabel(rev.getPeriodSlot()));
             m.put("days", rev.getDurationDays());
             m.put("periodCount", rev.getPeriodCount());
             m.put("scheduleMissing", rev.getScheduleMissing());
             m.put("leaveCourses", rev.getLeaveCourses());
+            m.put("offCampus", rev.getOffCampus());
+            m.put("departureTime", rev.getDepartureTime());
+            m.put("plannedReturnTime", rev.getPlannedReturnTime());
+            m.put("destination", rev.getDestination());
             m.put("reason", reasonVisible ? decryptReason(rev) : null);
         }
         m.put("rejectReason", rejectComment);

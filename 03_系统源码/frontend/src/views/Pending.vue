@@ -3,13 +3,12 @@
     <el-table :data="list" stripe>
       <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
       <el-table-column prop="typeName" label="假别" width="90" />
-      <el-table-column label="开始" width="150">
-        <template #default="{ row }">{{ fmtTime(row.startTime) }}</template>
+      <el-table-column label="请假时段" min-width="170">
+        <template #default="{ row }">{{ slotText(row) }}</template>
       </el-table-column>
-      <el-table-column label="结束" width="150">
-        <template #default="{ row }">{{ fmtTime(row.endTime) }}</template>
+      <el-table-column label="时长" width="80">
+        <template #default="{ row }">{{ formatDays(row) }}</template>
       </el-table-column>
-      <el-table-column prop="days" label="天数" width="70" />
       <el-table-column prop="className" label="申请班级" width="150" />
       <el-table-column label="状态" width="110">
         <template #default="{ row }">
@@ -29,9 +28,13 @@
       <el-descriptions-item label="单号">{{ detail.requestNo }}</el-descriptions-item>
       <el-descriptions-item label="申请学生">{{ detail.studentName }}（{{ detail.className }}）</el-descriptions-item>
       <el-descriptions-item label="假别">{{ detail.typeName }}</el-descriptions-item>
-      <el-descriptions-item label="开始">{{ fmtTime(detail.startTime) }}</el-descriptions-item>
-      <el-descriptions-item label="结束">{{ fmtTime(detail.endTime) }}</el-descriptions-item>
-      <el-descriptions-item label="天数（自然日）">{{ detail.days }}</el-descriptions-item>
+      <el-descriptions-item label="请假日期">{{ detail.leaveDate || detail.startTime?.slice(0, 10) || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="请假时段">{{ detail.periodSlotLabel || slotText(detail) }}</el-descriptions-item>
+      <el-descriptions-item label="时长">{{ formatDays(detail) }}</el-descriptions-item>
+      <el-descriptions-item label="是否离校">{{ detail.offCampus === 'YES' ? '离校' : '不离校' }}</el-descriptions-item>
+      <el-descriptions-item v-if="detail.offCampus === 'YES'" label="离校时间">{{ fmtTime(detail.departureTime) }}</el-descriptions-item>
+      <el-descriptions-item v-if="detail.offCampus === 'YES'" label="计划返校时间">{{ fmtTime(detail.plannedReturnTime) }}</el-descriptions-item>
+      <el-descriptions-item v-if="detail.offCampus === 'YES'" label="外出地点">{{ detail.destination || '—' }}</el-descriptions-item>
       <el-descriptions-item label="节数">
           {{ detail.periodCount == null ? '—' : detail.periodCount }}
           <el-tag v-if="detail.scheduleMissing === 1" type="warning" size="small" style="margin-left:6px">
@@ -140,6 +143,23 @@ const currentIndex = computed(() => {
 })
 
 const actionLabels = { APPROVE: '已通过', REJECT: '已驳回', RETURN: '退回补充' }
+
+const periodSlots = {
+  MORNING: { label: '上午', range: '08:20–12:00' },
+  AFTERNOON: { label: '下午', range: '14:30–18:10' },
+  EVENING: { label: '晚上', range: '19:00–22:30' }
+}
+
+function slotText(row) {
+  const slot = periodSlots[row.periodSlot]
+  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+}
+
+function formatDays(row) {
+  if (!row.periodSlot) return row.days == null ? '—' : `${row.days} 天`
+  return '0.5 天'
+}
 function stepState(s) {
   if (s.roundNo !== detail.value?.roundNo) {
     return s.action ? `上一轮：${actionLabels[s.action] || s.action}` : '上一轮未处理'

@@ -109,6 +109,12 @@ public class AdminService {
                 m.put("typeName", rev.getLeaveTypeNameSnapshot());
                 m.put("startTime", rev.getStartTime());
                 m.put("endTime", rev.getEndTime());
+                m.put("leaveDate", rev.getLeaveDate());
+                m.put("periodSlot", rev.getPeriodSlot());
+                m.put("offCampus", rev.getOffCampus());
+                m.put("departureTime", rev.getDepartureTime());
+                m.put("plannedReturnTime", rev.getPlannedReturnTime());
+                m.put("destination", rev.getDestination());
                 m.put("days", rev.getDurationDays());
             }
             items.add(m);

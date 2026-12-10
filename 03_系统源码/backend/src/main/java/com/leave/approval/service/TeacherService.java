@@ -279,6 +279,12 @@ public class TeacherService {
             info.put("typeName", rev.getLeaveTypeNameSnapshot());
             info.put("startTime", rev.getStartTime());
             info.put("endTime", rev.getEndTime());
+            info.put("leaveDate", rev.getLeaveDate());
+            info.put("periodSlot", rev.getPeriodSlot());
+            info.put("offCampus", rev.getOffCampus());
+            info.put("departureTime", rev.getDepartureTime());
+            info.put("plannedReturnTime", rev.getPlannedReturnTime());
+            info.put("destination", rev.getDestination());
             info.put("days", rev.getDurationDays());
             info.put("status", r.getStatus());
             result.putIfAbsent(r.getStudentId(), info);

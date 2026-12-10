@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.annotation.IdType;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -27,12 +28,21 @@ public class LeaveRequestRevision {
     private String leaveTypeNameSnapshot;
     private LocalDateTime startTime;
     private LocalDateTime endTime;
+    /** 请假日期（对齐页面选择的日历日）。 */
+    private LocalDate leaveDate;
+    /** 班次：MORNING / AFTERNOON / EVENING。 */
+    private String periodSlot;
     private Integer durationDays;
     private String durationPolicyVersion;
     private Integer periodCount;
     private Integer scheduleMissing;
     /** 请假课程（对齐学校请假单的“请假课程”栏，自由文本，可为空）。 */
     private String leaveCourses;
+    /** 是否离校：YES / NO。 */
+    private String offCampus;
+    private LocalDateTime departureTime;
+    private LocalDateTime plannedReturnTime;
+    private String destination;
     private byte[] reasonCiphertext;
     private byte[] reasonNonce;
     private String reasonKeyVersion;
@@ -68,6 +78,10 @@ public class LeaveRequestRevision {
     public void setStartTime(LocalDateTime startTime) { this.startTime = startTime; }
     public LocalDateTime getEndTime() { return endTime; }
     public void setEndTime(LocalDateTime endTime) { this.endTime = endTime; }
+    public LocalDate getLeaveDate() { return leaveDate; }
+    public void setLeaveDate(LocalDate leaveDate) { this.leaveDate = leaveDate; }
+    public String getPeriodSlot() { return periodSlot; }
+    public void setPeriodSlot(String periodSlot) { this.periodSlot = periodSlot; }
     public Integer getDurationDays() { return durationDays; }
     public void setDurationDays(Integer durationDays) { this.durationDays = durationDays; }
     public String getDurationPolicyVersion() { return durationPolicyVersion; }
@@ -79,6 +93,14 @@ public class LeaveRequestRevision {
     public void setPeriodCount(Integer periodCount) { this.periodCount = periodCount; }
     public String getLeaveCourses() { return leaveCourses; }
     public void setLeaveCourses(String leaveCourses) { this.leaveCourses = leaveCourses; }
+    public String getOffCampus() { return offCampus; }
+    public void setOffCampus(String offCampus) { this.offCampus = offCampus; }
+    public LocalDateTime getDepartureTime() { return departureTime; }
+    public void setDepartureTime(LocalDateTime departureTime) { this.departureTime = departureTime; }
+    public LocalDateTime getPlannedReturnTime() { return plannedReturnTime; }
+    public void setPlannedReturnTime(LocalDateTime plannedReturnTime) { this.plannedReturnTime = plannedReturnTime; }
+    public String getDestination() { return destination; }
+    public void setDestination(String destination) { this.destination = destination; }
     public byte[] getReasonCiphertext() { return reasonCiphertext; }
     public void setReasonCiphertext(byte[] reasonCiphertext) { this.reasonCiphertext = reasonCiphertext; }
     public byte[] getReasonNonce() { return reasonNonce; }

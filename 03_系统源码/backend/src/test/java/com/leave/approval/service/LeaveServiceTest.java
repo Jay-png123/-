@@ -42,6 +42,7 @@ import org.springframework.beans.factory.ObjectProvider;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.List;
@@ -231,10 +232,21 @@ class LeaveServiceTest {
     private LeaveRequestDto dto(String start, String end) {
         LeaveRequestDto d = new LeaveRequestDto();
         d.setLeaveTypeId(2L);
-        d.setStartTime(LocalDateTime.parse(start));
-        d.setEndTime(LocalDateTime.parse(end));
+        d.setLeaveDate(LocalDate.parse(start.substring(0, 10)));
+        d.setPeriodSlot("MORNING");
+        d.setOffCampus("NO");
         d.setReason("测试原因");
         d.setPeriodCount(0);
+        return d;
+    }
+
+    /** 保留旧的起止参数语义：测试用天数直接作为路由时长传入。 */
+    private LeaveRequestDto dtoByDays(String start, String end) {
+        LeaveRequestDto d = dto(start, end);
+        LocalDate startDate = LocalDate.parse(start.substring(0, 10));
+        LocalDate endDate = LocalDate.parse(end.substring(0, 10));
+        long days = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
+        d.setPeriodCount((int) Math.max(1, days));
         return d;
     }
 
@@ -266,7 +278,7 @@ class LeaveServiceTest {
     @DisplayName("R-02 3 天 → 仅辅导员一级")
     void routeThreeDaysToCounselor() {
         stubRules();
-        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-17T18:00:00"));
+        service.submit(login(1L), dtoByDays("2026-12-15T09:00:00", "2026-12-17T18:00:00"));
         assertEquals(List.of("COUNSELOR"), capturedRoles());
     }
 
@@ -274,7 +286,7 @@ class LeaveServiceTest {
     @DisplayName("R-03 4 天 → 辅导员 → 学院分管领导")
     void routeFourDaysTwoTiers() {
         stubRules();
-        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
+        service.submit(login(1L), dtoByDays("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER"), capturedRoles());
     }
 
@@ -282,7 +294,7 @@ class LeaveServiceTest {
     @DisplayName("R-04 7 天 → 辅导员 → 学院分管领导")
     void routeSevenDaysTwoTiers() {
         stubRules();
-        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-21T18:00:00"));
+        service.submit(login(1L), dtoByDays("2026-12-15T09:00:00", "2026-12-21T18:00:00"));
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER"), capturedRoles());
     }
 
@@ -290,7 +302,7 @@ class LeaveServiceTest {
     @DisplayName("R-05 8 天 → 辅导员 → 学院分管领导 → 院长")
     void routeEightDaysThreeTiers() {
         stubRules();
-        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-22T18:00:00"));
+        service.submit(login(1L), dtoByDays("2026-12-15T09:00:00", "2026-12-22T18:00:00"));
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN"), capturedRoles());
     }
 
@@ -298,7 +310,7 @@ class LeaveServiceTest {
     @DisplayName("R-06 14 天 → 三级，末级为院长")
     void routeFourteenDaysThreeTiers() {
         stubRules();
-        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-28T18:00:00"));
+        service.submit(login(1L), dtoByDays("2026-12-15T09:00:00", "2026-12-28T18:00:00"));
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN"), capturedRoles());
     }
 
@@ -306,7 +318,7 @@ class LeaveServiceTest {
     @DisplayName("R-07 15 天 → 四级，末级为党政联席会")
     void routeFifteenDaysFourTiers() {
         stubRules();
-        service.submit(login(1L), dto("2026-12-15T09:00:00", "2026-12-29T18:00:00"));
+        service.submit(login(1L), dtoByDays("2026-12-15T09:00:00", "2026-12-29T18:00:00"));
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE"), capturedRoles());
     }
 
@@ -314,7 +326,7 @@ class LeaveServiceTest {
     @DisplayName("R-08 42 天 → 四级，末级为党政联席会")
     void routeFortyTwoDaysFourTiers() {
         stubRules();
-        service.submit(login(1L), dto("2026-12-15T09:00:00", "2027-01-25T18:00:00"));
+        service.submit(login(1L), dtoByDays("2026-12-15T09:00:00", "2027-01-25T18:00:00"));
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE"), capturedRoles());
     }
 
@@ -322,7 +334,7 @@ class LeaveServiceTest {
     @DisplayName("R-09 43 天 → 仍走完四级，末级通过后转休学")
     void routeFortyThreeDaysStillRunsFullChain() {
         stubRules();
-        service.submit(login(1L), dto("2026-12-15T09:00:00", "2027-01-26T18:00:00"));
+        service.submit(login(1L), dtoByDays("2026-12-15T09:00:00", "2027-01-26T18:00:00"));
         List<ApprovalStep> steps = capturedSteps();
         assertEquals(4, steps.size());
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE"), capturedRoles());
@@ -382,7 +394,7 @@ class LeaveServiceTest {
         returnedRequest();
         when(requestMapper.update(any(), any())).thenReturn(1);
 
-        service.resubmit(login(1L), 100L, dto("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
+        service.resubmit(login(1L), 100L, dtoByDays("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
 
         ArgumentCaptor<LeaveRequestRevision> revCaptor = ArgumentCaptor.forClass(LeaveRequestRevision.class);
         verify(revisionMapper).insert(revCaptor.capture());
@@ -424,17 +436,19 @@ class LeaveServiceTest {
         stubRules();
         returnedRequest();
         when(requestMapper.update(any(), any())).thenReturn(1);
-        service.resubmit(login(1L), 100L, dto("2026-12-15T09:00:00", "2026-12-22T18:00:00"));
+        service.resubmit(login(1L), 100L, dtoByDays("2026-12-15T09:00:00", "2026-12-22T18:00:00"));
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN"), capturedRoles());
     }
     // ---------------- 提交校验 ----------------
 
     @Test
-    @DisplayName("S-01 结束早于开始被拒绝")
-    void rejectsEndBeforeStart() {
+    @DisplayName("S-01 未选择有效时段被拒绝")
+    void rejectsInvalidSlot() {
         stubRules();
+        LeaveRequestDto d = dto("2026-12-15T09:00:00", "2026-12-15T18:00:00");
+        d.setPeriodSlot("INVALID");
         assertThrows(BusinessException.class,
-                () -> service.submit(login(1L), dto("2026-12-17T09:00:00", "2026-12-15T18:00:00")));
+                () -> service.submit(login(1L), d));
     }
 
     @Test

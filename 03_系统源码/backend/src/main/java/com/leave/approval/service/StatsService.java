@@ -31,6 +31,7 @@ public class StatsService {
 
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+    private static final String OFF_CAMPUS_YES = "YES";
 
     private final LeaveRequestMapper requestMapper;
     private final LeaveRequestRevisionMapper revisionMapper;
@@ -161,16 +162,20 @@ public class StatsService {
         Map<Long, LeaveRequestRevision> revs = revisionsOf(requests);
         auditExport(login, from, to, requests.size(), collegeIds);
         StringBuilder sb = new StringBuilder();
-        sb.append("单号\t学生\t班级\t假别\t开始时间\t结束时间\t天数\t状态\n");
+        sb.append("单号\t学生\t班级\t假别\t请假日期\t班次\t离校/不离校\t离校时间\t计划返校时间\t外出地点\t时长\t状态\n");
         for (LeaveRequest r : requests) {
             LeaveRequestRevision rev = revs.get(r.getId());
             sb.append(csvSafe(r.getRequestNo())).append('\t');
             sb.append(rev == null ? "" : csvSafe(rev.getStudentNameSnapshot())).append('\t');
             sb.append(rev == null ? "" : csvSafe(rev.getClassNameSnapshot())).append('\t');
             sb.append(rev == null ? "" : csvSafe(rev.getLeaveTypeNameSnapshot())).append('\t');
-            sb.append(rev == null ? "" : rev.getStartTime().format(TIME)).append('\t');
-            sb.append(rev == null ? "" : rev.getEndTime().format(TIME)).append('\t');
-            sb.append(rev == null || rev.getDurationDays() == null ? "" : rev.getDurationDays()).append('\t');
+            sb.append(rev == null || rev.getLeaveDate() == null ? "" : rev.getLeaveDate()).append('\t');
+            sb.append(rev == null ? "" : csvSafe(rev.getPeriodSlot())).append('\t');
+            sb.append(rev == null ? "" : (OFF_CAMPUS_YES.equals(rev.getOffCampus()) ? "离校" : "不离校")).append('\t');
+            sb.append(rev == null || rev.getDepartureTime() == null ? "" : rev.getDepartureTime().format(TIME)).append('\t');
+            sb.append(rev == null || rev.getPlannedReturnTime() == null ? "" : rev.getPlannedReturnTime().format(TIME)).append('\t');
+            sb.append(rev == null ? "" : csvSafe(rev.getDestination())).append('\t');
+            sb.append(rev == null || rev.getPeriodSlot() == null ? "" : "0.5 天").append('\t');
             sb.append(csvSafe(r.getStatus())).append('\n');
         }
         return sb.toString();

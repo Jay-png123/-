@@ -40,13 +40,13 @@
               <span class="type">{{ r.typeName || '请假' }}</span>
               <span class="no">{{ r.requestNo }}</span>
             </div>
-            <p class="when">{{ fmtTime(r.startTime) }} → {{ fmtTime(r.endTime) }}</p>
+            <p class="when">{{ slotText(r) }}</p>
             <p class="hint" :title="hintOf(r)">{{ hintOf(r) }}</p>
             <div class="ops">
               <el-button v-if="r.status === 'RETURNED'" type="primary" size="small" @click="onResubmit(r)">
                 修改并重新提交
               </el-button>
-              <el-button v-else type="primary" size="small" @click="openCheckIn(r)">确认返校</el-button>
+              <el-button v-else-if="r.offCampus === 'YES'" type="primary" size="small" @click="openCheckIn(r)">确认返校</el-button>
               <el-button link size="small" @click="router.push('/my')">查看详情</el-button>
             </div>
           </article>
@@ -210,6 +210,18 @@ function parseTime(value) {
   if (!value) return null
   const ts = new Date(String(value).replace(' ', 'T')).getTime()
   return Number.isNaN(ts) ? null : ts
+}
+
+const periodSlots = {
+  MORNING: { label: '上午', range: '08:20–12:00' },
+  AFTERNOON: { label: '下午', range: '14:30–18:10' },
+  EVENING: { label: '晚上', range: '19:00–22:30' }
+}
+
+function slotText(row) {
+  const slot = periodSlots[row.periodSlot]
+  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
 }
 
 const ended = (r) => {

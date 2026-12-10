@@ -22,11 +22,8 @@
       <el-table-column prop="studentNo" label="学号" width="130" />
       <el-table-column prop="className" label="班级" width="150" />
       <el-table-column prop="leaveTypeName" label="假别" width="90" />
-      <el-table-column label="开始" width="160">
-        <template #default="{ row }">{{ fmtTime(row.startTime) }}</template>
-      </el-table-column>
-      <el-table-column label="结束" width="160">
-        <template #default="{ row }">{{ fmtTime(row.endTime) }}</template>
+      <el-table-column label="请假时段" min-width="180">
+        <template #default="{ row }">{{ slotText(row) }}</template>
       </el-table-column>
       <el-table-column label="状态" width="110">
         <template #default="{ row }">
@@ -43,6 +40,18 @@ import { onMounted, ref } from 'vue'
 import { getAttendanceLeaves } from '../api/duty'
 import { fmtTime, nowInput } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
+
+const periodSlots = {
+  MORNING: { label: '上午', range: '08:20–12:00' },
+  AFTERNOON: { label: '下午', range: '14:30–18:10' },
+  EVENING: { label: '晚上', range: '19:00–22:30' }
+}
+
+function slotText(row) {
+  const slot = periodSlots[row.periodSlot]
+  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+}
 
 const date = ref(nowInput().slice(0, 10))
 const items = ref([])

@@ -35,27 +35,65 @@
           <el-option
             v-for="r in renewable"
             :key="r.id"
-            :label="`${r.requestNo}（${r.typeName} ${fmtTime(r.startTime)} ~ ${fmtTime(r.endTime)}）`"
+            :label="`${r.requestNo}（${r.typeName} ${slotText(r)}）`"
             :value="r.id"
           />
         </el-select>
         <div v-if="isRenew && !renewable.length" class="tip">暂无可续期的已批准请假单</div>
       </el-form-item>
 
-      <el-form-item label="请假时间">
+      <el-form-item label="请假日期">
         <el-date-picker
-          v-model="range"
-          type="datetimerange"
-          range-separator="至"
-          start-placeholder="开始时间"
-          end-placeholder="结束时间"
-          value-format="YYYY-MM-DDTHH:mm:ss"
+          v-model="form.leaveDate"
+          type="date"
+          placeholder="选择请假日期"
+          value-format="YYYY-MM-DD"
           style="width:100%"
         />
-        <div class="tip">
-          共计 <b>{{ days ?? '—' }}</b> 天（自然日含首尾，周末与法定节假日照计）
-        </div>
       </el-form-item>
+
+      <el-form-item label="请假时段">
+        <el-radio-group v-model="form.periodSlot">
+          <el-radio v-for="slot in periodSlots" :key="slot.value" :value="slot.value">
+            {{ slot.label }}（{{ slot.range }}）
+          </el-radio>
+        </el-radio-group>
+        <div class="tip">当前班次折算 0.5 天</div>
+      </el-form-item>
+
+      <el-form-item label="是否离校">
+        <el-radio-group v-model="form.offCampus">
+          <el-radio value="NO">不离校</el-radio>
+          <el-radio value="YES">离校</el-radio>
+        </el-radio-group>
+      </el-form-item>
+
+      <template v-if="form.offCampus === 'YES'">
+        <el-form-item label="离校时间">
+          <el-date-picker
+            v-model="form.departureTime"
+            type="datetime"
+            placeholder="选择离校时间"
+            value-format="YYYY-MM-DDTHH:mm:ss"
+            style="width:100%"
+          />
+        </el-form-item>
+
+        <el-form-item label="返校时间">
+          <el-date-picker
+            v-model="form.plannedReturnTime"
+            type="datetime"
+            placeholder="选择计划返校时间"
+            value-format="YYYY-MM-DDTHH:mm:ss"
+            style="width:100%"
+          />
+        </el-form-item>
+
+        <el-form-item label="外出地点">
+          <el-input v-model="form.destination" maxlength="200" show-word-limit
+                    placeholder="请填写外出地点/去向" />
+        </el-form-item>
+      </template>
 
       <el-form-item label="请假理由">
         <el-input v-model="form.reason" type="textarea" :rows="4" maxlength="500" show-word-limit
@@ -107,16 +145,27 @@ const user = computed(() => store.user)
 
 const types = ref([])
 const mine = ref([])
-const range = ref([])
 const isRenew = ref(false)
 const loading = ref(false)
 const form = reactive({
   leaveTypeId: null,
+  leaveDate: '',
+  periodSlot: '',
+  offCampus: 'NO',
+  departureTime: '',
+  plannedReturnTime: '',
+  destination: '',
   reason: '',
   parentId: null
 })
 /** 待上传的证明材料（先提交申请拿到 ID，再逐个上传到该申请）。 */
 const files = ref([])
+
+const periodSlots = [
+  { value: 'MORNING', label: '上午', range: '08:20–12:00' },
+  { value: 'AFTERNOON', label: '下午', range: '14:30–18:10' },
+  { value: 'EVENING', label: '晚上', range: '19:00–22:30' }
+]
 
 /** 病假需要附诊断证明（与学校请假单注 1 一致）。 */
 const needAttachment = computed(() => {
@@ -127,16 +176,11 @@ const needAttachment = computed(() => {
 /** 只有本人已批准/休假中的单可以续假。 */
 const renewable = computed(() => mine.value.filter((r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)))
 
-/** 自然日含首尾：与后端计算口径一致，仅用于即时预览。 */
-const days = computed(() => {
-  if (!range.value?.length) return null
-  const [s, e] = range.value
-  if (!s || !e || e < s) return null
-  const d0 = new Date(s.slice(0, 10))
-  const d1 = new Date(e.slice(0, 10))
-  if (Number.isNaN(d0.getTime()) || Number.isNaN(d1.getTime())) return null
-  return Math.round((d1 - d0) / 86400000) + 1
-})
+function slotText(row) {
+  const slot = periodSlots.find((x) => x.value === row.periodSlot)
+  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
+  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+}
 
 onMounted(async () => {
   const res = await listTypes()
@@ -158,15 +202,26 @@ onMounted(async () => {
     // 用当前版本内容回填，学生在此基础上修改
     const detail = (await requestDetail(resubmitId)).data
     form.leaveTypeId = detail.leaveTypeId
+    form.leaveDate = detail.leaveDate || detail.startTime?.slice(0, 10) || ''
+    form.periodSlot = detail.periodSlot || ''
+    form.offCampus = detail.offCampus || 'NO'
+    form.departureTime = detail.departureTime || ''
+    form.plannedReturnTime = detail.plannedReturnTime || ''
+    form.destination = detail.destination || ''
     form.reason = detail.reason || ''
-    if (detail.startTime && detail.endTime) range.value = [detail.startTime, detail.endTime]
   }
 })
 
 async function onSubmit() {
   if (!form.leaveTypeId) return ElMessage.warning('请选择请假类别')
-  if (!range.value?.length) return ElMessage.warning('请选择请假时间')
-  if (range.value[1] < range.value[0]) return ElMessage.warning('结束时间不能早于开始时间')
+  if (!form.leaveDate) return ElMessage.warning('请选择请假日期')
+  if (!form.periodSlot) return ElMessage.warning('请选择请假时段')
+  if (!form.offCampus) return ElMessage.warning('请选择是否离校')
+  if (form.offCampus === 'YES') {
+    if (!form.departureTime || !form.plannedReturnTime) return ElMessage.warning('请填写离校时间和返校时间')
+    if (form.plannedReturnTime < form.departureTime) return ElMessage.warning('返校时间不能早于离校时间')
+    if (!form.destination.trim()) return ElMessage.warning('请填写外出地点')
+  }
   if (form.reason.trim() === '') return ElMessage.warning('请填写请假理由')
   if (!isResubmit.value && needAttachment.value && !files.value.length) {
     return ElMessage.warning('病假须上传诊断证明')
@@ -177,8 +232,12 @@ async function onSubmit() {
   try {
     const payload = {
       leaveTypeId: form.leaveTypeId,
-      startTime: range.value[0],
-      endTime: range.value[1],
+      leaveDate: form.leaveDate,
+      periodSlot: form.periodSlot,
+      offCampus: form.offCampus,
+      departureTime: form.offCampus === 'YES' ? form.departureTime : null,
+      plannedReturnTime: form.offCampus === 'YES' ? form.plannedReturnTime : null,
+      destination: form.offCampus === 'YES' ? form.destination.trim() : null,
       reason: form.reason,
       parentId: !isResubmit.value && isRenew.value ? form.parentId : null
     }
