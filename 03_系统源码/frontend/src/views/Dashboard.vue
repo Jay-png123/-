@@ -93,16 +93,45 @@
     </el-dialog>
   </div>
 
-  <!-- 审批等其他角色：首页暂时只保留入口，红点数量在侧边菜单上 -->
-  <el-card v-else>
-    <h3 class="plain-hello">你好</h3>
-    <el-space wrap>
-      <el-button v-if="isApprover" type="primary" @click="router.push('/pending')">审批待办</el-button>
-      <el-button v-if="isCounselor" @click="router.push('/check-in-pending')">销假待办</el-button>
-      <el-button v-if="isLecturer" type="primary" @click="router.push('/teacher-schedule')">我的课程</el-button>
-      <el-button v-if="isDorm" type="primary" @click="router.push('/dorm')">查寝名单</el-button>
-    </el-space>
-  </el-card>
+  <!-- 其他角色：工作台概览（统计卡 + 入口卡片） -->
+  <div v-else class="dash">
+    <section class="hero">
+      <div class="hero-text">
+        <p class="hello">{{ greeting }}</p>
+        <h2 class="headline">{{ headline }}</h2>
+        <p class="sub">{{ subline }}</p>
+      </div>
+    </section>
+
+    <section v-if="overviewCards.length" class="overview-grid">
+      <article
+        v-for="c in overviewCards"
+        :key="c.key"
+        class="overview-card"
+        :class="`oc-${c.tone}`"
+        @click="router.push(c.to)"
+      >
+        <div class="oc-icon"><el-icon><component :is="c.icon" /></el-icon></div>
+        <div class="oc-body">
+          <div class="oc-num">{{ c.value }}</div>
+          <div class="oc-label">{{ c.label }}</div>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel">
+      <header class="panel-head"><h3>常用入口</h3></header>
+      <div class="entry-grid">
+        <el-button v-if="isApprover" type="primary" plain @click="router.push('/pending')">审批待办</el-button>
+        <el-button v-if="isCounselor" plain @click="router.push('/check-in-pending')">销假待办</el-button>
+        <el-button v-if="isLecturer" type="primary" plain @click="router.push('/teacher-schedule')">我的课程</el-button>
+        <el-button v-if="isDorm" type="primary" plain @click="router.push('/dorm')">查寝名单</el-button>
+        <el-button v-if="isAttendance" type="primary" plain @click="router.push('/attendance')">考勤查询</el-button>
+        <el-button v-if="isManager" type="primary" plain @click="router.push('/manager-stats')">学院统计</el-button>
+        <el-button v-if="isAdmin" plain @click="router.push('/admin')">管理后台</el-button>
+      </div>
+    </section>
+  </div>
 </template>
 
 <script setup>
@@ -111,6 +140,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../store/user'
 import { checkInRequest, myRequests } from '../api/leave'
+import { getBadges } from '../api/profile'
 import { fmtTime, nowInput, roleLabel } from '../utils/format'
 
 const store = useUserStore()
@@ -121,10 +151,14 @@ const isCounselor = computed(() => store.role === 'COUNSELOR')
 const isApprover = computed(() => ['COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'].includes(store.role))
 const isLecturer = computed(() => store.role === 'TEACHER')
 const isDorm = computed(() => store.role === 'DORM')
+const isAttendance = computed(() => store.role === 'ATTENDANCE')
+const isManager = computed(() => store.role === 'MANAGER')
+const isAdmin = computed(() => store.role === 'ADMIN')
 
 const list = ref([])
 const loading = ref(true)
 const failed = ref(false)
+const badges = ref({ pending: 0, checkIn: 0, overdue: 0, archivable: 0 })
 
 async function load() {
   loading.value = true
@@ -140,9 +174,34 @@ async function load() {
   }
 }
 
+async function loadBadges() {
+  try {
+    const res = await getBadges()
+    badges.value = res.data || { pending: 0, checkIn: 0, overdue: 0, archivable: 0 }
+  } catch (e) {
+    // 红点失败不影响主流程
+  }
+}
+
 onMounted(() => {
   if (isStudent.value) load()
-  else loading.value = false
+  else { loading.value = false; loadBadges() }
+})
+
+/** 其他角色首页统计卡：按角色取对应待办数量。 */
+const overviewCards = computed(() => {
+  const cards = []
+  if (isApprover.value) {
+    cards.push({ key: 'pending', label: '审批待办', value: badges.value.pending, to: '/pending', icon: 'Checked', tone: 'primary' })
+  }
+  if (isCounselor.value) {
+    cards.push({ key: 'checkin', label: '待核验', value: badges.value.checkIn, to: '/check-in-pending', icon: 'Clock', tone: 'warning' })
+    cards.push({ key: 'overdue', label: '逾期未销假', value: badges.value.overdue, to: '/check-in-pending', icon: 'AlarmClock', tone: 'danger' })
+  }
+  if (isAdmin.value) {
+    cards.push({ key: 'archivable', label: '待归档', value: badges.value.archivable, to: '/admin', icon: 'FolderOpened', tone: 'success' })
+  }
+  return cards
 })
 
 // ---------- 时间比较 ----------
@@ -230,6 +289,7 @@ const greeting = computed(() => {
 })
 
 const headline = computed(() => {
+  if (!isStudent.value) return roleHeadline.value
   if (loading.value) return '正在读取你的请假状态…'
   if (failed.value) return '暂时读不到请假数据'
   if (todos.value.length) return `你有 ${todos.value.length} 件事需要处理`
@@ -238,7 +298,16 @@ const headline = computed(() => {
   return list.value.length ? '当前没有进行中的请假' : '还没有提交过请假'
 })
 
+/** 其他角色首页标题：按待办数量给出提示。 */
+const roleHeadline = computed(() => {
+  const total = overviewCards.value.reduce((n, c) => n + c.value, 0)
+  if (isLecturer.value) return '我的课程与当天请假学生'
+  if (isDorm.value) return '我的楼栋与在寝情况'
+  return total > 0 ? `你有 ${total} 项待办需要处理` : '当前没有待办事项'
+})
+
 const subline = computed(() => {
+  if (!isStudent.value) return roleSubline.value
   if (loading.value || failed.value) return ''
   if (todos.value.length) return '处理完成后会自动从首页消失。'
   if (list.value.some(verifying)) return '核验通过后状态会变成「已销假」，不用重复提交。'
@@ -246,6 +315,12 @@ const subline = computed(() => {
     return pendingReviewer.value ? `审批中的单子当前在${pendingReviewer.value}环节。` : '需要离开学校时，从右上角新建请假。'
   }
   return list.value.length ? '需要销假、续假或看审批记录，去「我的请假」。' : '需要离校时，从右上角「新建请假」开始。'
+})
+
+const roleSubline = computed(() => {
+  if (isLecturer.value) return '按课表查看当天请假学生与节次。'
+  if (isDorm.value) return '按楼栋房间查看当天在寝与请假情况。'
+  return '待办会显示在下方统计卡中，点击即可进入处理。'
 })
 
 const emptyLine = computed(() => {
@@ -298,7 +373,7 @@ async function submitCheckIn() {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  --ink: #1f2d3d;
+  --ink: var(--app-text);
   --muted: #7d8a9c;
   --line: #e9eef5;
 }
@@ -354,8 +429,8 @@ async function submitCheckIn() {
   height: 20px;
   padding: 0 6px;
   border-radius: 10px;
-  background: #eef4ff;
-  color: #409eff;
+  background: var(--app-primary-soft);
+  color: var(--app-primary);
   font-size: 12px;
   line-height: 20px;
   text-align: center;
@@ -372,11 +447,11 @@ async function submitCheckIn() {
 .todo {
   padding: 14px 16px;
   border: 1px solid var(--line);
-  border-left: 3px solid #e6a23c;
+  border-left: 3px solid var(--app-warning);
   border-radius: 10px;
   background: #fffdf8;
 }
-.todo.is-checkin { border-left-color: #f56c6c; background: #fff8f8; }
+.todo.is-checkin { border-left-color: var(--app-danger); background: #fff8f8; }
 .todo-top {
   display: flex;
   align-items: center;
@@ -417,18 +492,66 @@ async function submitCheckIn() {
 }
 .stat .num { font-size: 22px; font-weight: 600; color: var(--ink); line-height: 1.2; }
 .stat .label { font-size: 12px; color: var(--muted); }
-.s-pending { background: #fdf6ec; }
-.s-pending .num { color: #e6a23c; }
+.s-pending { background: var(--app-warning-soft); }
+.s-pending .num { color: var(--app-warning); }
 .s-upcoming { background: #f4f4f5; }
 .s-upcoming .num { color: #909399; }
-.s-onleave { background: #ecf5ff; }
-.s-onleave .num { color: #409eff; }
-.s-verifying { background: #f0f9eb; }
-.s-verifying .num { color: #67c23a; }
+.s-onleave { background: var(--app-primary-soft); }
+.s-onleave .num { color: var(--app-primary); }
+.s-verifying { background: var(--app-success-soft); }
+.s-verifying .num { color: var(--app-success); }
 .empty-line { margin: 0; font-size: 13px; color: var(--muted); }
 
 .dialog-tip { margin: 0; font-size: 12px; color: var(--muted, #7d8a9c); }
-.plain-hello { margin: 0 0 16px; font-weight: 600; }
+
+/* ---------- 其他角色：统计卡与入口 ---------- */
+.overview-grid {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+}
+.overview-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--app-radius);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow);
+  cursor: pointer;
+  transition: box-shadow .15s ease, transform .15s ease;
+}
+.overview-card:hover {
+  box-shadow: var(--app-shadow-hover);
+  transform: translateY(-1px);
+}
+.oc-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+}
+.oc-body { min-width: 0; }
+.oc-num { font-size: 24px; font-weight: 600; line-height: 1.2; }
+.oc-label { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.oc-primary .oc-icon { background: var(--app-primary-soft); color: var(--app-primary); }
+.oc-primary .oc-num { color: var(--app-primary); }
+.oc-warning .oc-icon { background: var(--app-warning-soft); color: var(--app-warning); }
+.oc-warning .oc-num { color: var(--app-warning); }
+.oc-danger .oc-icon { background: var(--app-danger-soft); color: var(--app-danger); }
+.oc-danger .oc-num { color: var(--app-danger); }
+.oc-success .oc-icon { background: var(--app-success-soft); color: var(--app-success); }
+.oc-success .oc-num { color: var(--app-success); }
+
+.entry-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
 
 @media (max-width: 720px) {
   .hero { padding: 18px; }

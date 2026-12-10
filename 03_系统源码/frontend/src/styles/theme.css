@@ -1,27 +1,56 @@
 /* ============================================================================
  * 全局设计令牌与 Element Plus 覆盖
- * 参考：Ant Design Layout 的页面框架、FastapiAdmin UI 规范的 4/8px 间距刻度、
- *       RuoYi 系列中后台的「浅色侧栏 + 顶栏标题 + 内容卡片」结构。
- * 原则：间距只用 4/8/12/16/20/24；页面内不再重复大标题（标题由顶栏承担）。
+ * 参考：Ant Design Pro 的 8px 网格 / 侧栏宽度 / 顶栏高度 / 卡片化结构；
+ *       SoybeanAdmin 的清爽浅色背景、统计卡色条与图标、统一间距节奏。
+ * 原则：间距只用 4/8/12/16/20/24；页面内不重复大标题（标题由顶栏承担）。
  * ========================================================================== */
 
 :root {
+  /* 品牌与状态色 */
   --app-bg: #f4f6f9;
   --app-surface: #ffffff;
   --app-border: #e8ecf2;
+  --app-border-light: #f0f2f6;
   --app-text: #1f2733;
   --app-text-2: #55637a;
   --app-text-3: #8a97a8;
   --app-primary: #2f6fed;
+  --app-primary-2: #4a82f5;
   --app-primary-soft: #edf3ff;
   --app-success: #1f9d55;
+  --app-success-soft: #ecf8f1;
   --app-warning: #d97706;
+  --app-warning-soft: #fdf3e6;
   --app-danger: #dc2626;
-  --app-radius: 10px;
-  --app-radius-sm: 6px;
+  --app-danger-soft: #fdecec;
+  --app-info: #64748b;
+
+  /* 圆角与阴影 */
+  --app-radius: 12px;
+  --app-radius-sm: 8px;
   --app-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.03);
-  --app-sider-w: 216px;
+  --app-shadow-hover: 0 6px 16px rgba(16, 24, 40, 0.10);
+
+  /* 布局尺寸 */
+  --app-sider-w: 224px;
   --app-header-h: 56px;
+  --app-page-max: 1320px;
+  --app-gap: 16px;
+
+  /* 字号刻度 */
+  --app-fs-lg: 18px;
+  --app-fs-md: 14px;
+  --app-fs-sm: 13px;
+  --app-fs-xs: 12px;
+
+  /* 将 Element Plus 主色对齐到品牌色 */
+  --el-color-primary: var(--app-primary);
+  --el-color-primary-light-3: var(--app-primary-2);
+  --el-color-primary-light-5: #7ea6f4;
+  --el-color-primary-light-7: #b9d1f8;
+  --el-color-primary-light-8: #d3e2fb;
+  --el-color-primary-light-9: var(--app-primary-soft);
+  --el-color-primary-dark-2: #2458c4;
 }
 
 html,
@@ -36,7 +65,7 @@ body {
   color: var(--app-text);
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  font-size: 14px;
+  font-size: var(--app-fs-md);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -45,17 +74,24 @@ body {
   box-sizing: border-box;
 }
 
+/* ---------- 页面容器 ---------- */
+.page {
+  max-width: var(--app-page-max);
+  margin: 0 auto;
+}
+
 /* ---------- 卡片 ---------- */
 .el-card {
   border-radius: var(--app-radius);
   border: 1px solid var(--app-border);
   box-shadow: var(--app-shadow);
   overflow: hidden;
+  background: var(--app-surface);
 }
 
 .el-card__header {
-  padding: 14px 20px;
-  border-bottom: 1px solid #f0f2f6;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--app-border-light);
   font-weight: 600;
   color: var(--app-text);
 }
@@ -64,7 +100,29 @@ body {
   padding: 20px;
 }
 
-/* ---------- 按钮与输入 ---------- */
+/* 页面内并列的子卡片（课程卡、房间卡、统计卡） */
+.el-card.course-card,
+.el-card.room-card,
+.el-card.stat-card {
+  box-shadow: var(--app-shadow);
+}
+
+.el-card.stat-card .num,
+.stat-card .num {
+  font-size: 26px;
+  font-weight: 600;
+  color: var(--app-primary);
+  line-height: 1.2;
+}
+
+.el-card.stat-card .hint,
+.stat-card .hint {
+  color: var(--app-text-3);
+  font-size: var(--app-fs-xs);
+  margin-top: 4px;
+}
+
+/* ---------- 按钮 ---------- */
 .el-button {
   border-radius: var(--app-radius-sm);
   font-weight: 500;
@@ -73,22 +131,30 @@ body {
 .el-button--primary {
   --el-button-bg-color: var(--app-primary);
   --el-button-border-color: var(--app-primary);
-  --el-button-hover-bg-color: #4a82f5;
-  --el-button-hover-border-color: #4a82f5;
+  --el-button-hover-bg-color: var(--app-primary-2);
+  --el-button-hover-border-color: var(--app-primary-2);
+  --el-button-active-bg-color: #2458c4;
+  --el-button-active-border-color: #2458c4;
 }
 
+.el-button--large {
+  font-weight: 600;
+}
+
+/* ---------- 输入与选择 ---------- */
 .el-input__wrapper,
 .el-textarea__inner,
-.el-select__wrapper {
+.el-select__wrapper,
+.el-date-editor {
   border-radius: var(--app-radius-sm);
 }
 
-/* ---------- 表格：更轻的分隔线、浅色表头 ---------- */
+/* ---------- 表格：更轻的分隔线、浅色表头、舒展行高 ---------- */
 .el-table {
   --el-table-border-color: #eef1f6;
   --el-table-header-bg-color: #f8fafc;
   --el-table-row-hover-bg-color: #f5f8ff;
-  font-size: 13px;
+  font-size: var(--app-fs-sm);
 }
 
 .el-table th.el-table__cell {
@@ -105,22 +171,60 @@ body {
   min-height: 160px;
 }
 
-/* ---------- 标签与分页 ---------- */
+/* ---------- 标签 ---------- */
 .el-tag {
-  border-radius: 4px;
+  border-radius: 6px;
+  font-weight: 500;
 }
 
+/* ---------- 分页 ---------- */
 .el-pagination {
   justify-content: flex-end;
   margin-top: 16px;
 }
 
-/* ---------- 页面骨架 ---------- */
-.page {
-  max-width: 1320px;
-  margin: 0 auto;
+/* ---------- 工具栏：列表页顶部操作区 ---------- */
+.toolbar,
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
 }
 
+.toolbar :deep(> *),
+.bar :deep(> *) {
+  flex: none;
+}
+
+/* ---------- 描述列表 ---------- */
+.el-descriptions {
+  --el-descriptions-item-label-background: #f8fafc;
+}
+
+.el-descriptions__label {
+  color: var(--app-text-2);
+  font-weight: 500;
+}
+
+/* ---------- 标签页 ---------- */
+.el-tabs__item {
+  font-weight: 500;
+}
+
+.el-tabs__item.is-active {
+  font-weight: 600;
+}
+
+/* ---------- 空态 ---------- */
+.el-empty__description p {
+  color: var(--app-text-3);
+  font-size: var(--app-fs-sm);
+}
+
+/* ---------- 页面标题（页面内分区标题，非顶栏标题） ---------- */
 .page-head {
   display: flex;
   align-items: flex-start;
@@ -130,14 +234,14 @@ body {
 }
 
 .page-title {
-  font-size: 18px;
+  font-size: var(--app-fs-lg);
   font-weight: 600;
   line-height: 1.4;
 }
 
 .page-desc {
   color: var(--app-text-3);
-  font-size: 13px;
+  font-size: var(--app-fs-sm);
   margin-top: 4px;
 }
 
@@ -150,12 +254,18 @@ body {
 
 .muted {
   color: var(--app-text-3);
-  font-size: 12px;
+  font-size: var(--app-fs-xs);
 }
 
 /* 表格里的次要文字（学号等） */
 .sub-no {
   color: var(--app-text-3);
-  font-size: 12px;
+  font-size: var(--app-fs-xs);
   margin-left: 6px;
+}
+
+/* ---------- 弹窗与抽屉圆角统一 ---------- */
+.el-dialog,
+.el-drawer {
+  --el-border-radius-base: var(--app-radius);
 }

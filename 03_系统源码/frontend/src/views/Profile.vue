@@ -192,7 +192,7 @@ onMounted(async () => {
 .force-tip { margin-bottom: 12px; }
 .card { margin-bottom: 16px; }
 .head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
-.avatar { background: #409eff; font-size: 22px; }
+.avatar { background: var(--app-primary); font-size: 22px; }
 .who { flex: 1; }
 .name { font-size: 18px; font-weight: 600; }
 .role { margin-left: 8px; }
@@ -200,7 +200,7 @@ onMounted(async () => {
 .title { font-weight: 600; }
 .stats { display: flex; align-items: center; gap: 40px; }
 .stat { text-align: center; min-width: 72px; }
-.num { font-size: 26px; font-weight: 600; color: #409eff; }
+.num { font-size: 26px; font-weight: 600; color: var(--app-primary); }
 .label { color: #909399; font-size: 13px; margin-top: 2px; }
 .stat-actions { margin-left: auto; display: flex; gap: 8px; }
 .security-row { display: flex; align-items: center; justify-content: space-between; }

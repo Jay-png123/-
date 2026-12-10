@@ -45,10 +45,10 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { getTeacherSchedule } from '../api/duty'
-import { fmtTime } from '../utils/format'
+import { fmtTime, nowInput } from '../utils/format'
 
 const loading = ref(false)
-const date = ref(new Date().toISOString().slice(0, 10))
+const date = ref(nowInput().slice(0, 10))
 const courses = ref([])
 const week = ref(0)
 
@@ -70,7 +70,7 @@ onMounted(load)
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 8px; }
+.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
 .hint { color: #909399; font-size: 12px; }
 .course-card { margin-top: 12px; }
 .course-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; flex-wrap: wrap; gap: 8px; }

@@ -1,7 +1,6 @@
 <template>
   <el-card>
     <div class="bar">
-      
       <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
     </div>
     <el-table :data="list" stripe>
@@ -67,6 +66,7 @@
     <div v-for="a in attachments" :key="a.id" class="att-row">
       <span class="att-name">{{ a.fileName }}</span>
       <el-tag v-if="a.isMedical" size="small" type="danger">医疗</el-tag>
+      <el-button link type="primary" @click="onPreview(a)">预览</el-button>
       <el-button link type="primary" @click="onDownload(a)">下载</el-button>
     </div>
     <el-upload
@@ -96,14 +96,22 @@
       <el-button type="primary" :loading="checkInSubmitting" @click="submitCheckIn">提交确认</el-button>
     </template>
   </el-dialog>
-</template>
 
+  <el-dialog v-model="preview.visible" :title="preview.name" width="820px" @closed="closePreview">
+    <iframe v-if="preview.mime === 'application/pdf'" :src="preview.url" class="preview-frame" title="附件预览" />
+    <img v-else-if="preview.mime.startsWith('image/')" :src="preview.url" class="preview-image" alt="附件预览" />
+    <el-alert v-else type="info" :closable="false" title="该文件类型不支持在线预览，请下载后查看" />
+    <template #footer>
+      <el-button @click="preview.visible = false">关闭</el-button>
+    </template>
+  </el-dialog>
+</template>
 <script setup>
 import { computed, reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest,
-  listAttachments, uploadAttachment, fetchAttachmentBlob } from '../api/leave'
+  listAttachments, uploadAttachment, fetchAttachmentBlob, previewAttachmentBlob } from '../api/leave'
 import { fmtTime, nowInput, roleLabel } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 import { saveBlob } from '../utils/download'
@@ -118,6 +126,7 @@ const checkInDialog = ref(false)
 const checkInSubmitting = ref(false)
 const checkInRow = ref(null)
 const checkInForm = reactive({ actualReturnTime: '', note: '' })
+const preview = reactive({ visible: false, url: '', mime: '', name: '' })
 
 const actionLabel = (a) => ({ APPROVE: '通过', REJECT: '驳回', RETURN: '退回补充' }[a] || '待处理')
 
@@ -127,9 +136,20 @@ async function load() {
 }
 onMounted(load)
 
-const canRevoke = (r) => ['PENDING', 'APPROVED'].includes(r.status)
-const canCheckIn = (r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)
+const canRevoke = (r) => ['PENDING', 'APPROVED'].includes(r.status) && !started(r)
+const canCheckIn = (r) => ['APPROVED', 'ON_LEAVE'].includes(r.status) && started(r) && !r.checkInStatus
 const canRenew = (r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)
+
+function parseTime(value) {
+  if (!value) return null
+  const ts = new Date(String(value).replace(' ', 'T')).getTime()
+  return Number.isNaN(ts) ? null : ts
+}
+
+function started(r) {
+  const t = parseTime(r.startTime)
+  return t !== null && t <= Date.now()
+}
 
 /** 续假：带着原单 ID 跳到申请页，页面会自动勾选“续假”并关联原单。 */
 function onRenew(row) {
@@ -162,6 +182,34 @@ async function onPickFile(uploadFile) {
 async function onDownload(a) {
   const blob = await fetchAttachmentBlob(a.id)
   saveBlob(blob, a.fileName)
+}
+
+async function onPreview(a) {
+  try {
+    const blob = await previewAttachmentBlob(a.id)
+    const mime = blob.type || guessMime(a.fileName)
+    preview.url = URL.createObjectURL(blob)
+    preview.mime = mime
+    preview.name = a.fileName
+    preview.visible = true
+  } catch (e) {
+    ElMessage.error('预览失败，请下载后查看')
+  }
+}
+
+function guessMime(name) {
+  const n = String(name || '').toLowerCase()
+  if (n.endsWith('.pdf')) return 'application/pdf'
+  if (n.endsWith('.png')) return 'image/png'
+  if (n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image/jpeg'
+  return 'application/octet-stream'
+}
+
+function closePreview() {
+  if (preview.url) URL.revokeObjectURL(preview.url)
+  preview.url = ''
+  preview.mime = ''
+  preview.name = ''
 }
 
 async function onRevoke(row) {
@@ -205,8 +253,9 @@ async function submitCheckIn() {
 
 <style scoped>
 .bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
-.muted { color: #c0c4cc; }
-.tip { font-size: 12px; color: #909399; }
+.tip { font-size: 12px; color: var(--app-text-3); }
 .att-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .att-name { flex: 1; word-break: break-all; }
+.preview-frame { width: 100%; height: 60vh; border: 0; }
+.preview-image { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; }
 </style>

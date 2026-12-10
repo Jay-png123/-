@@ -56,6 +56,11 @@
               <span class="muted">学生尚未确认返校，请提醒本人办理销假</span>
             </template>
           </el-table-column>
+          <el-table-column label="操作" width="110">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openOverdue(row)">登记核实</el-button>
+            </template>
+          </el-table-column>
         </el-table>
         <el-empty v-if="!loading2 && !overdueList.length" description="没有逾期未销假的记录" :image-size="70" />
         <el-pagination class="pagination" layout="total, prev, pager, next" :total="overdueTotal"
@@ -64,7 +69,7 @@
     </el-tabs>
   </el-card>
 
-  <el-dialog v-model="dialog" title="销假核验" width="720px">
+  <el-dialog v-model="dialog" :title="mode === 'overdue' ? '逾期核实登记' : '销假核验'" width="720px">
     <template v-if="current">
       <el-descriptions :column="2" border>
         <el-descriptions-item label="单号">{{ current.requestNo }}</el-descriptions-item>
@@ -119,7 +124,8 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { checkInPending, checkInProgress, verifyCheckInRequest, checkInOverdue } from '../api/leave'
+import { checkInPending, checkInProgress, verifyCheckInRequest, checkInOverdue,
+  overdueReviewRequest } from '../api/leave'
 import { fmtTime } from '../utils/format'
 import { checkInStatusLabel as statusLabel, checkInStatusType as statusType } from '../utils/leaveStatus'
 
@@ -138,6 +144,7 @@ const overduePageSize = ref(20)
 const overdueTotal = ref(0)
 const dialog = ref(false)
 const current = ref(null)
+const mode = ref('verify')
 
 const eventTypeMap = {
   STUDENT_CONFIRMED: '学生确认返校',
@@ -186,6 +193,7 @@ function onOverduePage(p) {
 }
 
 async function openRecord(row) {
+  mode.value = 'verify'
   current.value = row
   events.value = []
   form.value = { result: '', verifiedReturnTime: null, note: '' }
@@ -198,6 +206,14 @@ async function openRecord(row) {
   }
 }
 
+function openOverdue(row) {
+  mode.value = 'overdue'
+  current.value = row
+  events.value = []
+  form.value = { result: '', verifiedReturnTime: null, note: '' }
+  dialog.value = true
+}
+
 async function onVerify() {
   if (!form.value.result) {
     ElMessage.warning('请选择核验结果')
@@ -205,14 +221,22 @@ async function onVerify() {
   }
   verifying.value = true
   try {
-    await verifyCheckInRequest(current.value.requestId, {
+    const payload = {
       result: form.value.result,
       verifiedReturnTime: form.value.verifiedReturnTime,
       note: form.value.note
-    })
-    ElMessage.success('核验已提交')
+    }
+    if (mode.value === 'overdue') {
+      await overdueReviewRequest(current.value.requestId, payload)
+      ElMessage.success('逾期核实结果已登记')
+    } else {
+      await verifyCheckInRequest(current.value.requestId, payload)
+      ElMessage.success('核验已提交')
+    }
     dialog.value = false
     load()
+    loadOverdue()
+    window.dispatchEvent(new Event('badge:refresh'))
   } finally {
     verifying.value = false
   }

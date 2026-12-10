@@ -389,6 +389,7 @@ async function onArchive(row) {
   await archiveRequest(row.id)
   ElMessage.success('已归档')
   loadArchivable()
+  window.dispatchEvent(new Event('badge:refresh'))
 }
 
 async function onEnabledChange(row, value) {
@@ -411,8 +412,10 @@ async function onTypeEnabled(row, value) {
 
 function openScope(row) {
   scopeRow.value = row
-  scopeForm.classId = null
-  scopeForm.collegeId = null
+  const classScope = (row.scopes || []).find((s) => s.type === 'CLASS')
+  const collegeScope = (row.scopes || []).find((s) => s.type === 'COLLEGE')
+  scopeForm.classId = classScope?.classId || null
+  scopeForm.collegeId = collegeScope?.collegeId || null
   scopeDialog.value = true
 }
 
@@ -481,9 +484,9 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; flex-wrap: wrap; }
+.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
 .hint { color: #909399; font-size: 12px; }
-.pager { margin-top: 12px; justify-content: flex-end; }
+.pager { margin-top: 16px; justify-content: flex-end; }
 .scope-tag { margin-right: 4px; }
-.num { font-size: 26px; font-weight: 600; color: #409eff; }
+.num { font-size: 26px; font-weight: 600; color: var(--app-primary); }
 </style>

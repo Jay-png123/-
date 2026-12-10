@@ -57,13 +57,6 @@
         </div>
       </el-form-item>
 
-      <el-form-item label="影响课程">
-        <el-alert type="info" :closable="false" show-icon style="width:100%">
-          不需要手填节数与课程：提交后系统按你本人选的课程与学校作息时间，逐节判断请假时段
-          真正影响了哪些课，任课教师上课时即可看到当天请假名单。
-        </el-alert>
-      </el-form-item>
-
       <el-form-item label="请假理由">
         <el-input v-model="form.reason" type="textarea" :rows="4" maxlength="500" show-word-limit
                   placeholder="请如实填写请假事由（虚构数据仅用于演示）" />
@@ -91,14 +84,6 @@
         <el-button @click="router.back()">取消</el-button>
       </el-form-item>
     </el-form>
-
-    <el-alert type="info" :closable="false" title="审批规则（学校请假及考勤管理规定）" class="rule-tip">
-      <div>3 天以内（含 3 天）：辅导员</div>
-      <div>3 天以上 1 周以内：辅导员 → 学院分管领导</div>
-      <div>1 周以上 2 周以内：辅导员 → 学院分管领导 → 院长</div>
-      <div>2 周以上 6 周以内（含 6 周）：辅导员 → 学院分管领导 → 院长 → 党政联席会</div>
-      <div>超过 6 周：走完上述四级后转休学办理；请假期满后须在 3 日内销假</div>
-    </el-alert>
   </el-card>
 </template>
 
@@ -183,6 +168,9 @@ async function onSubmit() {
   if (!range.value?.length) return ElMessage.warning('请选择请假时间')
   if (range.value[1] < range.value[0]) return ElMessage.warning('结束时间不能早于开始时间')
   if (form.reason.trim() === '') return ElMessage.warning('请填写请假理由')
+  if (!isResubmit.value && needAttachment.value && !files.value.length) {
+    return ElMessage.warning('病假须上传诊断证明')
+  }
   if (!isResubmit.value && isRenew.value && !form.parentId) return ElMessage.warning('请选择要续期的原请假单')
 
   loading.value = true
@@ -226,6 +214,4 @@ async function onSubmit() {
 <style scoped>
 .header-info { margin-bottom: 4px; }
 .tip { font-size: 12px; color: #909399; line-height: 1.6; }
-.rule-tip { margin-top: 8px; max-width: 720px; }
-.rule-tip div { font-size: 12px; line-height: 1.8; }
 </style>

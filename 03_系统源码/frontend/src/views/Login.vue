@@ -2,19 +2,8 @@
   <div class="login-page">
     <div class="login-box">
       <aside class="brand-panel">
-        <div class="brand-top">
-          <div class="brand-mark"><el-icon><School /></el-icon></div>
-          <span>请假管理系统</span>
-        </div>
-        <div class="brand-main">
-          <h1>高校学生请假<br />与审批管理</h1>
-          <p>按校规逐级审批，请假、销假、查寝与归档在同一个系统里闭环。</p>
-        </div>
-        <ul class="brand-points">
-          <li><el-icon><CircleCheck /></el-icon>逐级累加审批，规则可配置</li>
-          <li><el-icon><CircleCheck /></el-icon>按个人课表自动计算影响课程</li>
-          <li><el-icon><CircleCheck /></el-icon>全程留痕，敏感信息加密存储</li>
-        </ul>
+        <div class="brand-mark"><el-icon><School /></el-icon></div>
+        <h1>高校学生请假<br />与审批管理</h1>
       </aside>
 
       <section class="form-panel">
@@ -34,7 +23,7 @@
           </el-button>
         </el-form>
 
-        <div class="demo">
+        <div class="demo" v-if="showDemo">
           <div class="demo-title">演示账号</div>
           <div class="chips">
             <el-tag
@@ -64,19 +53,28 @@ const store = useUserStore()
 const form = reactive({ username: '', password: '' })
 const loading = ref(false)
 
-/** 演示账号：学生用学号登录，所有账号默认密码均为 12345678。 */
-const DEFAULT_PASSWORD = '12345678'
-const accounts = [
-  { label: '学生', username: '2024001001' },
-  { label: '学生(2班)', username: '2024001002' },
-  { label: '辅导员', username: 'teacher1' },
-  { label: '学院领导', username: 'leader1' },
-  { label: '院长', username: 'dean1' },
-  { label: '党政联席会', username: 'committee1' },
-  { label: '任课教师', username: 'teacher3' },
-  { label: '查寝人员', username: 'dorm1' },
-  { label: '管理员', username: 'admin1' }
-]
+/** 演示账号：只在开发环境显示；生产构建不打包管理员账号与默认口令。 */
+const demo = import.meta.env.DEV
+  ? {
+      password: '12345678',
+      accounts: [
+        { label: '学生', username: '2024001001' },
+        { label: '学生(2班)', username: '2024001002' },
+        { label: '辅导员', username: 'teacher1' },
+        { label: '学院领导', username: 'leader1' },
+        { label: '院长', username: 'dean1' },
+        { label: '党政联席会', username: 'committee1' },
+        { label: '任课教师', username: 'teacher3' },
+        { label: '查寝人员', username: 'dorm1' },
+        { label: '考勤人员', username: 'attendance1' },
+        { label: '学院管理', username: 'manager1' },
+        { label: '管理员', username: 'admin1' }
+      ]
+    }
+  : null
+const showDemo = !!demo
+const DEFAULT_PASSWORD = demo?.password
+const accounts = demo?.accounts || []
 
 function fill(account) {
   form.username = account.username
@@ -137,57 +135,28 @@ async function onLogin() {
   color: #fff;
   display: flex;
   flex-direction: column;
-}
-
-.brand-top {
-  display: flex;
   align-items: center;
-  gap: 10px;
-  font-size: 15px;
-  font-weight: 600;
+  justify-content: center;
+  text-align: center;
+  gap: 20px;
 }
 
 .brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
   background: rgba(255, 255, 255, 0.18);
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 22px;
 }
 
-.brand-main {
-  margin-top: auto;
-}
-
-.brand-main h1 {
+.brand-panel h1 {
   font-size: 26px;
   line-height: 1.45;
-  margin: 0 0 12px;
-  font-weight: 600;
-}
-
-.brand-main p {
   margin: 0;
-  font-size: 13px;
-  line-height: 1.7;
-  color: rgba(255, 255, 255, 0.82);
-}
-
-.brand-points {
-  margin: 24px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.brand-points li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.88);
-  margin-bottom: 10px;
+  font-weight: 600;
 }
 
 /* ---------- 右侧表单 ---------- */

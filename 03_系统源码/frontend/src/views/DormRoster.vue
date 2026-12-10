@@ -59,10 +59,10 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { getDormRooms } from '../api/duty'
-import { fmtTime } from '../utils/format'
+import { fmtTime, nowInput } from '../utils/format'
 
 const loading = ref(false)
-const date = ref(new Date().toISOString().slice(0, 10))
+const date = ref(nowInput().slice(0, 10))
 const rooms = ref([])
 const buildings = ref([])
 const onLeaveCount = ref(0)
@@ -85,10 +85,10 @@ onMounted(load)
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 8px; }
+.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
 .hint { color: #909399; font-size: 12px; }
 .room-card { margin-top: 12px; }
 .room-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
 .room-name { font-size: 16px; font-weight: 600; }
-.num { font-size: 26px; font-weight: 600; color: #409eff; }
+.num { font-size: 26px; font-weight: 600; color: var(--app-primary); }
 </style>

@@ -14,6 +14,7 @@ export const approveRequest = (id, data) => request.post(`/requests/${id}/approv
 export const revokeRequest = (id) => request.post(`/requests/${id}/revoke`)
 export const checkInRequest = (id, data) => request.post(`/requests/${id}/check-in`, data)
 export const verifyCheckInRequest = (id, data) => request.post(`/requests/${id}/check-in/verify`, data)
+export const overdueReviewRequest = (id, data) => request.post(`/requests/${id}/check-in/overdue-review`, data)
 export const checkInProgress = (id) => request.get(`/requests/${id}/check-in`)
 export const checkInPending = (params) => request.get('/requests/check-in/pending', { params })
 export const checkInOverdue = (params) => request.get('/requests/check-in/overdue', { params })
@@ -32,3 +33,6 @@ export const listAttachments = (requestId) => request.get(`/requests/${requestId
 
 export const fetchAttachmentBlob = (id) =>
   request.get(`/attachments/${id}`, { responseType: 'blob' })
+
+export const previewAttachmentBlob = (id) =>
+  request.get(`/attachments/${id}/preview`, { responseType: 'blob' })

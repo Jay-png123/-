@@ -37,7 +37,9 @@ export const ROLE_LABELS = {
   PARTY_COMMITTEE: '党政联席会',
   ADMIN: '管理员',
   TEACHER: '任课教师',
-  DORM: '查寝人员'
+  DORM: '查寝人员',
+  ATTENDANCE: '考勤人员',
+  MANAGER: '学院管理人员'
 }
 
 export function roleLabel(code) {

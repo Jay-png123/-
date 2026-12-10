@@ -66,6 +66,7 @@
       <div v-for="a in attachments" :key="a.id" class="att-row">
         <span class="att-name">{{ a.fileName }}</span>
         <el-tag v-if="a.isMedical" size="small" type="danger">医疗</el-tag>
+        <el-button link type="primary" @click="onPreview(a)">预览</el-button>
         <el-button link type="primary" @click="onDownload(a)">下载</el-button>
       </div>
     </template>
@@ -97,13 +98,22 @@
       <el-button type="warning" :loading="submitting" @click="onApprove('RETURN')">退回补充</el-button>
     </template>
   </el-dialog>
+
+  <el-dialog v-model="preview.visible" :title="preview.name" width="820px" @closed="closePreview">
+    <iframe v-if="preview.mime === 'application/pdf'" :src="preview.url" class="preview-frame" title="附件预览" />
+    <img v-else-if="preview.mime.startsWith('image/')" :src="preview.url" class="preview-image" alt="附件预览" />
+    <el-alert v-else type="info" :closable="false" title="该文件类型不支持在线预览，请下载后查看" />
+    <template #footer>
+      <el-button @click="preview.visible = false">关闭</el-button>
+    </template>
+  </el-dialog>
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, reactive } from 'vue'
 import { ElMessage } from 'element-plus'
 import { pendingRequests, requestDetail, requestSteps, approveRequest,
-  listAttachments, fetchAttachmentBlob } from '../api/leave'
+  listAttachments, fetchAttachmentBlob, previewAttachmentBlob } from '../api/leave'
 import { fmtTime, roleLabel } from '../utils/format'
 import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
 import { saveBlob } from '../utils/download'
@@ -116,6 +126,7 @@ const detail = ref(null)
 const comment = ref('')
 const currentId = ref(null)
 const submitting = ref(false)
+const preview = reactive({ visible: false, url: '', mime: '', name: '' })
 
 /** 当前轮次的节点；退回重提后上一轮节点作为历史展示。 */
 const currentRoundSteps = computed(
@@ -161,6 +172,33 @@ async function onDownload(a) {
   saveBlob(blob, a.fileName)
 }
 
+async function onPreview(a) {
+  try {
+    const blob = await previewAttachmentBlob(a.id)
+    preview.url = URL.createObjectURL(blob)
+    preview.mime = blob.type || guessMime(a.fileName)
+    preview.name = a.fileName
+    preview.visible = true
+  } catch (e) {
+    ElMessage.error('预览失败，请下载后查看')
+  }
+}
+
+function guessMime(name) {
+  const n = String(name || '').toLowerCase()
+  if (n.endsWith('.pdf')) return 'application/pdf'
+  if (n.endsWith('.png')) return 'image/png'
+  if (n.endsWith('.jpg') || n.endsWith('.jpeg')) return 'image/jpeg'
+  return 'application/octet-stream'
+}
+
+function closePreview() {
+  if (preview.url) URL.revokeObjectURL(preview.url)
+  preview.url = ''
+  preview.mime = ''
+  preview.name = ''
+}
+
 async function onApprove(action) {
   if ((action === 'REJECT' || action === 'RETURN') && !comment.value.trim()) {
     ElMessage.warning('驳回或退回补充时请填写审批意见')
@@ -177,6 +215,7 @@ async function onApprove(action) {
     ElMessage.success(tips[action])
     dialog.value = false
     load()
+    window.dispatchEvent(new Event('badge:refresh'))
   } finally {
     submitting.value = false
   }
@@ -187,9 +226,11 @@ async function onApprove(action) {
 .chain { padding-left: 4px; margin: 8px 0 0; }
 .step-title { font-weight: 600; }
 .step-state { margin-left: 8px; font-size: 12px; color: #909399; }
-.step-state.active { color: #409eff; font-weight: 600; }
+.step-state.active { color: var(--app-primary); font-weight: 600; }
 .step-comment { font-size: 12px; color: #606266; margin-top: 2px; }
 .reason-tip { margin-top: 12px; }
 .att-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 .att-name { flex: 1; word-break: break-all; }
+.preview-frame { width: 100%; height: 60vh; border: 0; }
+.preview-image { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; }
 </style>
