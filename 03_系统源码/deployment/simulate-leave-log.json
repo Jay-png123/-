@@ -7,12 +7,12 @@
     {
         "name":  "submit 5-day sick leave",
         "ok":  true,
-        "detail":  "id=5"
+        "detail":  "id=1"
     },
     {
         "name":  "upload diagnosis attachment",
         "ok":  true,
-        "detail":  "attachmentId=2"
+        "detail":  "attachmentId=1"
     },
     {
         "name":  "5-day route has two levels",
@@ -27,7 +27,7 @@
     {
         "name":  "counselor pending contains request",
         "ok":  true,
-        "detail":  "pending count=2"
+        "detail":  "pending count=1"
     },
     {
         "name":  "student cannot approve",
@@ -52,12 +52,12 @@
     {
         "name":  "student receives approval notification",
         "ok":  true,
-        "detail":  "notice types=LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_SUBMIT,LEAVE_REVOKE,LEAVE_SUBMIT,LEAVE_ARCHIVE,CHECKIN_COMPLETED,CHECKIN_STUDENT_CONFIRMED,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_SUBMIT,LEAVE_SUBMIT,LEAVE_SUBMIT"
+        "detail":  "notice types=LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_SUBMIT"
     },
     {
         "name":  "student confirms return",
         "ok":  true,
-        "detail":  "checkIn={\"returnRecordId\":2,\"status\":\"WAITING_COUNSELOR\"}"
+        "detail":  "checkIn={\"returnRecordId\":1,\"status\":\"WAITING_COUNSELOR\"}"
     },
     {
         "name":  "counselor check-in pending",
@@ -92,7 +92,7 @@
     {
         "name":  "sick leave can be created before proof upload",
         "ok":  true,
-        "detail":  "id=6 (upload happens after create)"
+        "detail":  "id=2 (upload happens after create)"
     },
     {
         "name":  "first approval blocked without diagnosis",
