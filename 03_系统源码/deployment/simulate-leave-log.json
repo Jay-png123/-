@@ -5,29 +5,39 @@
         "detail":  "student/counselor/leader/admin tokens returned"
     },
     {
-        "name":  "submit 5-day sick leave",
+        "name":  "submit half-day sick leave (off campus)",
         "ok":  true,
-        "detail":  "id=1"
+        "detail":  "id=8"
     },
     {
         "name":  "upload diagnosis attachment",
         "ok":  true,
-        "detail":  "attachmentId=1"
+        "detail":  "attachmentId=4"
     },
     {
-        "name":  "5-day route has two levels",
+        "name":  "half-day route is single level (counselor)",
         "ok":  true,
-        "detail":  "steps=2, roles=COUNSELOR,COLLEGE_LEADER"
+        "detail":  "steps=1, roles=COUNSELOR"
     },
     {
         "name":  "status and days after submit",
         "ok":  true,
-        "detail":  "status=PENDING, days=5, reason=Acute gastroenteritis; hospital observation; diagnosis attached."
+        "detail":  "status=PENDING, days=1"
+    },
+    {
+        "name":  "fixed slot times applied",
+        "ok":  true,
+        "detail":  "start=2026-12-01T08:20:00, end=2026-12-01T12:00:00"
+    },
+    {
+        "name":  "off-campus fields stored",
+        "ok":  true,
+        "detail":  "offCampus=YES, dest=First Municipal Hospital"
     },
     {
         "name":  "counselor pending contains request",
         "ok":  true,
-        "detail":  "pending count=1"
+        "detail":  "pending count=2"
     },
     {
         "name":  "student cannot approve",
@@ -35,29 +45,29 @@
         "detail":  "http=400, body={\"code\":403,\"message\":\"无权处理该申请\",\"data\":null}"
     },
     {
-        "name":  "counselor approval moves to leader",
-        "ok":  true,
-        "detail":  "status=PENDING, step=2"
-    },
-    {
-        "name":  "leader pending contains request",
-        "ok":  true,
-        "detail":  "pending count=1"
-    },
-    {
-        "name":  "leader approval yields APPROVED",
+        "name":  "counselor approval yields APPROVED (single level)",
         "ok":  true,
         "detail":  "status=APPROVED"
     },
     {
+        "name":  "leader is not in the route",
+        "ok":  true,
+        "detail":  "leader pending count=0"
+    },
+    {
+        "name":  "leader outside route cannot approve",
+        "ok":  true,
+        "detail":  "http=400, body={\"code\":403,\"message\":\"无权处理该申请\",\"data\":null}"
+    },
+    {
         "name":  "student receives approval notification",
         "ok":  true,
-        "detail":  "notice types=LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_SUBMIT"
+        "detail":  "notice types=LEAVE_SUBMIT,LEAVE_APPROVE,LEAVE_SUBMIT,CHECKIN_COMPLETED,CHECKIN_STUDENT_CONFIRMED,LEAVE_APPROVE,LEAVE_SUBMIT,LEAVE_ARCHIVE,CHECKIN_COMPLETED,CHECKIN_STUDENT_CONFIRMED,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_SUBMIT,LEAVE_REVOKE,LEAVE_SUBMIT,LEAVE_ARCHIVE,CHECKIN_COMPLETED,CHECKIN_STUDENT_CONFIRMED,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_APPROVE,LEAVE_SUBMIT,LEAVE_SUBMIT,LEAVE_SUBMIT"
     },
     {
         "name":  "student confirms return",
         "ok":  true,
-        "detail":  "checkIn={\"returnRecordId\":1,\"status\":\"WAITING_COUNSELOR\"}"
+        "detail":  "checkIn={\"returnRecordId\":4,\"status\":\"WAITING_COUNSELOR\"}"
     },
     {
         "name":  "counselor check-in pending",
@@ -92,7 +102,7 @@
     {
         "name":  "sick leave can be created before proof upload",
         "ok":  true,
-        "detail":  "id=2 (upload happens after create)"
+        "detail":  "id=10 (upload happens after create)"
     },
     {
         "name":  "first approval blocked without diagnosis",
