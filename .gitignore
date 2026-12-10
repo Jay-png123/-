@@ -36,6 +36,7 @@ Thumbs.db
 # Local demo secrets / scratch
 # ============================================================
 **/.demo-key
+**/.demo-token
 /tmp/
 
 # 原始文献 PDF：本地阅读与引用用，涉及版权与仓库体积，不进 Git
