@@ -40,8 +40,7 @@
       <el-descriptions-item label="单号">{{ detail.requestNo }}</el-descriptions-item>
       <el-descriptions-item label="状态">{{ statusLabel(detail.status) }}</el-descriptions-item>
       <el-descriptions-item label="假别">{{ detail.typeName }}</el-descriptions-item>
-      <el-descriptions-item label="请假日期">{{ detail.leaveDate || detail.startTime?.slice(0, 10) || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="请假时段">{{ detail.periodSlotLabel || slotText(detail) }}</el-descriptions-item>
+      <el-descriptions-item label="请假时间" :span="2">{{ slotText(detail) }}</el-descriptions-item>
       <el-descriptions-item label="时长">{{ formatDays(detail) }}</el-descriptions-item>
       <el-descriptions-item label="是否离校">{{ detail.offCampus === 'YES' ? '离校' : '不离校' }}</el-descriptions-item>
       <el-descriptions-item v-if="detail.offCampus === 'YES'" label="离校时间">{{ fmtTime(detail.departureTime) }}</el-descriptions-item>

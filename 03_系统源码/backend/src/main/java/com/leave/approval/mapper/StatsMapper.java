@@ -50,8 +50,7 @@ public interface StatsMapper {
                                            @Param("collegeIds") List<Long> collegeIds);
 
     @Select("<script>" +
-            "SELECT COUNT(*) AS total, " +
-            "COALESCE(SUM(CASE WHEN v.period_slot IS NOT NULL THEN 0.5 ELSE v.duration_days END), 0) AS totalDays " +
+            "SELECT COUNT(*) AS total, COALESCE(SUM(v.duration_days), 0) AS totalDays " +
             "FROM leave_request r " +
             "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
             "WHERE r.created_at &gt;= #{from} AND r.created_at &lt; #{to} " +

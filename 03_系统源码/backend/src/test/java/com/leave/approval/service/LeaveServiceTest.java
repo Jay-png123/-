@@ -232,8 +232,8 @@ class LeaveServiceTest {
     private LeaveRequestDto dto(String start, String end) {
         LeaveRequestDto d = new LeaveRequestDto();
         d.setLeaveTypeId(2L);
-        d.setLeaveDate(LocalDate.parse(start.substring(0, 10)));
-        d.setPeriodSlot("MORNING");
+        d.setStartTime(LocalDateTime.parse(start));
+        d.setEndTime(LocalDateTime.parse(end));
         d.setOffCampus("NO");
         d.setReason("测试原因");
         d.setPeriodCount(0);
@@ -243,10 +243,6 @@ class LeaveServiceTest {
     /** 保留旧的起止参数语义：测试用天数直接作为路由时长传入。 */
     private LeaveRequestDto dtoByDays(String start, String end) {
         LeaveRequestDto d = dto(start, end);
-        LocalDate startDate = LocalDate.parse(start.substring(0, 10));
-        LocalDate endDate = LocalDate.parse(end.substring(0, 10));
-        long days = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate) + 1;
-        d.setPeriodCount((int) Math.max(1, days));
         return d;
     }
 
@@ -445,8 +441,7 @@ class LeaveServiceTest {
     @DisplayName("S-01 未选择有效时段被拒绝")
     void rejectsInvalidSlot() {
         stubRules();
-        LeaveRequestDto d = dto("2026-12-15T09:00:00", "2026-12-15T18:00:00");
-        d.setPeriodSlot("INVALID");
+        LeaveRequestDto d = dto("2026-12-15T18:00:00", "2026-12-15T09:00:00");
         assertThrows(BusinessException.class,
                 () -> service.submit(login(1L), d));
     }

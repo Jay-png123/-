@@ -4,7 +4,6 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 public class LeaveRequestDto {
@@ -12,13 +11,13 @@ public class LeaveRequestDto {
     @NotNull(message = "假别不能为空")
     private Long leaveTypeId;
 
-    /** 请假日期；服务端按固定班次换算为开始/结束时间。 */
-    @NotNull(message = "请假日期不能为空")
-    private LocalDate leaveDate;
+    /** 请假开始时间；时间可自由选择，页面提供常用时段快捷填充。 */
+    @NotNull(message = "开始时间不能为空")
+    private LocalDateTime startTime;
 
-    /** 班次：MORNING / AFTERNOON / EVENING。 */
-    @NotBlank(message = "请假时段不能为空")
-    private String periodSlot;
+    /** 请假结束时间；与开始时间同日则按 1 天计。 */
+    @NotNull(message = "结束时间不能为空")
+    private LocalDateTime endTime;
 
     @NotBlank(message = "请假原因不能为空")
     @Size(max = 500, message = "请假原因不能超过 500 字")
@@ -50,10 +49,10 @@ public class LeaveRequestDto {
 
     public Long getLeaveTypeId() { return leaveTypeId; }
     public void setLeaveTypeId(Long leaveTypeId) { this.leaveTypeId = leaveTypeId; }
-    public LocalDate getLeaveDate() { return leaveDate; }
-    public void setLeaveDate(LocalDate leaveDate) { this.leaveDate = leaveDate; }
-    public String getPeriodSlot() { return periodSlot; }
-    public void setPeriodSlot(String periodSlot) { this.periodSlot = periodSlot; }
+    public LocalDateTime getStartTime() { return startTime; }
+    public void setStartTime(LocalDateTime startTime) { this.startTime = startTime; }
+    public LocalDateTime getEndTime() { return endTime; }
+    public void setEndTime(LocalDateTime endTime) { this.endTime = endTime; }
     public String getReason() { return reason; }
     public void setReason(String reason) { this.reason = reason; }
     public String getOffCampus() { return offCampus; }

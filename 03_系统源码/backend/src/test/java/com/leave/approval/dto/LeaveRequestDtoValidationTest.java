@@ -31,8 +31,8 @@ class LeaveRequestDtoValidationTest {
     private LeaveRequestDto validDto() {
         LeaveRequestDto dto = new LeaveRequestDto();
         dto.setLeaveTypeId(1L);
-        dto.setLeaveDate(LocalDate.now().plusDays(1));
-        dto.setPeriodSlot("MORNING");
+        dto.setStartTime(LocalDateTime.now().plusDays(1).withHour(8).withMinute(0));
+        dto.setEndTime(LocalDateTime.now().plusDays(1).withHour(18).withMinute(0));
         dto.setOffCampus("NO");
         dto.setReason("虚构请假原因");
         return dto;
@@ -68,15 +68,15 @@ class LeaveRequestDtoValidationTest {
     }
 
     @Test
-    void dateSlotAndTypeAreRequired() {
+    void timeAndTypeAreRequired() {
         LeaveRequestDto dto = validDto();
-        dto.setLeaveDate(null);
-        dto.setPeriodSlot(null);
+        dto.setStartTime(null);
+        dto.setEndTime(null);
         dto.setOffCampus(null);
         dto.setLeaveTypeId(null);
         Set<ConstraintViolation<LeaveRequestDto>> violations = validator.validate(dto);
-        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("leaveDate")));
-        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("periodSlot")));
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("startTime")));
+        assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("endTime")));
         assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("offCampus")));
         assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("leaveTypeId")));
     }

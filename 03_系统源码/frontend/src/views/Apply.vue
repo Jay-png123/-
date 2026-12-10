@@ -42,23 +42,26 @@
         <div v-if="isRenew && !renewable.length" class="tip">暂无可续期的已批准请假单</div>
       </el-form-item>
 
-      <el-form-item label="请假日期">
+      <el-form-item label="请假时间">
         <el-date-picker
-          v-model="form.leaveDate"
-          type="date"
-          placeholder="选择请假日期"
-          value-format="YYYY-MM-DD"
+          v-model="form.timeRange"
+          type="datetimerange"
+          range-separator="至"
+          start-placeholder="开始时间"
+          end-placeholder="结束时间"
+          value-format="YYYY-MM-DDTHH:mm:ss"
+          format="YYYY-MM-DD HH:mm"
+          :default-time="defaultTime"
           style="width:100%"
         />
-      </el-form-item>
-
-      <el-form-item label="请假时段">
-        <el-radio-group v-model="form.periodSlot">
-          <el-radio v-for="slot in periodSlots" :key="slot.value" :value="slot.value">
-            {{ slot.label }}（{{ slot.range }}）
-          </el-radio>
-        </el-radio-group>
-        <div class="tip">当前班次折算 0.5 天</div>
+        <div class="tip">
+          共 {{ dayCount }} 天（含首尾自然日）
+          <span class="quick">
+            <el-button link type="primary" @click="fillQuick(1)">今天</el-button>
+            <el-button link type="primary" @click="fillQuick(2)">明天</el-button>
+            <el-button link type="primary" @click="fillQuick(5)">本周（5 天）</el-button>
+          </span>
+        </div>
       </el-form-item>
 
       <el-form-item label="是否离校">
@@ -149,8 +152,7 @@ const isRenew = ref(false)
 const loading = ref(false)
 const form = reactive({
   leaveTypeId: null,
-  leaveDate: '',
-  periodSlot: '',
+  timeRange: [],
   offCampus: 'NO',
   departureTime: '',
   plannedReturnTime: '',
@@ -161,11 +163,30 @@ const form = reactive({
 /** 待上传的证明材料（先提交申请拿到 ID，再逐个上传到该申请）。 */
 const files = ref([])
 
-const periodSlots = [
-  { value: 'MORNING', label: '上午', range: '08:20–12:00' },
-  { value: 'AFTERNOON', label: '下午', range: '14:30–18:10' },
-  { value: 'EVENING', label: '晚上', range: '19:00–22:30' }
-]
+/** 时间选择器的默认时刻：上午 08:20 到下午 18:10，和作息表对齐。 */
+const defaultTime = [new Date(2000, 0, 1, 8, 20, 0), new Date(2000, 0, 1, 18, 10, 0)]
+
+/** 天数按自然日含首尾计算，与后端 naturalDays 保持一致，用于即时提示。 */
+const dayCount = computed(() => {
+  const range = form.timeRange
+  if (!range || range.length !== 2 || !range[0] || !range[1]) return 0
+  const start = new Date(range[0].replace('T', ' '))
+  const end = new Date(range[1].replace('T', ' '))
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0
+  const days = Math.floor((new Date(end.getFullYear(), end.getMonth(), end.getDate())
+    - new Date(start.getFullYear(), start.getMonth(), start.getDate())) / 86400000) + 1
+  return days > 0 ? days : 0
+})
+
+/** 快捷填充：今天/明天/本周，起止时刻固定 08:20–18:10，避免手滑选错。 */
+function fillQuick(days) {
+  const p = (n) => String(n).padStart(2, '0')
+  const fmt = (d) => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+  const start = new Date()
+  const end = new Date()
+  end.setDate(start.getDate() + days - 1)
+  form.timeRange = [`${fmt(start)}T08:20:00`, `${fmt(end)}T18:10:00`]
+}
 
 /** 病假需要附诊断证明（与学校请假单注 1 一致）。 */
 const needAttachment = computed(() => {
@@ -177,9 +198,7 @@ const needAttachment = computed(() => {
 const renewable = computed(() => mine.value.filter((r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)))
 
 function slotText(row) {
-  const slot = periodSlots.find((x) => x.value === row.periodSlot)
-  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
+  return `${fmtTime(row.startTime)} ~ ${fmtTime(row.endTime)}`
 }
 
 onMounted(async () => {
@@ -202,8 +221,7 @@ onMounted(async () => {
     // 用当前版本内容回填，学生在此基础上修改
     const detail = (await requestDetail(resubmitId)).data
     form.leaveTypeId = detail.leaveTypeId
-    form.leaveDate = detail.leaveDate || detail.startTime?.slice(0, 10) || ''
-    form.periodSlot = detail.periodSlot || ''
+    form.timeRange = detail.startTime && detail.endTime ? [detail.startTime, detail.endTime] : []
     form.offCampus = detail.offCampus || 'NO'
     form.departureTime = detail.departureTime || ''
     form.plannedReturnTime = detail.plannedReturnTime || ''
@@ -214,8 +232,9 @@ onMounted(async () => {
 
 async function onSubmit() {
   if (!form.leaveTypeId) return ElMessage.warning('请选择请假类别')
-  if (!form.leaveDate) return ElMessage.warning('请选择请假日期')
-  if (!form.periodSlot) return ElMessage.warning('请选择请假时段')
+  if (!form.timeRange || form.timeRange.length !== 2) return ElMessage.warning('请选择请假起止时间')
+  const [startTime, endTime] = form.timeRange
+  if (endTime < startTime) return ElMessage.warning('结束时间不能早于开始时间')
   if (!form.offCampus) return ElMessage.warning('请选择是否离校')
   if (form.offCampus === 'YES') {
     if (!form.departureTime || !form.plannedReturnTime) return ElMessage.warning('请填写离校时间和返校时间')
@@ -232,8 +251,8 @@ async function onSubmit() {
   try {
     const payload = {
       leaveTypeId: form.leaveTypeId,
-      leaveDate: form.leaveDate,
-      periodSlot: form.periodSlot,
+      startTime,
+      endTime,
       offCampus: form.offCampus,
       departureTime: form.offCampus === 'YES' ? form.departureTime : null,
       plannedReturnTime: form.offCampus === 'YES' ? form.plannedReturnTime : null,
