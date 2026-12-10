@@ -61,6 +61,17 @@
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <!-- Mockito 5 用 Byte Buddy inline mock maker，需要对测试 JVM 做 attach。
+                         在沙箱/加固 JRE 里它会派生外部进程做自附加而被系统拦截，
+                         表现为 "Could not initialize plugin: MockMaker" / "Could not self-attach"。
+                         允许进程内自附加后就不依赖外部 attach 机制。 -->
+                    <argLine>-Djdk.attach.allowAttachSelf=true</argLine>
+                </configuration>
+            </plugin>
         </plugins>
     </build>
 </project>
