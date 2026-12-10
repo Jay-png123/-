@@ -17,7 +17,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# 默认打 8080；可用环境变量指向临时实例（例如先在新 jar 上验证再切换）
+# 默认打 8080；可用 SMOKE_BASE 指向临时实例（例如先在新 jar 上验证再切换）
 $base = if ($env:SMOKE_BASE) { $env:SMOKE_BASE } else { 'http://127.0.0.1:8080' }
 $script:pass = 0
 $script:fail = 0
@@ -34,8 +34,7 @@ function Check($name, $condition, $detail) {
 
 function Api($method, $path, $body, $token) {
     # 用 WebClient 而不是 Invoke-WebRequest：PS 5.1 的 HttpWebRequest 在响应头没带 charset 时
-    # 按 ISO-8859-1 解码，中文全变乱码（后端返回的是 application/json，按 RFC 8259 应是 UTF-8）。
-    # WebClient.Encoding 同时管请求体编码与响应解码。
+    # 按 ISO-8859-1 解码，中文断言会假失败。WebClient.Encoding 同时管请求体编码与响应解码。
     $wc = New-Object System.Net.WebClient
     $wc.Encoding = [System.Text.Encoding]::UTF8
     if ($token) { $wc.Headers['Authorization'] = "Bearer $token" }
@@ -129,77 +128,95 @@ try {
     $ad = Login 'admin1'
     Check '学生/辅导员/管理员均可登录' ($st -and $te -and $ad) 'token 为空'
 
-    Write-Host "`n== 2. 提交与固定班次 ==" -ForegroundColor Cyan
-    $rA = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"leaveDate":"2026-12-01","periodSlot":"MORNING",' +
-        '"offCampus":"NO","reason":"冒烟-半天不离校"}') $st
-    Check '不离校半天申请提交成功' ($rA.code -eq 0) "$($rA.code) $($rA.message)"
-    $idA = $rA.data
+    Write-Host "`n== 2. 提交与分级路由 ==" -ForegroundColor Cyan
+    $r3 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-01T08:20:00",' +
+        '"endTime":"2026-12-03T18:10:00","offCampus":"YES","departureTime":"2026-12-01T08:00:00",' +
+        '"plannedReturnTime":"2026-12-03T18:10:00","destination":"市图书馆","reason":"冒烟-3天离校"}') $st
+    Check '3 天申请提交成功（离校）' ($r3.code -eq 0) "$($r3.code) $($r3.message)"
+    $id3 = $r3.data
 
-    $rB = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"leaveDate":"2026-12-04","periodSlot":"AFTERNOON",' +
-        '"offCampus":"YES","departureTime":"2026-12-04T14:30:00","plannedReturnTime":"2026-12-04T18:10:00",' +
-        '"destination":"市图书馆","reason":"冒烟-半天离校"}') $st
-    Check '离校半天申请提交成功' ($rB.code -eq 0) "$($rB.code) $($rB.message)"
-    $idB = $rB.data
+    $r10 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-04T08:20:00",' +
+        '"endTime":"2026-12-13T18:10:00","offCampus":"NO","reason":"冒烟-10天不离校"}') $st
+    Check '10 天申请提交成功（不离校）' ($r10.code -eq 0) "$($r10.code) $($r10.message)"
+    $id10 = $r10.data
 
-    $dA = (Api 'GET' "/api/requests/$idA" $null $st).data
-    Check '上午班次换算为 08:20-12:00' ($dA.startTime -like '*T08:20*' -and $dA.endTime -like '*T12:00*') "$($dA.startTime) ~ $($dA.endTime)"
-    Check '半天申请 days=1（页面按 0.5 天展示）' ($dA.days -eq 1) "实际 $($dA.days)"
-    Check '不离校不写离返校字段' ($dA.offCampus -eq 'NO' -and $null -eq $dA.departureTime -and $null -eq $dA.destination) "offCampus=$($dA.offCampus)"
+    $r45 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-05T08:20:00",' +
+        '"endTime":"2027-01-18T18:10:00","offCampus":"NO","reason":"冒烟-45天"}') $st
+    Check '45 天申请提交成功' ($r45.code -eq 0) "$($r45.code) $($r45.message)"
+    $id45 = $r45.data
 
-    $dB = (Api 'GET' "/api/requests/$idB" $null $st).data
-    Check '离校申请回显去向与计划返校时间' ($dB.offCampus -eq 'YES' -and $dB.destination -eq '市图书馆' -and $null -ne $dB.plannedReturnTime) "dest=$($dB.destination)"
-    Check '下午班次换算为 14:30-18:10' ($dB.startTime -like '*T14:30*' -and $dB.endTime -like '*T18:10*') "$($dB.startTime) ~ $($dB.endTime)"
+    $mine = Api 'GET' '/api/requests/mine' $null $st
+    $rows = @($mine.data)
+    $three = $rows | Where-Object { "$($_.id)" -eq "$id3" } | Select-Object -First 1
+    Check '3 天申请天数按自然日含首尾=3' ($three.days -eq 3) "实际 $($three.days)"
 
-    $bad1 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"leaveDate":"2026-12-08","periodSlot":"MORNING",' +
-        '"reason":"缺是否离校"}') $st
+    $full3 = (Api 'GET' "/api/requests/$id3" $null $st).data
+    Check '离校申请回显去向与计划返校时间' ($full3.offCampus -eq 'YES' -and $full3.destination -eq '市图书馆' -and $null -ne $full3.plannedReturnTime) "dest=$($full3.destination)"
+
+    $bad1 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-08T08:20:00",' +
+        '"endTime":"2026-12-08T18:10:00","reason":"缺是否离校"}') $st
     Check '未选是否离校被拒绝' ($bad1.code -ne 0) "$($bad1.code) $($bad1.message)"
-    $bad2 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"leaveDate":"2026-12-09","periodSlot":"AFTERNOON","offCampus":"YES",' +
-        '"departureTime":"2026-12-09T14:30:00","plannedReturnTime":"2026-12-09T18:10:00","reason":"缺去向"}') $st
+    $bad2 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-09T08:20:00",' +
+        '"endTime":"2026-12-09T18:10:00","offCampus":"YES","departureTime":"2026-12-09T08:00:00",' +
+        '"plannedReturnTime":"2026-12-09T18:10:00","reason":"缺去向"}') $st
     Check '离校未填去向被拒绝' ($bad2.code -ne 0) "$($bad2.code) $($bad2.message)"
-    $bad3 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"leaveDate":"2026-12-10","periodSlot":"EVENING","offCampus":"YES",' +
-        '"departureTime":"2026-12-10T21:00:00","plannedReturnTime":"2026-12-10T20:00:00","destination":"教学楼",' +
-        '"reason":"时间倒挂"}') $st
-    Check '返校早于离校被拒绝' ($bad3.code -ne 0) "$($bad3.code) $($bad3.message)"
+    $bad3 = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-10T18:00:00",' +
+        '"endTime":"2026-12-10T08:00:00","offCampus":"NO","reason":"时间倒挂"}') $st
+    Check '结束时间早于开始被拒绝' ($bad3.code -ne 0) "$($bad3.code) $($bad3.message)"
+
+    $d10 = (Api 'GET' "/api/requests/$id10" $null $st).data
+    Check '10 天申请从辅导员开始' ($d10.currentApproverRoleCode -eq 'COUNSELOR') "实际 $($d10.currentApproverRoleCode)"
+    $d45 = (Api 'GET' "/api/requests/$id45" $null $st).data
+    Check '45 天申请从辅导员开始（逐级）' ($d45.currentApproverRoleCode -eq 'COUNSELOR') "实际 $($d45.currentApproverRoleCode)"
+    Check '45 天申请不是直接转休学' ($d45.status -eq 'PENDING') "实际 $($d45.status)"
 
     Write-Host "`n== 3. 权限隔离 ==" -ForegroundColor Cyan
-    $other = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"leaveDate":"2026-12-20","periodSlot":"MORNING",' +
-        '"offCampus":"NO","reason":"越权续假","parentId":' + $idA + '}') (Login '2024001002')
+    $other = Api 'POST' '/api/requests' ('{"leaveTypeId":2,"startTime":"2026-12-20T09:00:00",' +
+        '"endTime":"2026-12-21T18:10:00","offCampus":"NO","reason":"越权续假","parentId":' + $id3 + '}') (Login '2024001002')
     Check '他人申请不能作为续假父单（403）' ($other.code -eq 403) "$($other.code) $($other.message)"
 
-    Write-Host "`n== 4. 审批推进 ==" -ForegroundColor Cyan
-    Check '提交后停在辅导员' ($dA.currentApproverRoleCode -eq 'COUNSELOR') "实际 $($dA.currentApproverRoleCode)"
-    $a = Api 'POST' "/api/requests/$idA/approve" '{"action":"APPROVE","comment":"冒烟通过"}' $te
-    Check '辅导员通过' ($a.code -eq 0) "$($a.code) $($a.message)"
-    $sA = (Api 'GET' "/api/requests/$idA" $null $st).data
-    Check '半天申请单级审批通过后为 APPROVED' ($sA.status -eq 'APPROVED') "实际 $($sA.status)"
-    # 固定班次下每单为 0.5 天，按规则只走辅导员一级；多级路由见 README「已知限制」
-    $null = Api 'POST' "/api/requests/$idB/approve" '{"action":"APPROVE","comment":"冒烟通过"}' $te
+    Write-Host "`n== 4. 逐级审批 ==" -ForegroundColor Cyan
+    $p = Api 'GET' '/api/requests/pending' $null $te
+    $d3 = (Api 'GET' "/api/requests/$id3" $null $st).data
+    Check '3 天申请当前停在辅导员' ($d3.currentApproverRoleCode -eq 'COUNSELOR') "实际 $($d3.currentApproverRoleCode)"
+    $a = Api 'POST' "/api/requests/$id3/approve" '{"action":"APPROVE","comment":"冒烟通过"}' $te
+    Check '3 天申请辅导员通过' ($a.code -eq 0) "$($a.code) $($a.message)"
+    $s3 = (Api 'GET' "/api/requests/$id3" $null $st).data
+    Check '3 天申请通过后即为 APPROVED（单级）' ($s3.status -eq 'APPROVED') "实际 $($s3.status)"
 
-    Write-Host "`n== 5. 销假双阶段与不离校拦截 ==" -ForegroundColor Cyan
-    $blocked = Api 'POST' "/api/requests/$idA/check-in" '{"actualReturnTime":"2026-12-01T11:30:00","note":"不离校"}' $st
+    $null = Api 'POST' "/api/requests/$id10/approve" '{"action":"APPROVE","comment":"辅导员通过"}' $te
+    $s10 = (Api 'GET' "/api/requests/$id10" $null $st).data
+    Check '10 天申请辅导员通过后仍为审批中' ($s10.status -eq 'PENDING') "实际 $($s10.status)"
+    Check '10 天申请推进到学院分管领导' ($s10.currentApproverRoleCode -eq 'COLLEGE_LEADER') "实际 $($s10.currentApproverRoleCode)"
+
+    $ld = Login 'leader1'
+    $null = Api 'POST' "/api/requests/$id10/approve" '{"action":"APPROVE","comment":"院领导通过"}' $ld
+    $s10b = (Api 'GET' "/api/requests/$id10" $null $st).data
+    Check '院领导通过后推进到院长' ($s10b.currentApproverRoleCode -eq 'DEAN') "实际 $($s10b.currentApproverRoleCode)"
+
+    $dn = Login 'dean1'
+    $null = Api 'POST' "/api/requests/$id10/approve" '{"action":"APPROVE","comment":"院长通过"}' $dn
+    $s10c = (Api 'GET' "/api/requests/$id10" $null $st).data
+    Check '院长（末级）通过后 10 天申请为 APPROVED' ($s10c.status -eq 'APPROVED') "实际 $($s10c.status)"
+    Write-Host "`n== 5. 销假双阶段 ==" -ForegroundColor Cyan
+    $blocked = Api 'POST' "/api/requests/$id10/check-in" '{"actualReturnTime":"2026-12-13T17:00:00","note":"不离校"}' $st
     Check '不离校申请不能确认返校（业务码 409）' ($blocked.code -eq 409) "$($blocked.code) $($blocked.message)"
-
-    $c = Api 'POST' "/api/requests/$idB/check-in" '{"actualReturnTime":"2026-12-04T17:00:00","note":"冒烟返校"}' $st
-    Check '离校申请学生确认返校' ($c.code -eq 0 -and $c.data.status -eq 'WAITING_COUNSELOR') "$($c.code) $($c.message)"
+    $c = Api 'POST' "/api/requests/$id3/check-in" '{"actualReturnTime":"2026-12-03T10:00:00","note":"冒烟返校"}' $st
+    Check '学生确认返校' ($c.code -eq 0 -and $c.data.status -eq 'WAITING_COUNSELOR') "$($c.code) $($c.message)"
     $cp = Api 'GET' '/api/requests/check-in/pending' $null $te
     Check '辅导员销假待办可见' ($cp.data.total -ge 1) "total=$($cp.data.total)"
-    $v = Api 'POST' "/api/requests/$idB/check-in/verify" ('{"result":"RETURNED",' +
-        '"verifiedReturnTime":"2026-12-04T17:00:00","note":"冒烟核验"}') $te
+    $v = Api 'POST' "/api/requests/$id3/check-in/verify" ('{"result":"RETURNED",' +
+        '"verifiedReturnTime":"2026-12-03T10:00:00","note":"冒烟核验"}') $te
     Check '辅导员核验完成销假' ($v.code -eq 0 -and $v.data.status -eq 'COMPLETED') "$($v.code) $($v.message)"
 
     Write-Host "`n== 6. 附件上传与受控下载 ==" -ForegroundColor Cyan
-    $rC = Api 'POST' '/api/requests' ('{"leaveTypeId":1,"leaveDate":"2026-12-15","periodSlot":"MORNING",' +
-        '"offCampus":"NO","reason":"冒烟-附件"}') $st
-    Check '病假申请提交成功（诊断证明可后补）' ($rC.code -eq 0) "$($rC.code) $($rC.message)"
-    $idC = $rC.data
-
     $png = Join-Path $env:TEMP ("smoke_" + [guid]::NewGuid().ToString('N') + ".png")
     [System.IO.File]::WriteAllBytes($png, [byte[]](137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,0,1,0,0,0,1,8,6,0,0,0,31,21,196,137))
-    $up = curl.exe -s -X POST "$base/api/requests/$idC/attachments" -H "Authorization: Bearer $st" -F "file=@$png" 2>$null
+    $up = curl.exe -s -X POST "$base/api/requests/$id10/attachments" -H "Authorization: Bearer $st" -F "file=@$png" 2>$null
     Check '学生可为本人申请上传附件' ($up -match '"code":0') "响应 $up"
     $attachmentId = ([regex]::Match($up, '"id":(\d+)')).Groups[1].Value
 
-    $listJson = curl.exe -s "$base/api/requests/$idC/attachments" -H "Authorization: Bearer $st" 2>$null
+    $listJson = curl.exe -s "$base/api/requests/$id10/attachments" -H "Authorization: Bearer $st" 2>$null
     Check '附件清单包含刚上传的文件' ($listJson -match '"fileName"') "响应 $listJson"
 
     $outFile = Join-Path $env:TEMP "smoke_download.png"
@@ -213,11 +230,11 @@ try {
     Remove-Item $png, $outFile -Force -ErrorAction SilentlyContinue
 
     Write-Host "`n== 7. 归档与撤销 ==" -ForegroundColor Cyan
-    $ar = Api 'POST' "/api/requests/$idB/archive" '' $ad
+    $ar = Api 'POST' "/api/requests/$id3/archive" '' $ad
     Check '管理员归档' ($ar.code -eq 0) "$($ar.code) $($ar.message)"
 
-    $r1 = Api 'POST' '/api/requests' ('{"leaveTypeId":3,"leaveDate":"2099-01-05","periodSlot":"MORNING",' +
-        '"offCampus":"NO","reason":"冒烟-撤销"}') $st
+    $r1 = Api 'POST' '/api/requests' ('{"leaveTypeId":3,"startTime":"2099-01-05T08:20:00",' +
+        '"endTime":"2099-01-05T18:10:00","offCampus":"NO","reason":"冒烟-撤销"}') $st
     Check '1 天申请提交成功' ($r1.code -eq 0) "$($r1.code) $($r1.message)"
     $rv = Api 'POST' "/api/requests/$($r1.data)/revoke" '' $st
     Check '请假开始前可撤销' ($rv.code -eq 0) "$($rv.code) $($rv.message)"
