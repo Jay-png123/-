@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="请假管理系统">
+  <rect width="64" height="64" rx="14" fill="#2f6fed"/>
+  <path d="M17 26.5 32 19l15 7.5L32 34 17 26.5Z" fill="#fff"/>
+  <path d="M23 31.5v8.2c0 2.6 4 4.8 9 4.8s9-2.2 9-4.8v-8.2L32 36.3l-9-4.8Z" fill="#fff" opacity=".85"/>
+  <path d="M47 27.5v10" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>
+</svg>

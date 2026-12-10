@@ -25,7 +25,9 @@
         <el-card shadow="never" class="panel">
           <div class="panel-title">状态分布</div>
           <el-table :data="stats.byStatus || []" size="small">
-            <el-table-column prop="name" label="状态" />
+            <el-table-column label="状态">
+              <template #default="{ row }">{{ statusLabel(row.name) }}</template>
+            </el-table-column>
             <el-table-column prop="count" label="数量" width="80" />
           </el-table>
         </el-card>
@@ -57,6 +59,7 @@ import { onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { getStats, fetchExport } from '../api/admin'
 import { saveBlob } from '../utils/download'
+import { requestStatusLabel as statusLabel } from '../utils/leaveStatus'
 
 const range = ref([])
 const loading = ref(false)
