@@ -137,7 +137,7 @@ public class StatsService {
         data.put("collegeIds", collegeIds == null ? List.of() : collegeIds);
         Map<String, Object> summary = statsMapper.summary(start, end, collegeIds);
         data.put("total", summary == null ? 0 : ((Number) summary.getOrDefault("total", 0)).intValue());
-        data.put("totalDays", summary == null ? 0 : ((Number) summary.getOrDefault("totalDays", 0)).intValue());
+        data.put("totalDays", summary == null ? 0d : ((Number) summary.getOrDefault("totalDays", 0)).doubleValue());
         data.put("byStatus", statsMapper.countByStatus(start, end, collegeIds));
         data.put("byType", statsMapper.countByType(start, end, collegeIds));
         data.put("byClass", statsMapper.countByClass(start, end, collegeIds));
@@ -175,7 +175,7 @@ public class StatsService {
             sb.append(rev == null || rev.getDepartureTime() == null ? "" : rev.getDepartureTime().format(TIME)).append('\t');
             sb.append(rev == null || rev.getPlannedReturnTime() == null ? "" : rev.getPlannedReturnTime().format(TIME)).append('\t');
             sb.append(rev == null ? "" : csvSafe(rev.getDestination())).append('\t');
-            sb.append(rev == null || rev.getPeriodSlot() == null ? "" : "0.5 天").append('\t');
+            sb.append(rev == null ? "" : (rev.getPeriodSlot() != null ? "0.5 天" : rev.getDurationDays() + " 天")).append('\t');
             sb.append(csvSafe(r.getStatus())).append('\n');
         }
         return sb.toString();
