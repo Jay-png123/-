@@ -14,6 +14,7 @@ public class UserBuildingScope {
     private Long userRoleId;
     private String building;
     private LocalDateTime effectiveFrom;
+    private LocalDateTime effectiveTo;
     private LocalDateTime assignedAt;
 
     public Long getId() { return id; }
@@ -24,6 +25,8 @@ public class UserBuildingScope {
     public void setBuilding(String building) { this.building = building; }
     public LocalDateTime getEffectiveFrom() { return effectiveFrom; }
     public void setEffectiveFrom(LocalDateTime effectiveFrom) { this.effectiveFrom = effectiveFrom; }
+    public LocalDateTime getEffectiveTo() { return effectiveTo; }
+    public void setEffectiveTo(LocalDateTime effectiveTo) { this.effectiveTo = effectiveTo; }
     public LocalDateTime getAssignedAt() { return assignedAt; }
     public void setAssignedAt(LocalDateTime assignedAt) { this.assignedAt = assignedAt; }
 }

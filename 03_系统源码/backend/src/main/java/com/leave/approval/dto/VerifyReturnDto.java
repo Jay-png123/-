@@ -1,6 +1,7 @@
 package com.leave.approval.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 import java.time.LocalDateTime;
 
@@ -14,6 +15,7 @@ public class VerifyReturnDto {
     /** 核实的实际返校时间；RETURNED 时必填。 */
     private LocalDateTime verifiedReturnTime;
 
+    @Size(max = 1000, message = "核验说明不能超过 1000 字")
     private String note;
 
     public String getResult() { return result; }

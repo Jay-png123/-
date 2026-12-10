@@ -27,9 +27,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 管理端基础数据维护：账号（角色与数据范围）、假别、审批规则。
@@ -107,6 +110,53 @@ public class OrgAdminService {
                 .last("limit " + size + " offset " + offset));
 
         List<Map<String, Object>> items = new ArrayList<>();
+        List<Long> userIds = users.stream().map(SysUser::getId).toList();
+        Map<Long, List<SysUserRole>> linksByUser = new HashMap<>();
+        Set<Long> roleIds = new HashSet<>();
+        Set<Long> linkIds = new HashSet<>();
+        if (!userIds.isEmpty()) {
+            for (SysUserRole link : userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
+                    .in(SysUserRole::getUserId, userIds).orderByAsc(SysUserRole::getId))) {
+                linksByUser.computeIfAbsent(link.getUserId(), k -> new ArrayList<>()).add(link);
+                roleIds.add(link.getRoleId());
+                linkIds.add(link.getId());
+            }
+        }
+        Map<Long, SysRole> rolesById = new HashMap<>();
+        if (!roleIds.isEmpty()) {
+            for (SysRole role : roleMapper.selectBatchIds(roleIds)) {
+                rolesById.put(role.getId(), role);
+            }
+        }
+        Map<Long, List<UserClassScope>> classScopesByLink = new HashMap<>();
+        Map<Long, List<UserCollegeScope>> collegeScopesByLink = new HashMap<>();
+        Set<Long> classIds = new HashSet<>();
+        Set<Long> collegeIds = new HashSet<>();
+        if (!linkIds.isEmpty()) {
+            for (UserClassScope cs : classScopeMapper.selectList(new LambdaQueryWrapper<UserClassScope>()
+                    .in(UserClassScope::getUserRoleId, linkIds))) {
+                classScopesByLink.computeIfAbsent(cs.getUserRoleId(), k -> new ArrayList<>()).add(cs);
+                classIds.add(cs.getClassId());
+            }
+            for (UserCollegeScope cg : collegeScopeMapper.selectList(new LambdaQueryWrapper<UserCollegeScope>()
+                    .in(UserCollegeScope::getUserRoleId, linkIds))) {
+                collegeScopesByLink.computeIfAbsent(cg.getUserRoleId(), k -> new ArrayList<>()).add(cg);
+                collegeIds.add(cg.getCollegeId());
+            }
+        }
+        Map<Long, OrgClass> classesById = new HashMap<>();
+        if (!classIds.isEmpty()) {
+            for (OrgClass c : orgClassMapper.selectBatchIds(classIds)) {
+                classesById.put(c.getId(), c);
+            }
+        }
+        Map<Long, OrgCollege> collegesById = new HashMap<>();
+        if (!collegeIds.isEmpty()) {
+            for (OrgCollege c : orgCollegeMapper.selectBatchIds(collegeIds)) {
+                collegesById.put(c.getId(), c);
+            }
+        }
+
         for (SysUser u : users) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", u.getId());
@@ -115,29 +165,28 @@ public class OrgAdminService {
             m.put("studentNo", u.getStudentNo());
             m.put("enabled", u.getEnabled());
 
-            List<SysUserRole> links = userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
-                    .eq(SysUserRole::getUserId, u.getId())
-                    .orderByAsc(SysUserRole::getId));
             List<String> roleCodes = new ArrayList<>();
             List<Map<String, Object>> scopes = new ArrayList<>();
-            for (SysUserRole link : links) {
-                SysRole role = roleMapper.selectById(link.getRoleId());
+            for (SysUserRole link : linksByUser.getOrDefault(u.getId(), List.of())) {
+                SysRole role = rolesById.get(link.getRoleId());
                 if (role != null) {
                     roleCodes.add(role.getRoleCode());
                 }
-                for (UserClassScope cs : classScopeMapper.selectList(
-                        new LambdaQueryWrapper<UserClassScope>().eq(UserClassScope::getUserRoleId, link.getId()))) {
-                    OrgClass c = orgClassMapper.selectById(cs.getClassId());
+                for (UserClassScope cs : classScopesByLink.getOrDefault(link.getId(), List.of())) {
+                    OrgClass c = classesById.get(cs.getClassId());
                     Map<String, Object> s = new LinkedHashMap<>();
                     s.put("type", "CLASS");
+                    s.put("id", cs.getClassId());
+                    s.put("classId", cs.getClassId());
                     s.put("name", c == null ? ("班级#" + cs.getClassId()) : c.getName());
                     scopes.add(s);
                 }
-                for (UserCollegeScope cg : collegeScopeMapper.selectList(
-                        new LambdaQueryWrapper<UserCollegeScope>().eq(UserCollegeScope::getUserRoleId, link.getId()))) {
-                    OrgCollege c = orgCollegeMapper.selectById(cg.getCollegeId());
+                for (UserCollegeScope cg : collegeScopesByLink.getOrDefault(link.getId(), List.of())) {
+                    OrgCollege c = collegesById.get(cg.getCollegeId());
                     Map<String, Object> s = new LinkedHashMap<>();
                     s.put("type", "COLLEGE");
+                    s.put("id", cg.getCollegeId());
+                    s.put("collegeId", cg.getCollegeId());
                     s.put("name", c == null ? ("学院#" + cg.getCollegeId()) : c.getName());
                     scopes.add(s);
                 }
@@ -183,6 +232,8 @@ public class OrgAdminService {
         }
         SysUserRole link = userRoleMapper.selectOne(new LambdaQueryWrapper<SysUserRole>()
                 .eq(SysUserRole::getUserId, userId)
+                .le(SysUserRole::getEffectiveFrom, now())
+                .and(w -> w.isNull(SysUserRole::getEffectiveTo).or().gt(SysUserRole::getEffectiveTo, now()))
                 .orderByAsc(SysUserRole::getId).last("limit 1"));
         if (link == null) {
             SysUserRole created = new SysUserRole();
@@ -215,10 +266,15 @@ public class OrgAdminService {
         if (collegeId != null && orgCollegeMapper.selectById(collegeId) == null) {
             throw new BusinessException(400, "学院不存在");
         }
-        classScopeMapper.delete(new LambdaQueryWrapper<UserClassScope>()
-                .eq(UserClassScope::getUserRoleId, link.getId()));
-        collegeScopeMapper.delete(new LambdaQueryWrapper<UserCollegeScope>()
-                .eq(UserCollegeScope::getUserRoleId, link.getId()));
+        LocalDateTime closeAt = now().minusSeconds(1);
+        classScopeMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<UserClassScope>()
+                .eq(UserClassScope::getUserRoleId, link.getId())
+                .isNull(UserClassScope::getEffectiveTo)
+                .set(UserClassScope::getEffectiveTo, closeAt));
+        collegeScopeMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<UserCollegeScope>()
+                .eq(UserCollegeScope::getUserRoleId, link.getId())
+                .isNull(UserCollegeScope::getEffectiveTo)
+                .set(UserCollegeScope::getEffectiveTo, closeAt));
         if (classId != null) {
             UserClassScope cs = new UserClassScope();
             cs.setUserRoleId(link.getId());
@@ -343,6 +399,31 @@ public class OrgAdminService {
         }
         if (maxDays != null && maxDays <= minDays) {
             throw new BusinessException(400, "结束天数必须大于起始天数");
+        }
+        if (minInclusive != null && (minInclusive != 0 && minInclusive != 1)) {
+            throw new BusinessException(400, "起始边界标记只能是 0 或 1");
+        }
+        if (maxInclusive != null && (maxInclusive != 0 && maxInclusive != 1)) {
+            throw new BusinessException(400, "结束边界标记只能是 0 或 1");
+        }
+        if (visibleReason != null && (visibleReason != 0 && visibleReason != 1)) {
+            throw new BusinessException(400, "原因可见标记只能是 0 或 1");
+        }
+        if (enabled != null && (enabled != 0 && enabled != 1)) {
+            throw new BusinessException(400, "启用标记只能是 0 或 1");
+        }
+        // 需求要求审批区间无重叠；保存前拒绝与同版本其他 APPROVAL 规则重叠。
+        List<ApprovalRule> others = ruleMapper.selectList(new LambdaQueryWrapper<ApprovalRule>()
+                .eq(ApprovalRule::getRuleSetVersion, rule.getRuleSetVersion())
+                .eq(ApprovalRule::getRouteKind, "APPROVAL")
+                .eq(ApprovalRule::getEnabled, 1)
+                .ne(ApprovalRule::getId, id));
+        for (ApprovalRule other : others) {
+            boolean overlap = (maxDays == null || other.getMinDays() <= maxDays)
+                    && (other.getMaxDays() == null || minDays <= other.getMaxDays());
+            if (overlap) {
+                throw new BusinessException(400, "审批区间与规则 " + other.getId() + " 重叠");
+            }
         }
         ApprovalRule update = new ApprovalRule();
         update.setId(id);

@@ -19,6 +19,7 @@ import com.leave.approval.mapper.LeaveRequestRevisionMapper;
 import com.leave.approval.mapper.LeaveTypeMapper;
 import com.leave.approval.mapper.SysUserMapper;
 import com.leave.approval.security.LoginUser;
+import com.leave.approval.security.VirusScanService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -75,6 +76,7 @@ public class AttachmentService {
     private final DataScopeService scopeService;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final VirusScanService virusScanService;
     private final Path root;
 
     public AttachmentService(AttachmentMapper attachmentMapper,
@@ -88,6 +90,7 @@ public class AttachmentService {
                              DataScopeService scopeService,
                              ObjectMapper objectMapper,
                              Clock clock,
+                             VirusScanService virusScanService,
                              @Value("${app.upload.dir:${user.dir}/uploads}") String uploadDir) {
         this.attachmentMapper = attachmentMapper;
         this.accessLogMapper = accessLogMapper;
@@ -100,6 +103,7 @@ public class AttachmentService {
         this.scopeService = scopeService;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.virusScanService = virusScanService;
         this.root = Paths.get(uploadDir).toAbsolutePath().normalize();
     }
 
@@ -154,6 +158,14 @@ public class AttachmentService {
             try (InputStream in = file.getInputStream()) {
                 Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
             }
+            virusScanService.scan(target);
+        } catch (BusinessException e) {
+            try {
+                Files.deleteIfExists(target);
+            } catch (IOException ignored) {
+                // 清理失败不覆盖原始扫描结论
+            }
+            throw e;
         } catch (IOException e) {
             throw new BusinessException(500, "附件保存失败，请重试");
         }
@@ -163,7 +175,8 @@ public class AttachmentService {
         attachment.setOriginalFileName(sanitizeName(original));
         attachment.setStorageKey(storageKey);
         attachment.setSizeBytes(file.getSize());
-        attachment.setDetectedMime(file.getContentType());
+        // 不信任客户端 Content-Type：按已校验的扩展名（magic 已通过）落库。
+        attachment.setDetectedMime(mimeOf(ext));
         attachment.setSha256(sha256(target));
         attachment.setIsMedical(medical ? 1 : 0);
         attachment.setUploadStatus("READY");
@@ -179,6 +192,11 @@ public class AttachmentService {
         data.put("sizeBytes", attachment.getSizeBytes());
         data.put("isMedical", attachment.getIsMedical());
         return data;
+    }
+
+    public boolean hasAttachment(Long revisionId) {
+        return attachmentMapper.selectCount(new LambdaQueryWrapper<Attachment>()
+                .eq(Attachment::getRevisionId, revisionId)) > 0;
     }
 
     /** 查看某申请的附件列表（仅元数据，不含文件内容）。 */
@@ -216,6 +234,15 @@ public class AttachmentService {
 
     /** 下载附件：对象级鉴权 + 访问留痕；失败也记 DENY。 */
     public Download load(LoginUser login, Long attachmentId) {
+        return access(login, attachmentId, "DOWNLOAD");
+    }
+
+    /** 在线预览：与下载同一套对象级授权，访问日志动作记为 VIEW。 */
+    public Download preview(LoginUser login, Long attachmentId) {
+        return access(login, attachmentId, "VIEW");
+    }
+
+    private Download access(LoginUser login, Long attachmentId, String action) {
         SysUser me = requireUser(login);
         Attachment attachment = attachmentMapper.selectById(attachmentId);
         if (attachment == null || !"READY".equals(attachment.getUploadStatus())) {
@@ -226,20 +253,68 @@ public class AttachmentService {
 
         boolean allowed = req != null && rev != null && canView(me, req, rev)
                 && (!Integer.valueOf(1).equals(attachment.getIsMedical()) || medicalVisible(me, req, rev));
-        writeAccessLog(me, attachment.getId(), "DOWNLOAD", allowed ? "ALLOW" : "DENY");
+        writeAccessLog(me, attachment.getId(), action, allowed ? "ALLOW" : "DENY");
         if (!allowed) {
-            writeAudit(me, "ATTACHMENT_DOWNLOAD", attachment.getId(), "DENIED", "越权访问附件被拒绝");
-            throw new BusinessException(403, "无权下载该附件");
+            writeAudit(me, "ATTACHMENT_" + action, attachment.getId(), "DENIED", "越权访问附件被拒绝");
+            throw new BusinessException(403, "无权访问该附件");
         }
         Path path = safeResolve(attachment.getStorageKey());
         if (!Files.exists(path)) {
-            writeAudit(me, "ATTACHMENT_DOWNLOAD", attachment.getId(), "FAILED", "附件文件缺失");
+            writeAudit(me, "ATTACHMENT_" + action, attachment.getId(), "FAILED", "附件文件缺失");
             throw new BusinessException(404, "附件文件已不存在");
         }
-        writeAudit(me, "ATTACHMENT_DOWNLOAD", attachment.getId(), "SUCCESS",
-                "下载附件 " + attachment.getOriginalFileName());
-        return new Download(path, attachment.getOriginalFileName(), attachment.getDetectedMime());
+        writeAudit(me, "ATTACHMENT_" + action, attachment.getId(), "SUCCESS",
+                (("VIEW".equals(action)) ? "预览附件 " : "下载附件 ") + attachment.getOriginalFileName());
+        return new Download(path, attachment.getOriginalFileName(), mimeOfKey(attachment.getStorageKey()));
     }
+
+    /**
+     * 退回重提时把上一版本附件复制到新版本。
+     *
+     * <p>attachment.storage_key 有唯一约束，不能直接复用同一存储键；这里复制文件本体并生成新键，
+     * 旧版本记录保留，满足“历史材料可追溯”。文件缺失时跳过，不阻断重提。
+     */
+    @Transactional
+    public int copyToRevision(Long fromRevisionId, Long toRevisionId, Long uploaderId) {
+        if (fromRevisionId == null || toRevisionId == null || fromRevisionId.equals(toRevisionId)) {
+            return 0;
+        }
+        List<Attachment> source = attachmentMapper.selectList(
+                new LambdaQueryWrapper<Attachment>()
+                        .eq(Attachment::getRevisionId, fromRevisionId)
+                        .eq(Attachment::getUploadStatus, "READY")
+                        .orderByAsc(Attachment::getId));
+        int copied = 0;
+        for (Attachment old : source) {
+            Path oldPath = safeResolve(old.getStorageKey());
+            if (!Files.exists(oldPath)) {
+                continue;
+            }
+            String ext = extensionOf(old.getStorageKey());
+            String storageKey = now().format(MONTH) + "/" + UUID.randomUUID() + "." + ext;
+            Path target = safeResolve(storageKey);
+            try {
+                Files.createDirectories(target.getParent());
+                Files.copy(oldPath, target, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException e) {
+                throw new BusinessException(500, "退回材料复制失败，请重试");
+            }
+            Attachment copy = new Attachment();
+            copy.setRevisionId(toRevisionId);
+            copy.setOriginalFileName(old.getOriginalFileName());
+            copy.setStorageKey(storageKey);
+            copy.setSizeBytes(old.getSizeBytes());
+            copy.setDetectedMime(mimeOf(ext));
+            copy.setSha256(old.getSha256());
+            copy.setIsMedical(old.getIsMedical());
+            copy.setUploadStatus("READY");
+            copy.setUploaderId(uploaderId == null ? old.getUploaderId() : uploaderId);
+            attachmentMapper.insert(copy);
+            copied++;
+        }
+        return copied;
+    }
+
 
     // ---------------- 授权 ----------------
 
@@ -247,34 +322,23 @@ public class AttachmentService {
         if (req.getStudentId().equals(me.getId())) {
             return true;
         }
+        // 只有“当前审批节点且确属本人处理”的审批人可看附件；班主任身份本身不构成附件授权。
         Long classId = rev.getClassIdSnapshot();
         Long collegeId = rev.getCollegeIdSnapshot();
-        if (scopeService.isCounselorOf(me.getId(), classId)) {
-            return true;
-        }
         ApprovalStep current = currentStepOf(req);
-        if (current != null && scopeService.canHandleStep(me.getId(),
-                current.getApproverRoleCodeSnapshot(), current.getAssignedUserId(), classId, collegeId)) {
-            return true;
-        }
-        return scopeService.hasRole(me.getId(), "ADMIN");
+        return current != null && scopeService.canHandleStep(me.getId(),
+                current.getApproverRoleCodeSnapshot(), current.getAssignedUserId(), classId, collegeId);
     }
 
-    /** 医疗附件单独授权：本人、本班辅导员、明确允许查看医疗附件的当前节点、管理员。 */
+    /** 医疗附件单独授权：本人、当前节点且规则明确允许看附件的审批人；管理员默认不可见。 */
     private boolean medicalVisible(SysUser me, LeaveRequest req, LeaveRequestRevision rev) {
         if (req.getStudentId().equals(me.getId())) {
             return true;
         }
-        if (scopeService.isCounselorOf(me.getId(), rev.getClassIdSnapshot())) {
-            return true;
-        }
         ApprovalStep current = currentStepOf(req);
-        if (current != null && Integer.valueOf(1).equals(current.getVisibleAttachment())
+        return current != null && Integer.valueOf(1).equals(current.getVisibleAttachment())
                 && scopeService.canHandleStep(me.getId(), current.getApproverRoleCodeSnapshot(),
-                current.getAssignedUserId(), rev.getClassIdSnapshot(), rev.getCollegeIdSnapshot())) {
-            return true;
-        }
-        return scopeService.hasRole(me.getId(), "ADMIN");
+                current.getAssignedUserId(), rev.getClassIdSnapshot(), rev.getCollegeIdSnapshot());
     }
 
     private ApprovalStep currentStepOf(LeaveRequest req) {
@@ -332,6 +396,20 @@ public class AttachmentService {
             return "";
         }
         return name.substring(i + 1).toLowerCase(Locale.ROOT);
+    }
+
+    /** 服务端根据已校验的扩展名给出受控 MIME，不回显客户端上报值。 */
+    private String mimeOf(String ext) {
+        return switch (ext == null ? "" : ext.toLowerCase(Locale.ROOT)) {
+            case "pdf" -> "application/pdf";
+            case "png" -> "image/png";
+            case "jpg", "jpeg" -> "image/jpeg";
+            default -> "application/octet-stream";
+        };
+    }
+
+    private String mimeOfKey(String storageKey) {
+        return mimeOf(extensionOf(storageKey == null ? "" : storageKey));
     }
 
     /** 读取文件头若干字节，用于类型识别。 */

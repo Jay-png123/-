@@ -75,9 +75,8 @@ public class ProfileService {
 
         List<String> roleCodes = new ArrayList<>();
         List<String> roleNames = new ArrayList<>();
-        for (SysUserRole link : userRoleMapper.selectList(new LambdaQueryWrapper<SysUserRole>()
-                .eq(SysUserRole::getUserId, me.getId()).orderByAsc(SysUserRole::getId))) {
-            SysRole role = roleMapper.selectById(link.getRoleId());
+        for (DataScopeService.RoleGrant grant : scopeService.activeGrants(me.getId())) {
+            SysRole role = roleMapper.selectById(grant.roleId());
             if (role != null) {
                 roleCodes.add(role.getRoleCode());
                 roleNames.add(role.getRoleName());
@@ -190,7 +189,9 @@ public class ProfileService {
         update.setId(me.getId());
         update.setPasswordHash(passwordEncoder.encode(np));
         update.setMustChangePassword(0);
+        int newTokenVersion = (me.getTokenVersion() == null ? 0 : me.getTokenVersion()) + 1;
+        update.setTokenVersion(newTokenVersion);
         userMapper.updateById(update);
-        return tokenService.issue(me.getId(), me.getUsername(), login.getRole(), false);
+        return tokenService.issue(me.getId(), me.getUsername(), login.getRole(), false, newTokenVersion);
     }
 }

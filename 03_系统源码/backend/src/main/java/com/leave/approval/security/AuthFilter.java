@@ -1,5 +1,7 @@
 package com.leave.approval.security;
 
+import com.leave.approval.entity.SysUser;
+import com.leave.approval.mapper.SysUserMapper;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -29,9 +31,11 @@ public class AuthFilter extends OncePerRequestFilter {
     );
 
     private final UserContext userContext;
+    private final SysUserMapper userMapper;
 
-    public AuthFilter(UserContext userContext) {
+    public AuthFilter(UserContext userContext, SysUserMapper userMapper) {
         this.userContext = userContext;
+        this.userMapper = userMapper;
     }
 
     @Override
@@ -43,6 +47,16 @@ public class AuthFilter extends OncePerRequestFilter {
             if (!white) {
                 LoginUser user = userContext.resolve(request);
                 if (user == null) {
+                    response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+                    response.setContentType("application/json;charset=UTF-8");
+                    response.getWriter().write("{\"code\":401,\"message\":\"未登录或登录已过期\"}");
+                    return;
+                }
+                // 账号停用或改密后 token_version 变化：旧令牌立即失效。
+                SysUser db = userMapper.selectById(user.getUserId());
+                int dbVersion = db == null || db.getTokenVersion() == null ? 0 : db.getTokenVersion();
+                if (db == null || (db.getEnabled() != null && db.getEnabled() == 0)
+                        || dbVersion != user.getTokenVersion()) {
                     response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
                     response.setContentType("application/json;charset=UTF-8");
                     response.getWriter().write("{\"code\":401,\"message\":\"未登录或登录已过期\"}");

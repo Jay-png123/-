@@ -3,6 +3,7 @@ package com.leave.approval.controller;
 import com.leave.approval.common.Result;
 import com.leave.approval.dto.LoginDto;
 import com.leave.approval.service.AuthService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
@@ -19,7 +20,7 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public Result<Map<String, Object>> login(@Valid @RequestBody LoginDto dto) {
-        return Result.ok(authService.login(dto));
+    public Result<Map<String, Object>> login(@Valid @RequestBody LoginDto dto, HttpServletRequest request) {
+        return Result.ok(authService.login(dto, request.getRemoteAddr()));
     }
 }

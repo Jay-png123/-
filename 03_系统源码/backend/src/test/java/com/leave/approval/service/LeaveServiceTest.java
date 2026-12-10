@@ -22,6 +22,7 @@ import com.leave.approval.entity.SysUser;
 import com.leave.approval.mapper.ApprovalRuleMapper;
 import com.leave.approval.mapper.ApprovalStepMapper;
 import com.leave.approval.mapper.AuditLogMapper;
+import com.leave.approval.mapper.HandledMapper;
 import com.leave.approval.mapper.LeaveRequestMapper;
 import com.leave.approval.mapper.LeaveRequestRevisionMapper;
 import com.leave.approval.mapper.LeaveTypeMapper;
@@ -136,7 +137,8 @@ class LeaveServiceTest {
         service = new LeaveService(requestMapper, revisionMapper, stepMapper, ruleMapper, courseMapper, studentCourseMapper, sectionMapper,
                 new com.leave.approval.config.TermCalendar("2026-09-07"), typeMapper,
                 userMapper, roleMapper, recordMapper, eventMapper, orgClassMapper, orgCollegeMapper,
-                auditLogMapper, scopeService, cipherProvider, new ObjectMapper(), clock);
+                auditLogMapper, scopeService, cipherProvider, mock(AttachmentService.class),
+                mock(NotificationService.class), mock(HandledMapper.class), new ObjectMapper(), clock);
 
         student = user(1L, "student1", "STUDENT", 1L);
         counselor = user(2L, "teacher1", "COUNSELOR", 1L);
@@ -487,7 +489,7 @@ class LeaveServiceTest {
         rev.setRevisionNo(1);
         rev.setClassIdSnapshot(1L);
         rev.setCollegeIdSnapshot(1L);
-        rev.setStartTime(LocalDateTime.of(2026, 12, 20, 9, 0));
+        rev.setStartTime(LocalDateTime.of(2026, 12, 1, 9, 0));
         when(revisionMapper.selectOne(any())).thenReturn(rev);
 
         ApprovalStep step = new ApprovalStep();

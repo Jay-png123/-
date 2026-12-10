@@ -116,6 +116,22 @@ public class TeacherService {
             List<SysUser> students = studentIds.isEmpty() ? List.of()
                     : userMapper.selectBatchIds(studentIds).stream()
                     .filter(u -> u.getEnabled() == null || u.getEnabled() == 1).toList();
+            Map<Long, Long> classByStudent = new HashMap<>();
+            if (!studentIds.isEmpty()) {
+                for (Map<String, Object> row : classScopeMapper.selectClassIdsByUserIds(studentIds)) {
+                    Long userId = number(row.get("userId"));
+                    Long classId = number(row.get("classId"));
+                    if (userId != null && classId != null) {
+                        classByStudent.put(userId, classId);
+                    }
+                }
+            }
+            Map<Long, OrgClass> classesById = new HashMap<>();
+            if (!classByStudent.isEmpty()) {
+                for (OrgClass oc : classMapper.selectBatchIds(classByStudent.values())) {
+                    classesById.put(oc.getId(), oc);
+                }
+            }
 
             Map<Long, Map<String, Object>> leaves = meetsToday
                     ? leavesOn(date, studentIds, sections, c) : Map.of();
@@ -145,7 +161,7 @@ public class TeacherService {
                 row.put("studentId", s.getId());
                 row.put("studentName", s.getRealName());
                 row.put("studentNo", s.getStudentNo());
-                row.put("className", classNameOf(classScopeMapper.selectClassIdOfUser(s.getId())));
+                row.put("className", classNameOf(classByStudent.get(s.getId()), classesById));
                 leaving.add(row);
             }
             item.put("leavingStudents", leaving);
@@ -167,6 +183,18 @@ public class TeacherService {
         }
         OrgClass org = classMapper.selectById(classId);
         return org == null ? null : org.getName();
+    }
+
+    private String classNameOf(Long classId, Map<Long, OrgClass> classesById) {
+        if (classId == null) {
+            return null;
+        }
+        OrgClass org = classesById.get(classId);
+        return org == null ? null : org.getName();
+    }
+
+    private Long number(Object value) {
+        return value instanceof Number n ? n.longValue() : null;
     }
 
     private String weekRange(Course c) {

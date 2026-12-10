@@ -9,6 +9,7 @@ import com.leave.approval.entity.SysUser;
 import com.leave.approval.mapper.OrgClassMapper;
 import com.leave.approval.mapper.OrgCollegeMapper;
 import com.leave.approval.mapper.SysUserMapper;
+import com.leave.approval.security.LoginAttemptService;
 import com.leave.approval.security.TokenService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -26,20 +27,31 @@ public class AuthService {
     private final DataScopeService scopeService;
     private final OrgClassMapper classMapper;
     private final OrgCollegeMapper collegeMapper;
+    private final LoginAttemptService loginAttemptService;
+
+    /** 账号不存在时也跑一次 BCrypt，避免响应时间差被用来枚举账号。 */
+    private static final String DUMMY_HASH =
+            "$2a$10$V/4UZmPsuONun0XLDe0X8.9UHK1mjF7f0SHqY1HRdu4IfyRzvu6r2";
 
     public AuthService(SysUserMapper userMapper, PasswordEncoder passwordEncoder,
                        TokenService tokenService, DataScopeService scopeService,
-                       OrgClassMapper classMapper, OrgCollegeMapper collegeMapper) {
+                       OrgClassMapper classMapper, OrgCollegeMapper collegeMapper,
+                       LoginAttemptService loginAttemptService) {
         this.userMapper = userMapper;
         this.passwordEncoder = passwordEncoder;
         this.tokenService = tokenService;
         this.scopeService = scopeService;
         this.classMapper = classMapper;
         this.collegeMapper = collegeMapper;
+        this.loginAttemptService = loginAttemptService;
     }
 
-    public Map<String, Object> login(LoginDto dto) {
+    public Map<String, Object> login(LoginDto dto, String clientIp) {
         String account = dto.getUsername() == null ? "" : dto.getUsername().trim();
+        String attemptKey = (clientIp == null ? "unknown" : clientIp) + "|"
+                + account.toLowerCase(java.util.Locale.ROOT);
+        loginAttemptService.assertAllowed(attemptKey);
+
         SysUser user = userMapper.selectOne(
                 new LambdaQueryWrapper<SysUser>().eq(SysUser::getUsername, account).last("limit 1"));
         if (user == null) {
@@ -47,18 +59,29 @@ public class AuthService {
             user = userMapper.selectOne(
                     new LambdaQueryWrapper<SysUser>().eq(SysUser::getStudentNo, account).last("limit 1"));
         }
-        if (user == null || (user.getEnabled() != null && user.getEnabled() == 0)) {
-            throw new BusinessException(401, "账号不存在或已停用");
-        }
-        if (!passwordEncoder.matches(dto.getPassword(), user.getPasswordHash())) {
+        if (user == null) {
+            passwordEncoder.matches(dto.getPassword(), DUMMY_HASH);
+            loginAttemptService.recordFailure(attemptKey);
             throw new BusinessException(401, "账号或密码错误");
         }
+        if (!passwordEncoder.matches(dto.getPassword(), user.getPasswordHash())) {
+            loginAttemptService.recordFailure(attemptKey);
+            throw new BusinessException(401, "账号或密码错误");
+        }
+        if (user.getEnabled() != null && user.getEnabled() == 0) {
+            // 不区分“停用”和“密码错误”，避免账号枚举。
+            loginAttemptService.recordFailure(attemptKey);
+            throw new BusinessException(401, "账号或密码错误");
+        }
+        loginAttemptService.reset(attemptKey);
         scopeService.enrich(user);
         if (user.getRoleCode() == null) {
             throw new BusinessException(403, "账号未分配生效角色");
         }
         boolean mustChange = user.getMustChangePassword() != null && user.getMustChangePassword() == 1;
-        String token = tokenService.issue(user.getId(), user.getUsername(), user.getRoleCode(), mustChange);
+        int tokenVersion = user.getTokenVersion() == null ? 0 : user.getTokenVersion();
+        String token = tokenService.issue(user.getId(), user.getUsername(), user.getRoleCode(),
+                mustChange, tokenVersion);
         Map<String, Object> result = new HashMap<>();
         result.put("token", token);
         result.put("mustChangePassword", mustChange);

@@ -5,6 +5,7 @@ import com.leave.approval.security.LoginUser;
 import com.leave.approval.security.UserContext;
 import com.leave.approval.service.AdminService;
 import com.leave.approval.service.LeaveService;
+import com.leave.approval.service.NotificationService;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -24,11 +25,14 @@ public class BadgeController {
 
     private final LeaveService leaveService;
     private final AdminService adminService;
+    private final NotificationService notificationService;
     private final UserContext userContext;
 
-    public BadgeController(LeaveService leaveService, AdminService adminService, UserContext userContext) {
+    public BadgeController(LeaveService leaveService, AdminService adminService,
+                           NotificationService notificationService, UserContext userContext) {
         this.leaveService = leaveService;
         this.adminService = adminService;
+        this.notificationService = notificationService;
         this.userContext = userContext;
     }
 
@@ -40,6 +44,7 @@ public class BadgeController {
         int checkIn = 0;
         int overdue = 0;
         int archivable = 0;
+        int notifications = 0;
         try {
             pending = leaveService.pendingForTeacher(login).size();
         } catch (Exception ignored) {
@@ -63,10 +68,16 @@ public class BadgeController {
         } catch (Exception ignored) {
             // 非管理员角色
         }
+        try {
+            notifications = (int) notificationService.unreadCount(login);
+        } catch (Exception ignored) {
+            // 通知表未迁移时不影响其他红点
+        }
         data.put("pending", pending);
         data.put("checkIn", checkIn);
         data.put("overdue", overdue);
         data.put("archivable", archivable);
+        data.put("notifications", notifications);
         return Result.ok(data);
     }
 }

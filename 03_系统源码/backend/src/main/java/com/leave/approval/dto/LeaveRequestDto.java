@@ -19,6 +19,7 @@ public class LeaveRequestDto {
     private LocalDateTime endTime;
 
     @NotBlank(message = "请假原因不能为空")
+    @Size(max = 500, message = "请假原因不能超过 500 字")
     private String reason;
 
     /** 续假时关联的原申请ID，首次申请为空。 */

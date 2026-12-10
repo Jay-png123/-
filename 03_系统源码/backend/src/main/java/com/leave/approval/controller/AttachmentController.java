@@ -49,13 +49,26 @@ public class AttachmentController {
     @GetMapping("/api/attachments/{id}")
     public ResponseEntity<Resource> download(@PathVariable Long id) {
         AttachmentService.Download download = attachmentService.load(userContext.current(), id);
+        return fileResponse(download, "attachment");
+    }
+
+    /** 受控预览：浏览器内直接查看 PDF/图片；鉴权、访问日志与下载一致。 */
+    @GetMapping("/api/attachments/{id}/preview")
+    public ResponseEntity<Resource> preview(@PathVariable Long id) {
+        AttachmentService.Download preview = attachmentService.preview(userContext.current(), id);
+        return fileResponse(preview, "inline");
+    }
+
+    private ResponseEntity<Resource> fileResponse(AttachmentService.Download download, String disposition) {
         Resource resource = new FileSystemResource(download.path());
         String fileName = URLEncoder.encode(download.fileName(), StandardCharsets.UTF_8)
                 .replace("+", "%20");
         String mime = download.mime() == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : download.mime();
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION,
-                        "attachment; filename*=UTF-8''" + fileName)
+                        disposition + "; filename*=UTF-8''" + fileName)
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
                 .contentType(MediaType.parseMediaType(mime))
                 .body(resource);
     }

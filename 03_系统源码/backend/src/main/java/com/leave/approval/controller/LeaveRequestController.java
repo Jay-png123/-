@@ -117,6 +117,13 @@ public class LeaveRequestController {
         return Result.ok(leaveService.checkInProgress(userContext.current(), id));
     }
 
+    /** 逾期人工核实：返校三日未完成销假时，辅导员登记核实结果。 */
+    @PostMapping("/{id}/check-in/overdue-review")
+    public Result<Map<String, Object>> overdueReview(@PathVariable Long id,
+                                                      @Valid @RequestBody VerifyReturnDto dto) {
+        return Result.ok(leaveService.overdueReview(userContext.current(), id, dto));
+    }
+
     /** 归档。 */
     @PostMapping("/{id}/archive")
     public Result<Void> archive(@PathVariable Long id) {

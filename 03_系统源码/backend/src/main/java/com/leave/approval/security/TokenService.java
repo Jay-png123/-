@@ -29,14 +29,20 @@ public class TokenService {
     }
 
     public String issue(Long userId, String username, String role) {
-        return issue(userId, username, role, false);
+        return issue(userId, username, role, false, 0);
     }
 
     /** 签发令牌；mustChangePassword 为 true 时，服务端会拒绝除改密外的业务请求。 */
     public String issue(Long userId, String username, String role, boolean mustChangePassword) {
+        return issue(userId, username, role, mustChangePassword, 0);
+    }
+
+    /** 签发令牌；tokenVersion 用于改密后让旧令牌失效。 */
+    public String issue(Long userId, String username, String role, boolean mustChangePassword,
+                        int tokenVersion) {
         long expireAt = System.currentTimeMillis() + expireMillis;
         String payload = userId + "|" + username + "|" + role + "|" + (mustChangePassword ? "1" : "0")
-                + "|" + expireAt;
+                + "|" + expireAt + "|" + tokenVersion;
         String body = Base64.getUrlEncoder().withoutPadding()
                 .encodeToString(payload.getBytes(StandardCharsets.UTF_8));
         String sig = sign(body);
@@ -51,8 +57,8 @@ public class TokenService {
         String sig = token.substring(idx + 1);
         if (!sign(body).equals(sig)) return null;
         String payload = new String(Base64.getUrlDecoder().decode(body), StandardCharsets.UTF_8);
-        String[] parts = payload.split("\\|", 5);
-        if (parts.length != 5) return null;
+        String[] parts = payload.split("\\|", 6);
+        if (parts.length < 5) return null;
         long expireAt;
         try {
             expireAt = Long.parseLong(parts[4]);
@@ -60,12 +66,21 @@ public class TokenService {
             return null;
         }
         if (System.currentTimeMillis() > expireAt) return null;
+        int tokenVersion = 0;
+        if (parts.length == 6) {
+            try {
+                tokenVersion = Integer.parseInt(parts[5]);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
         return Map.of(
                 "userId", Long.parseLong(parts[0]),
                 "username", parts[1],
                 "role", parts[2],
                 "mcp", "1".equals(parts[3]),
-                "expireAt", expireAt
+                "expireAt", expireAt,
+                "tokenVersion", tokenVersion
         );
     }
 

@@ -22,6 +22,8 @@ public class LeaveRequest {
     private String status;
     private Integer currentRoundNo;
     private Integer currentStepNo;
+    private LocalDateTime archivedAt;
+    private Long archivedBy;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -41,6 +43,10 @@ public class LeaveRequest {
     public void setCurrentRoundNo(Integer currentRoundNo) { this.currentRoundNo = currentRoundNo; }
     public Integer getCurrentStepNo() { return currentStepNo; }
     public void setCurrentStepNo(Integer currentStepNo) { this.currentStepNo = currentStepNo; }
+    public LocalDateTime getArchivedAt() { return archivedAt; }
+    public void setArchivedAt(LocalDateTime archivedAt) { this.archivedAt = archivedAt; }
+    public Long getArchivedBy() { return archivedBy; }
+    public void setArchivedBy(Long archivedBy) { this.archivedBy = archivedBy; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

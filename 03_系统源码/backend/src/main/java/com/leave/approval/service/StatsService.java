@@ -55,25 +55,49 @@ public class StatsService {
         this.clock = clock;
     }
 
-    private void requireAdmin(LoginUser login) {
+    private List<Long> statsScope(LoginUser login) {
         SysUser me = userMapper.selectById(login.getUserId());
         if (me == null || (me.getEnabled() != null && me.getEnabled() == 0)) {
             throw new BusinessException(401, "账号不可用或登录已过期");
         }
-        if (!scopeService.hasRole(me.getId(), "ADMIN")) {
-            throw new BusinessException(403, "仅管理员可访问该功能");
+        if (scopeService.hasRole(me.getId(), "ADMIN")) {
+            return null;
+        }
+        if (!scopeService.hasRole(me.getId(), "MANAGER")) {
+            throw new BusinessException(403, "仅管理员或学院管理人员可访问统计");
+        }
+        List<Long> colleges = new ArrayList<>(scopeService.collegeIds(me.getId()));
+        if (colleges.isEmpty()) {
+            throw new BusinessException(403, "学院管理账号未配置学院范围");
+        }
+        return colleges;
+    }
+
+    private LocalDate parseDate(String value) {
+        try {
+            return LocalDate.parse(value.trim());
+        } catch (Exception e) {
+            throw new BusinessException(400, "日期格式应为 yyyy-MM-dd");
         }
     }
 
-    private List<LeaveRequest> load(String from, String to) {
+    private List<LeaveRequest> load(String from, String to, List<Long> collegeIds) {
         LambdaQueryWrapper<LeaveRequest> w = new LambdaQueryWrapper<>();
         if (from != null && !from.isBlank()) {
-            w.ge(LeaveRequest::getCreatedAt, LocalDate.parse(from.trim()).atStartOfDay());
+            w.ge(LeaveRequest::getCreatedAt, parseDate(from).atStartOfDay());
         }
         if (to != null && !to.isBlank()) {
-            w.lt(LeaveRequest::getCreatedAt, LocalDate.parse(to.trim()).plusDays(1).atStartOfDay());
+            w.lt(LeaveRequest::getCreatedAt, parseDate(to).plusDays(1).atStartOfDay());
         }
-        return requestMapper.selectList(w.orderByDesc(LeaveRequest::getCreatedAt));
+        List<LeaveRequest> all = requestMapper.selectList(w.orderByDesc(LeaveRequest::getCreatedAt));
+        if (collegeIds == null) {
+            return all;
+        }
+        Map<Long, LeaveRequestRevision> revs = revisionsOf(all);
+        return all.stream().filter(r -> {
+            LeaveRequestRevision rev = revs.get(r.getId());
+            return rev != null && collegeIds.contains(rev.getCollegeIdSnapshot());
+        }).toList();
     }
 
     private Map<Long, LeaveRequestRevision> revisionsOf(List<LeaveRequest> requests) {
@@ -99,22 +123,23 @@ public class StatsService {
 
     /** 汇总：状态分布、假别分布、班级分布、总条数与总天数（数据库内聚合）。 */
     public Map<String, Object> stats(LoginUser login, String from, String to) {
-        requireAdmin(login);
+        List<Long> collegeIds = statsScope(login);
         java.time.LocalDateTime start = (from == null || from.isBlank())
-                ? java.time.LocalDateTime.of(2000, 1, 1, 0, 0) : LocalDate.parse(from.trim()).atStartOfDay();
+                ? java.time.LocalDateTime.of(2000, 1, 1, 0, 0) : parseDate(from).atStartOfDay();
         java.time.LocalDateTime end = (to == null || to.isBlank())
                 ? java.time.LocalDateTime.of(2100, 1, 1, 0, 0)
-                : LocalDate.parse(to.trim()).plusDays(1).atStartOfDay();
+                : parseDate(to).plusDays(1).atStartOfDay();
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("from", from);
         data.put("to", to);
-        Map<String, Object> summary = statsMapper.summary(start, end);
+        data.put("collegeIds", collegeIds == null ? List.of() : collegeIds);
+        Map<String, Object> summary = statsMapper.summary(start, end, collegeIds);
         data.put("total", summary == null ? 0 : ((Number) summary.getOrDefault("total", 0)).intValue());
         data.put("totalDays", summary == null ? 0 : ((Number) summary.getOrDefault("totalDays", 0)).intValue());
-        data.put("byStatus", statsMapper.countByStatus(start, end));
-        data.put("byType", statsMapper.countByType(start, end));
-        data.put("byClass", statsMapper.countByClass(start, end));
+        data.put("byStatus", statsMapper.countByStatus(start, end, collegeIds));
+        data.put("byType", statsMapper.countByType(start, end, collegeIds));
+        data.put("byClass", statsMapper.countByClass(start, end, collegeIds));
         return data;
     }
 
@@ -131,28 +156,28 @@ public class StatsService {
 
     /** 导出明细 CSV。用 tab 分隔，避免学生姓名中的逗号破坏列。 */
     public String exportCsv(LoginUser login, String from, String to) {
-        requireAdmin(login);
-        List<LeaveRequest> requests = load(from, to);
+        List<Long> collegeIds = statsScope(login);
+        List<LeaveRequest> requests = load(from, to, collegeIds);
         Map<Long, LeaveRequestRevision> revs = revisionsOf(requests);
-        auditExport(login, from, to, requests.size());
+        auditExport(login, from, to, requests.size(), collegeIds);
         StringBuilder sb = new StringBuilder();
         sb.append("单号\t学生\t班级\t假别\t开始时间\t结束时间\t天数\t状态\n");
         for (LeaveRequest r : requests) {
             LeaveRequestRevision rev = revs.get(r.getId());
-            sb.append(nvl(r.getRequestNo())).append('\t');
-            sb.append(rev == null ? "" : nvl(rev.getStudentNameSnapshot())).append('\t');
-            sb.append(rev == null ? "" : nvl(rev.getClassNameSnapshot())).append('\t');
-            sb.append(rev == null ? "" : nvl(rev.getLeaveTypeNameSnapshot())).append('\t');
+            sb.append(csvSafe(r.getRequestNo())).append('\t');
+            sb.append(rev == null ? "" : csvSafe(rev.getStudentNameSnapshot())).append('\t');
+            sb.append(rev == null ? "" : csvSafe(rev.getClassNameSnapshot())).append('\t');
+            sb.append(rev == null ? "" : csvSafe(rev.getLeaveTypeNameSnapshot())).append('\t');
             sb.append(rev == null ? "" : rev.getStartTime().format(TIME)).append('\t');
             sb.append(rev == null ? "" : rev.getEndTime().format(TIME)).append('\t');
             sb.append(rev == null || rev.getDurationDays() == null ? "" : rev.getDurationDays()).append('\t');
-            sb.append(nvl(r.getStatus())).append('\n');
+            sb.append(csvSafe(r.getStatus())).append('\n');
         }
         return sb.toString();
     }
 
     /** 导出属于“查询/下载/导出留痕”要求的一部分，必须写审计。 */
-    private void auditExport(LoginUser login, String from, String to, int rows) {
+    private void auditExport(LoginUser login, String from, String to, int rows, List<Long> collegeIds) {
         AuditLog log = new AuditLog();
         log.setOperatorId(login.getUserId());
         SysUser operator = userMapper.selectById(login.getUserId());
@@ -167,6 +192,7 @@ public class StatsService {
             detail.put("from", from == null ? "" : from);
             detail.put("to", to == null ? "" : to);
             detail.put("rows", rows);
+            detail.put("colleges", collegeIds == null ? "ALL" : collegeIds);
             log.setDetailJson(objectMapper.writeValueAsString(detail));
         } catch (Exception e) {
             log.setDetailJson(null);
@@ -176,7 +202,13 @@ public class StatsService {
     }
 
     private String nvl(String s) {
-        return s == null ? "" : s.replace("\t", " ").replace("\n", " ");
+        return s == null ? "" : s.replace("\t", " ").replace("\n", " ").replace("\r", " ");
+    }
+
+    /** 防止 Excel 把导出字段当公式执行。 */
+    private String csvSafe(String s) {
+        String v = nvl(s);
+        return !v.isEmpty() && "=+-@".indexOf(v.charAt(0)) >= 0 ? "'" + v : v;
     }
 
     /** 文件名：请假统计_from_to.csv */

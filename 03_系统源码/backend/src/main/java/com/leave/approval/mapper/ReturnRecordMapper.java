@@ -79,7 +79,7 @@ public interface ReturnRecordMapper extends BaseMapper<ReturnRecord> {
             "JOIN org_class c ON c.id = rev.class_id_snapshot " +
             "LEFT JOIN leave_type t ON t.id = rev.leave_type_id " +
             "WHERE req.status IN ('APPROVED', 'ON_LEAVE') " +
-            "AND rev.end_time &lt; NOW(3) " +
+            "AND rev.end_time &lt;= DATE_SUB(NOW(3), INTERVAL 3 DAY) " +
             "AND NOT EXISTS (SELECT 1 FROM return_record rr " +
             "                WHERE rr.request_id = req.id AND rr.student_confirmed_at IS NOT NULL) " +
             "AND rev.class_id_snapshot IN " +
@@ -97,7 +97,7 @@ public interface ReturnRecordMapper extends BaseMapper<ReturnRecord> {
             "JOIN leave_request_revision rev ON rev.request_id = req.id " +
             "     AND rev.revision_no = req.current_revision_no " +
             "WHERE req.status IN ('APPROVED', 'ON_LEAVE') " +
-            "AND rev.end_time &lt; NOW(3) " +
+            "AND rev.end_time &lt;= DATE_SUB(NOW(3), INTERVAL 3 DAY) " +
             "AND NOT EXISTS (SELECT 1 FROM return_record rr " +
             "                WHERE rr.request_id = req.id AND rr.student_confirmed_at IS NOT NULL) " +
             "AND rev.class_id_snapshot IN " +

@@ -154,7 +154,9 @@ public class DataScopeService {
         List<com.leave.approval.entity.UserBuildingScope> scopes = buildingScopeMapper.selectList(
                 new LambdaQueryWrapper<com.leave.approval.entity.UserBuildingScope>()
                         .in(com.leave.approval.entity.UserBuildingScope::getUserRoleId, roleIds)
-                        .le(com.leave.approval.entity.UserBuildingScope::getEffectiveFrom, now));
+                        .le(com.leave.approval.entity.UserBuildingScope::getEffectiveFrom, now)
+                        .and(w -> w.isNull(com.leave.approval.entity.UserBuildingScope::getEffectiveTo)
+                                .or().gt(com.leave.approval.entity.UserBuildingScope::getEffectiveTo, now)));
         Set<String> buildings = new LinkedHashSet<>();
         for (com.leave.approval.entity.UserBuildingScope scope : scopes) {
             buildings.add(scope.getBuilding());

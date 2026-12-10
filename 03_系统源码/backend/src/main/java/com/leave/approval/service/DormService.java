@@ -80,6 +80,10 @@ public class DormService {
         }
     }
 
+    private Long number(Object value) {
+        return value instanceof Number n ? n.longValue() : null;
+    }
+
     /** 我的楼栋下所有房间与住宿学生，并标注当天是否请假。 */
     public Map<String, Object> rooms(LoginUser login, String dateStr) {
         SysUser me = requireUser(login);
@@ -112,6 +116,22 @@ public class DormService {
                 users.put(u.getId(), u);
             }
         }
+        Map<Long, Long> classByStudent = new HashMap<>();
+        if (!studentIds.isEmpty()) {
+            for (Map<String, Object> row : classScopeMapper.selectClassIdsByUserIds(studentIds)) {
+                Long userId = number(row.get("userId"));
+                Long classId = number(row.get("classId"));
+                if (userId != null && classId != null) {
+                    classByStudent.put(userId, classId);
+                }
+            }
+        }
+        Map<Long, OrgClass> classesById = new HashMap<>();
+        if (!classByStudent.isEmpty()) {
+            for (OrgClass c : classMapper.selectBatchIds(classByStudent.values())) {
+                classesById.put(c.getId(), c);
+            }
+        }
         Map<Long, Map<String, Object>> leaves = leavesOn(date, studentIds);
 
         int onLeave = 0;
@@ -131,8 +151,8 @@ public class DormService {
                 if (leaving) {
                     onLeave++;
                 }
-                Long classId = classScopeMapper.selectClassIdOfUser(u.getId());
-                OrgClass org = classId == null ? null : classMapper.selectById(classId);
+                Long classId = classByStudent.get(u.getId());
+                OrgClass org = classId == null ? null : classesById.get(classId);
                 Map<String, Object> row = new LinkedHashMap<>();
                 row.put("studentId", u.getId());
                 row.put("studentName", u.getRealName());
@@ -163,8 +183,7 @@ public class DormService {
         return data;
     }
 
-    private Map<Long, Map<String, Object>> leavesOn(LocalDate date, List<Long> studentIds) {
-        Map<Long, Map<String, Object>> result = new HashMap<>();
+    private Map<Long, Map<String, Object>> leavesOn(LocalDate date, List<Long> studentIds) {        Map<Long, Map<String, Object>> result = new HashMap<>();
         if (studentIds.isEmpty()) {
             return result;
         }

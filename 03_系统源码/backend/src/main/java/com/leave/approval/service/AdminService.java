@@ -64,7 +64,7 @@ public class AdminService {
         return new int[]{page, size};
     }
 
-    /** 待归档：已销假（COMPLETED）的申请，按销假时间倒序。 */
+    /** 待归档：已销假（COMPLETED）或已驳回（REJECTED）的申请，按更新时间倒序。 */
     public Map<String, Object> listArchivable(LoginUser login, Integer pageParam, Integer sizeParam) {
         requireAdmin(login);
         int[] ps = pageArgs(pageParam, sizeParam);
@@ -72,20 +72,32 @@ public class AdminService {
         long offset = (long) (page - 1) * size;
 
         long total = requestMapper.selectCount(new LambdaQueryWrapper<LeaveRequest>()
-                .eq(LeaveRequest::getStatus, "COMPLETED"));
+                .in(LeaveRequest::getStatus, List.of("COMPLETED", "REJECTED")));
         List<LeaveRequest> rows = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
-                .eq(LeaveRequest::getStatus, "COMPLETED")
+                .in(LeaveRequest::getStatus, List.of("COMPLETED", "REJECTED"))
                 .orderByDesc(LeaveRequest::getUpdatedAt)
                 .orderByDesc(LeaveRequest::getId)
                 .last("limit " + size + " offset " + offset));
 
         List<Map<String, Object>> items = new ArrayList<>();
+        List<Long> requestIds = rows.stream().map(LeaveRequest::getId).toList();
+        Map<Long, Integer> currentRevision = new java.util.HashMap<>();
         for (LeaveRequest req : rows) {
-            LeaveRequestRevision rev = revisionMapper.selectOne(
+            currentRevision.put(req.getId(), req.getCurrentRevisionNo());
+        }
+        Map<Long, LeaveRequestRevision> revisions = new java.util.HashMap<>();
+        if (!requestIds.isEmpty()) {
+            for (LeaveRequestRevision rev : revisionMapper.selectList(
                     new LambdaQueryWrapper<LeaveRequestRevision>()
-                            .eq(LeaveRequestRevision::getRequestId, req.getId())
-                            .eq(LeaveRequestRevision::getRevisionNo, req.getCurrentRevisionNo())
-                            .last("limit 1"));
+                            .in(LeaveRequestRevision::getRequestId, requestIds))) {
+                Integer want = currentRevision.get(rev.getRequestId());
+                if (want != null && want.equals(rev.getRevisionNo())) {
+                    revisions.put(rev.getRequestId(), rev);
+                }
+            }
+        }
+        for (LeaveRequest req : rows) {
+            LeaveRequestRevision rev = revisions.get(req.getId());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", req.getId());
             m.put("requestNo", req.getRequestNo());

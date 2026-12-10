@@ -5,20 +5,18 @@ import org.springframework.context.annotation.Profile;
 
 import java.lang.reflect.Method;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 /**
  * 纯反射单元测试（不加载 Spring 上下文、不连接数据库）：
- * 确认演示原因加密 Bean 仅在 demo profile 注册，非 demo 上下文不会因缺少演示密钥而创建失败。
+ * 原因加密 Bean 必须在所有 profile 注册，不能再依赖 demo profile。
  */
 class SecurityConfigProfileTest {
 
     @Test
-    void reasonCipherServiceBeanIsScopedToDemoProfile() throws NoSuchMethodException {
+    void reasonCipherServiceBeanIsRegisteredInAllProfiles() throws NoSuchMethodException {
         Method method = SecurityConfig.class.getMethod("reasonCipherService", String.class);
         Profile profile = method.getAnnotation(Profile.class);
-        assertNotNull(profile, "reasonCipherService Bean 必须标注 @Profile");
-        assertArrayEquals(new String[]{"demo"}, profile.value());
+        assertNull(profile, "reasonCipherService 不能限定在 demo profile，否则生产环境无法提交申请");
     }
 }

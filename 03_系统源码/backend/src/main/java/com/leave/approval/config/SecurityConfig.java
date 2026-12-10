@@ -6,7 +6,6 @@ import com.leave.approval.security.TokenService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Profile;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
@@ -35,14 +34,16 @@ public class SecurityConfig {
     }
 
     /**
-     * 演示原因加密 Bean 仅在显式启用 demo profile 时注册；非 demo 上下文不创建该 Bean，
-     * 不因缺少演示密钥而启动失败。demo profile 下缺少或非法密钥仍由构造器失败关闭。
+     * 原因加密 Bean 在所有 profile 注册；密钥缺失或非法时启动失败关闭，
+     * 不允许应用在“能启动但不能提交”的半可用状态下运行。
      */
     @Bean
-    @Profile("demo")
-    public ReasonCipherService reasonCipherService(@Value("${app.reason.key-v1:#{null}}") String demoKey) {
-        return new ReasonCipherService(demoKey);
+    public ReasonCipherService reasonCipherService(@Value("${app.reason.key-v1:}") String key) {
+        return new ReasonCipherService(key);
     }
+
+    @Value("${app.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173}")
+    private String allowedOrigins;
 
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http, AuthFilter authFilter) throws Exception {
@@ -56,7 +57,10 @@ public class SecurityConfig {
 
     private CorsConfigurationSource corsSource() {
         CorsConfiguration config = new CorsConfiguration();
-        config.setAllowedOriginPatterns(List.of("*"));
+        config.setAllowedOrigins(java.util.Arrays.stream(allowedOrigins.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList());
         config.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
         config.setAllowCredentials(true);

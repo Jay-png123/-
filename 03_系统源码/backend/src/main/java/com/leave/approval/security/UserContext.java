@@ -34,7 +34,8 @@ public class UserContext {
                         (Long) claims.get("userId"),
                         (String) claims.get("username"),
                         (String) claims.get("role"),
-                        Boolean.TRUE.equals(claims.get("mcp")));
+                        Boolean.TRUE.equals(claims.get("mcp")),
+                        ((Number) claims.getOrDefault("tokenVersion", 0)).intValue());
                 HOLDER.set(user);
                 return user;
             }

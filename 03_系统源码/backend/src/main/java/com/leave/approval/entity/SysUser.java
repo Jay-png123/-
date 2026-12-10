@@ -25,6 +25,7 @@ public class SysUser {
     private String phone;
     private Integer enabled;
     private Integer mustChangePassword;
+    private Integer tokenVersion;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -52,6 +53,8 @@ public class SysUser {
     public void setPhone(String phone) { this.phone = phone; }
     public Integer getMustChangePassword() { return mustChangePassword; }
     public void setMustChangePassword(Integer mustChangePassword) { this.mustChangePassword = mustChangePassword; }
+    public Integer getTokenVersion() { return tokenVersion; }
+    public void setTokenVersion(Integer tokenVersion) { this.tokenVersion = tokenVersion; }
 
     public Integer getEnabled() { return enabled; }
     public void setEnabled(Integer enabled) { this.enabled = enabled; }
