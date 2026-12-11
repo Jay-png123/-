@@ -141,4 +141,80 @@ public interface StatsMapper {
             "</script>")
     List<Map<String, Object>> countByDay(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                                          @Param("collegeIds") List<Long> collegeIds);
+
+    /**
+     * 在册学生数：可见学院范围内、当前生效班级归属的学生（按 STUDENT 角色去重）。
+     * 作为请假率的分母；只认 effective_to 为空或晚于当前时刻的授予。
+     */
+    @Select("<script>" +
+            "SELECT COUNT(DISTINCT ur.user_id) AS studentCount " +
+            "FROM user_class_scope cs " +
+            "JOIN sys_user_role ur ON ur.id = cs.user_role_id " +
+            "JOIN sys_role ro ON ro.id = ur.role_id AND ro.role_code = 'STUDENT' " +
+            "JOIN org_class c ON c.id = cs.class_id " +
+            "WHERE (cs.effective_to IS NULL OR cs.effective_to &gt; NOW()) " +
+            "AND (ur.effective_to IS NULL OR ur.effective_to &gt; NOW()) " +
+            "AND ur.effective_from &lt;= NOW() " +
+            "<if test='collegeIds != null and collegeIds.size() > 0'>" +
+            "AND c.college_id IN " +
+            "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "</if> " +
+            "</script>")
+    Map<String, Object> countStudents(@Param("collegeIds") List<Long> collegeIds);
+
+    /** 当前在假人数：按请假区间重叠口径（{@code LeaveTimeScope.LEAVE_PERIOD}），不看 from/to。 */
+    @Select("<script>" +
+            "SELECT COUNT(DISTINCT r.student_id) AS onLeave " +
+            "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE r.status IN ('APPROVED', 'ON_LEAVE') " +
+            "AND v.start_time &lt;= NOW() AND v.end_time &gt; NOW() " +
+            "<if test='collegeIds != null and collegeIds.size() > 0'>" +
+            "AND v.college_id_snapshot IN " +
+            "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "</if>" +
+            "</script>")
+    Map<String, Object> countOnLeaveNow(@Param("collegeIds") List<Long> collegeIds);
+
+    /**
+     * 审批时效：提交时间 → 末级通过时间的平均小时数。
+     * 只统计已走完审批链的申请（APPROVED/ON_LEAVE/COMPLETED/ARCHIVED），避免在途单拉低均值。
+     */
+    @Select("<script>" +
+            "SELECT AVG(TIMESTAMPDIFF(MINUTE, r.created_at, s.acted_at)) / 60.0 AS avgHours, " +
+            "COUNT(*) AS samples " +
+            "FROM leave_request r " +
+            "JOIN (SELECT request_id, MAX(step_no) AS max_step FROM approval_step " +
+            "      WHERE action = 'APPROVE' GROUP BY request_id) m ON m.request_id = r.id " +
+            "JOIN approval_step s ON s.request_id = r.id AND s.step_no = m.max_step AND s.action = 'APPROVE' " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE r.status IN ('APPROVED', 'ON_LEAVE', 'COMPLETED', 'ARCHIVED') " +
+            "AND r.created_at &gt;= #{from} AND r.created_at &lt; #{to} " +
+            "<if test='collegeIds != null and collegeIds.size() > 0'>" +
+            "AND v.college_id_snapshot IN " +
+            "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "</if>" +
+            "</script>")
+    Map<String, Object> avgApproveHours(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                        @Param("collegeIds") List<Long> collegeIds);
+
+    /**
+     * 销假及时率：已完成销假中，实际返校时间不晚于计划返校时间的比例。
+     * planned_return_time 为空时按按时处理（无计划即无从判断迟到）。
+     */
+    @Select("<script>" +
+            "SELECT COUNT(*) AS dueCount, " +
+            "COALESCE(SUM(CASE WHEN rr.actual_return_time IS NOT NULL " +
+            "     AND (v.planned_return_time IS NULL OR rr.actual_return_time &lt;= v.planned_return_time) " +
+            "     THEN 1 ELSE 0 END), 0) AS onTimeCount " +
+            "FROM return_record rr " +
+            "JOIN leave_request r ON r.id = rr.request_id " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE rr.status = 'COMPLETED' " +
+            "<if test='collegeIds != null and collegeIds.size() > 0'>" +
+            "AND v.college_id_snapshot IN " +
+            "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "</if>" +
+            "</script>")
+    Map<String, Object> onTimeSummary(@Param("collegeIds") List<Long> collegeIds);
 }

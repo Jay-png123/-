@@ -314,6 +314,10 @@ try {
     $sg = Api 'GET' '/api/admin/stats' $null $mg
     $byClass = @($sg.data.byClass)
     Check '学院统计班级分布带 classId 锚点' ($sg.code -eq 0 -and $byClass.Count -ge 1 -and $null -ne $byClass[0].classId) "$($sg.code) rows=$($byClass.Count)"
+    $kpi = $sg.data.kpi
+    Check '统计 KPI 返回在册数与请假率' ($null -ne $kpi -and $kpi.studentCount -ge 1 -and $null -ne $kpi.leaveRate) "studentCount=$($kpi.studentCount) leaveRate=$($kpi.leaveRate)"
+    $hasTimeliness = ($null -ne $kpi) -and ($kpi.PSObject.Properties.Name -contains 'avgApproveHours') -and ($kpi.PSObject.Properties.Name -contains 'onTimeRate')
+    Check '统计 KPI 返回审批时效与销假及时率字段' $hasTimeliness "kpi=$($kpi | ConvertTo-Json -Compress)"
     $cid = $byClass[0].classId
     $sreq = Api 'GET' "/api/admin/stats/requests?classId=$cid" $null $mg
     $sreqItems = @($sreq.data.items)

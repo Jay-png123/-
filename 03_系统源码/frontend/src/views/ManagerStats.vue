@@ -21,10 +21,26 @@
     </el-result>
 
     <div v-else class="cards">
-      <div class="stat"><div class="num">{{ stats.total }}</div><div class="label">申请总数</div></div>
+      <div class="stat"><div class="num">{{ stats.total }}</div><div class="label">申请总数（人次）</div></div>
       <div class="stat"><div class="num">{{ formatTotalDays(stats.totalDays) }}</div><div class="label">总天数</div></div>
+      <div class="stat"><div class="num">{{ kpi.studentCount }}</div><div class="label">在册学生数</div></div>
+      <div class="stat"><div class="num">{{ kpi.onLeave }}</div><div class="label">当前在假</div></div>
+      <div class="stat">
+        <div class="num">{{ pctOf(kpi.leaveRate) }}</div>
+        <div class="label">请假率</div>
+        <div class="hint-s">人次 ÷ 在册学生</div>
+      </div>
+      <div class="stat">
+        <div class="num">{{ fmtHours(kpi.avgApproveHours) }}</div>
+        <div class="label">审批时效</div>
+        <div class="hint-s">提交 → 末级通过</div>
+      </div>
+      <div class="stat">
+        <div class="num">{{ pctOf(kpi.onTimeRate) }}</div>
+        <div class="label">销假及时率</div>
+        <div class="hint-s">{{ kpi.onTimeCount }} / {{ kpi.dueCount }} 条</div>
+      </div>
       <div class="stat"><div class="num">{{ pendingCount }}</div><div class="label">审批中</div></div>
-      <div class="stat"><div class="num">{{ onLeaveCount }}</div><div class="label">在假人数</div></div>
     </div>
 
     <el-card shadow="never" class="panel trend-panel">
@@ -141,6 +157,16 @@ const loading = ref(false)
 const error = ref(false)
 const exporting = ref(false)
 const stats = reactive({ total: 0, totalDays: 0, byStatus: [], byType: [], byClass: [], trend: [] })
+const kpi = reactive({ studentCount: 0, onLeave: 0, leaveRate: null, avgApproveHours: null, onTimeRate: null, onTimeCount: 0, dueCount: 0 })
+/** 比率按两位小数百分比展示；无分母时显示占位符，不显示 0%。 */
+/** 不足 1 小时按分钟展示，避免 0.0 小时看起来像没算出来。 */
+function fmtHours(h) {
+  if (h == null) return '—'
+  return h < 1 ? Math.max(1, Math.round(h * 60)) + ' 分钟' : h.toFixed(1) + ' 小时'
+}
+function pctOf(v) {
+  return v == null ? '—' : (v * 100).toFixed(1) + '%'
+}
 
 // 班级下钻
 const classDrawer = ref(false)
@@ -189,6 +215,7 @@ async function load() {
   try {
     const res = await getStats(params())
     Object.assign(stats, res.data || {})
+      Object.assign(kpi, res.data?.kpi || {})
   } catch (e) {
     error.value = true
   } finally {
@@ -241,10 +268,11 @@ onMounted(load)
 .title { margin: 0; font-size: 18px; }
 .sub { color: var(--app-text-3); font-size: 12px; }
 .filters { display: flex; gap: 8px; }
-.cards { display: flex; gap: 16px; margin-bottom: 16px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 12px; margin-bottom: 16px; }
 .stat { flex: 1; background: var(--app-surface); border: 1px solid var(--app-border-light); border-radius: 8px; padding: 16px; }
 .num { font-size: 24px; font-weight: 700; }
 .label { color: var(--app-text-3); font-size: 12px; margin-top: 4px; }
+.hint-s { color: var(--app-text-3); font-size: 11px; margin-top: 2px; }
 .panel-title { font-weight: 600; margin-bottom: 8px; }
 .bar-track { width: 100%; height: 8px; background: #f5f7fa; border-radius: 4px; overflow: hidden; }
 .bar-fill { height: 100%; background: var(--app-primary); border-radius: 4px; }

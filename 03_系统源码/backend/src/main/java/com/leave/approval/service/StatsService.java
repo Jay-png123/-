@@ -136,13 +136,52 @@ public class StatsService {
         data.put("to", to);
         data.put("collegeIds", collegeIds == null ? List.of() : collegeIds);
         Map<String, Object> summary = statsMapper.summary(start, end, collegeIds);
-        data.put("total", summary == null ? 0 : ((Number) summary.getOrDefault("total", 0)).intValue());
-        data.put("totalDays", summary == null ? 0 : ((Number) summary.getOrDefault("totalDays", 0)).doubleValue());
+        int total = summary == null ? 0 : ((Number) summary.getOrDefault("total", 0)).intValue();
+        double totalDays = summary == null ? 0 : ((Number) summary.getOrDefault("totalDays", 0)).doubleValue();
+        data.put("total", total);
+        data.put("totalDays", totalDays);
         data.put("byStatus", statsMapper.countByStatus(start, end, collegeIds));
         data.put("byType", statsMapper.countByType(start, end, collegeIds));
         data.put("byClass", buildByClass(statsMapper.countByClass(start, end, collegeIds)));
         data.put("trend", statsMapper.countByDay(start, end, collegeIds));
+        data.put("kpi", buildKpi(collegeIds, start, end, total));
         return data;
+    }
+
+    /**
+     * 管理口径 KPI：在册学生数、在假人数、请假率、审批时效、销假及时率。
+     *
+     * <p>口径约定（{@link com.leave.approval.common.LeaveTimeScope}）：
+     * <ul>
+     *   <li>请假率 = 区间内申请人次 ÷ 在册学生数（分母为当前生效班级归属的 STUDENT 去重数）</li>
+     *   <li>在假人数 = 当前时刻处于请假区间内的学生数，不受 from/to 影响</li>
+     *   <li>审批时效 = 提交时间 → 末级通过时间的平均小时数，只统计已走完审批链的申请</li>
+     *   <li>销假及时率 = 实际返校不晚于计划返校的条数 ÷ 已完成销假条数（累计，不受区间影响）</li>
+     * </ul>
+     */
+    private Map<String, Object> buildKpi(List<Long> collegeIds, java.time.LocalDateTime start,
+                                         java.time.LocalDateTime end, int total) {
+        Map<String, Object> kpi = new LinkedHashMap<>();
+        Map<String, Object> studentRow = statsMapper.countStudents(collegeIds);
+        int students = studentRow == null ? 0 : ((Number) studentRow.getOrDefault("studentCount", 0)).intValue();
+        Map<String, Object> onLeaveRow = statsMapper.countOnLeaveNow(collegeIds);
+        int onLeave = onLeaveRow == null ? 0 : ((Number) onLeaveRow.getOrDefault("onLeave", 0)).intValue();
+        Map<String, Object> avgRow = statsMapper.avgApproveHours(start, end, collegeIds);
+        Double avgHours = avgRow == null || avgRow.get("avgHours") == null
+                ? null : Math.round(((Number) avgRow.get("avgHours")).doubleValue() * 10) / 10.0;
+        Map<String, Object> onTimeRow = statsMapper.onTimeSummary(collegeIds);
+        int due = onTimeRow == null ? 0 : ((Number) onTimeRow.getOrDefault("dueCount", 0)).intValue();
+        int onTime = onTimeRow == null ? 0 : ((Number) onTimeRow.getOrDefault("onTimeCount", 0)).intValue();
+
+        kpi.put("studentCount", students);
+        kpi.put("onLeave", onLeave);
+        // 人次 ÷ 在册人数，保留三位小数（页面按百分比展示）
+        kpi.put("leaveRate", students > 0 ? Math.round(total * 1000.0 / students) / 1000.0 : null);
+        kpi.put("avgApproveHours", avgHours);
+        kpi.put("dueCount", due);
+        kpi.put("onTimeCount", onTime);
+        kpi.put("onTimeRate", due > 0 ? Math.round(onTime * 1000.0 / due) / 1000.0 : null);
+        return kpi;
     }
 
     /** 班级分布取前 5，其余汇总为“其他 N 个班”（不暴露尾部班级身份）。 */
