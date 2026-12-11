@@ -140,9 +140,111 @@ public class StatsService {
         data.put("totalDays", summary == null ? 0 : ((Number) summary.getOrDefault("totalDays", 0)).doubleValue());
         data.put("byStatus", statsMapper.countByStatus(start, end, collegeIds));
         data.put("byType", statsMapper.countByType(start, end, collegeIds));
-        data.put("byClass", statsMapper.countByClass(start, end, collegeIds));
+        data.put("byClass", buildByClass(statsMapper.countByClass(start, end, collegeIds)));
         data.put("trend", statsMapper.countByDay(start, end, collegeIds));
         return data;
+    }
+
+    /** 班级分布取前 5，其余汇总为“其他 N 个班”（不暴露尾部班级身份）。 */
+    private List<Map<String, Object>> buildByClass(List<Map<String, Object>> rows) {
+        int top = 5;
+        List<Map<String, Object>> out = new ArrayList<>();
+        long other = 0;
+        for (int i = 0; i < rows.size(); i++) {
+            Map<String, Object> row = rows.get(i);
+            if (i < top) {
+                Map<String, Object> item = new LinkedHashMap<>();
+                item.put("classId", row.get("classId"));
+                item.put("name", row.get("className"));
+                item.put("count", row.get("count"));
+                out.add(item);
+            } else {
+                other += ((Number) row.getOrDefault("count", 0)).longValue();
+            }
+        }
+        if (other > 0) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("classId", null);
+            item.put("name", "其他 " + (rows.size() - top) + " 个班");
+            item.put("count", other);
+            out.add(item);
+        }
+        return out;
+    }
+
+    /**
+     * 统计明细：按班级/学生下钻的申请记录，只给履职字段，不含原因/去向/附件。
+     * 范围仍按 statsScope 校验；分页返回。
+     */
+    public Map<String, Object> requests(LoginUser login, Long classId, Long studentId,
+                                        String from, String to, Integer page, Integer size) {
+        List<Long> collegeIds = statsScope(login);
+        java.time.LocalDateTime start = (from == null || from.isBlank())
+                ? java.time.LocalDateTime.of(2000, 1, 1, 0, 0) : parseDate(from).atStartOfDay();
+        java.time.LocalDateTime end = (to == null || to.isBlank())
+                ? java.time.LocalDateTime.of(2100, 1, 1, 0, 0)
+                : parseDate(to).plusDays(1).atStartOfDay();
+        int pageNo = page == null || page < 1 ? 1 : page;
+        int pageSize = size == null || size < 1 ? 20 : Math.min(size, 100);
+        int offset = (pageNo - 1) * pageSize;
+
+        List<Map<String, Object>> items = statsMapper.statsRequests(start, end, collegeIds,
+                classId, studentId, pageSize, offset);
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("items", items);
+        data.put("page", pageNo);
+        data.put("size", pageSize);
+        return data;
+    }
+
+    /**
+     * 个人受限视图：只给次数、总天数、假别构成、最近一次时间；不含原因/去向/附件。
+     * 每次访问写审计 STATS_STUDENT_VIEW。
+     */
+    public Map<String, Object> studentDetail(LoginUser login, Long studentId, String from, String to) {
+        List<Long> collegeIds = statsScope(login);
+        if (studentId == null) {
+            throw new BusinessException(400, "缺少学生标识");
+        }
+        java.time.LocalDateTime start = (from == null || from.isBlank())
+                ? java.time.LocalDateTime.of(2000, 1, 1, 0, 0) : parseDate(from).atStartOfDay();
+        java.time.LocalDateTime end = (to == null || to.isBlank())
+                ? java.time.LocalDateTime.of(2100, 1, 1, 0, 0)
+                : parseDate(to).plusDays(1).atStartOfDay();
+
+        Map<String, Object> summary = statsMapper.studentSummary(start, end, collegeIds, studentId);
+        List<Map<String, Object>> breakdown = statsMapper.studentTypeBreakdown(start, end, collegeIds, studentId);
+        auditStudentView(login, studentId, collegeIds);
+
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("studentId", studentId);
+        data.put("times", summary == null ? 0 : ((Number) summary.getOrDefault("times", 0)).intValue());
+        data.put("totalDays", summary == null ? 0 : ((Number) summary.getOrDefault("totalDays", 0)).doubleValue());
+        data.put("lastTime", summary == null ? null : summary.get("lastTime"));
+        data.put("byType", breakdown);
+        return data;
+    }
+
+    /** 个人维度查看留痕：仅记录谁在何时查看了哪个学生的聚合视图。 */
+    private void auditStudentView(LoginUser login, Long studentId, List<Long> collegeIds) {
+        AuditLog log = new AuditLog();
+        log.setOperatorId(login.getUserId());
+        SysUser operator = userMapper.selectById(login.getUserId());
+        log.setOperatorRoleCode(operator == null ? null : operator.getRoleCode());
+        log.setActionCode("STATS_STUDENT_VIEW");
+        log.setTargetType("STUDENT");
+        log.setTargetId(studentId);
+        log.setResult("SUCCESS");
+        try {
+            Map<String, Object> detail = new LinkedHashMap<>();
+            detail.put("note", "统计下钻查看学生聚合");
+            detail.put("colleges", collegeIds == null ? "ALL" : collegeIds);
+            log.setDetailJson(objectMapper.writeValueAsString(detail));
+        } catch (Exception e) {
+            log.setDetailJson(null);
+        }
+        log.setOccurredAt(java.time.LocalDateTime.now(clock));
+        auditLogMapper.insert(log);
     }
 
     private List<Map<String, Object>> toPairs(Map<String, Integer> m) {

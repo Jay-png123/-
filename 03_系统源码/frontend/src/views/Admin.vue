@@ -195,17 +195,22 @@
     </el-tabs>
 
     <!-- 范围设置 -->
-    <el-dialog v-model="scopeDialog" title="设置数据范围" width="460px">
+    <el-dialog v-model="scopeDialog" title="设置数据范围" width="480px">
       <el-form label-width="90px" v-if="scopeRow">
         <el-form-item label="账号">{{ scopeRow.username }}（{{ scopeRow.realName }}）</el-form-item>
         <el-form-item label="班级范围">
-          <el-select v-model="scopeForm.classId" clearable placeholder="不设置" style="width:100%">
+          <el-select v-model="scopeForm.classIds" multiple clearable placeholder="不设置" style="width:100%">
             <el-option v-for="c in classes" :key="c.id" :label="c.name" :value="c.id" />
           </el-select>
         </el-form-item>
         <el-form-item label="学院范围">
-          <el-select v-model="scopeForm.collegeId" clearable placeholder="不设置" style="width:100%">
+          <el-select v-model="scopeForm.collegeIds" multiple clearable placeholder="不设置" style="width:100%">
             <el-option v-for="c in colleges" :key="c.id" :label="c.name" :value="c.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="楼栋范围">
+          <el-select v-model="scopeForm.buildings" multiple clearable placeholder="不设置（查寝人员）" style="width:100%">
+            <el-option v-for="b in buildings" :key="b.building" :label="b.name" :value="b.building" />
           </el-select>
         </el-form-item>
       </el-form>
@@ -282,6 +287,7 @@ const rules = ref([])
 const stats = ref(null)
 const classes = ref([])
 const colleges = ref([])
+const buildings = ref([])
 
 // 角色选项直接取自 ROLE_LABELS：数据库里 TEACHER/DORM 也是正式角色，
 // 之前手写 6 项会导致管理员无法指派教师/查寝人员，已有账号也会因选项缺失显示为空。
@@ -322,7 +328,7 @@ const auditResultType = (result) => AUDIT_RESULTS[result]?.type || 'info'
 
 const scopeDialog = ref(false)
 const scopeRow = ref(null)
-const scopeForm = reactive({ classId: null, collegeId: null })
+const scopeForm = reactive({ classIds: [], collegeIds: [], buildings: [] })
 
 const ruleDialog = ref(false)
 const ruleForm = reactive({ id: null, minDays: 0, minInc: true, maxDays: null, maxInc: true, visibleReason: true, enabled: true })
@@ -434,10 +440,12 @@ async function onTypeEnabled(row, value) {
 
 function openScope(row) {
   scopeRow.value = row
-  const classScope = (row.scopes || []).find((s) => s.type === 'CLASS')
-  const collegeScope = (row.scopes || []).find((s) => s.type === 'COLLEGE')
-  scopeForm.classId = classScope?.classId || null
-  scopeForm.collegeId = collegeScope?.collegeId || null
+  const classScopes = (row.scopes || []).filter((s) => s.type === 'CLASS')
+  const collegeScopes = (row.scopes || []).filter((s) => s.type === 'COLLEGE')
+  const buildingScopes = (row.scopes || []).filter((s) => s.type === 'BUILDING')
+  scopeForm.classIds = classScopes.map((s) => s.classId)
+  scopeForm.collegeIds = collegeScopes.map((s) => s.collegeId)
+  scopeForm.buildings = buildingScopes.map((s) => s.building)
   scopeDialog.value = true
 }
 
@@ -445,8 +453,9 @@ async function saveScope() {
   loading.value = true
   try {
     await changeUserScope(scopeRow.value.id, {
-      classId: scopeForm.classId || null,
-      collegeId: scopeForm.collegeId || null
+      classIds: scopeForm.classIds,
+      collegeIds: scopeForm.collegeIds,
+      buildings: scopeForm.buildings
     })
     ElMessage.success('数据范围已更新')
     scopeDialog.value = false
@@ -508,6 +517,7 @@ async function loadOrgSafe() {
     const o = await listOrg()
     classes.value = o.data?.classes || []
     colleges.value = o.data?.colleges || []
+    buildings.value = o.data?.buildings || []
   } catch (e) {
     // 组织范围读取失败：打开“设置范围”弹窗时下拉为空，不影响归档主流程。
   }

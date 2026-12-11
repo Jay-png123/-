@@ -9,15 +9,19 @@ import com.leave.approval.entity.OrgCollege;
 import com.leave.approval.entity.SysRole;
 import com.leave.approval.entity.SysUser;
 import com.leave.approval.entity.SysUserRole;
+import com.leave.approval.entity.DormRoom;
+import com.leave.approval.entity.UserBuildingScope;
 import com.leave.approval.entity.UserClassScope;
 import com.leave.approval.entity.UserCollegeScope;
 import com.leave.approval.mapper.ApprovalRuleMapper;
+import com.leave.approval.mapper.DormRoomMapper;
 import com.leave.approval.mapper.LeaveTypeMapper;
 import com.leave.approval.mapper.OrgClassMapper;
 import com.leave.approval.mapper.OrgCollegeMapper;
 import com.leave.approval.mapper.SysRoleMapper;
 import com.leave.approval.mapper.SysUserMapper;
 import com.leave.approval.mapper.SysUserRoleMapper;
+import com.leave.approval.mapper.UserBuildingScopeMapper;
 import com.leave.approval.mapper.UserClassScopeMapper;
 import com.leave.approval.mapper.UserCollegeScopeMapper;
 import com.leave.approval.security.LoginUser;
@@ -30,6 +34,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -49,8 +54,10 @@ public class OrgAdminService {
     private final SysRoleMapper roleMapper;
     private final UserClassScopeMapper classScopeMapper;
     private final UserCollegeScopeMapper collegeScopeMapper;
+    private final UserBuildingScopeMapper buildingScopeMapper;
     private final OrgClassMapper orgClassMapper;
     private final OrgCollegeMapper orgCollegeMapper;
+    private final DormRoomMapper dormRoomMapper;
     private final LeaveTypeMapper leaveTypeMapper;
     private final ApprovalRuleMapper ruleMapper;
     private final DataScopeService scopeService;
@@ -58,16 +65,19 @@ public class OrgAdminService {
 
     public OrgAdminService(SysUserMapper userMapper, SysUserRoleMapper userRoleMapper,
                            SysRoleMapper roleMapper, UserClassScopeMapper classScopeMapper,
-                           UserCollegeScopeMapper collegeScopeMapper, OrgClassMapper orgClassMapper,
-                           OrgCollegeMapper orgCollegeMapper, LeaveTypeMapper leaveTypeMapper,
+                           UserCollegeScopeMapper collegeScopeMapper, UserBuildingScopeMapper buildingScopeMapper,
+                           OrgClassMapper orgClassMapper, OrgCollegeMapper orgCollegeMapper,
+                           DormRoomMapper dormRoomMapper, LeaveTypeMapper leaveTypeMapper,
                            ApprovalRuleMapper ruleMapper, DataScopeService scopeService, Clock clock) {
         this.userMapper = userMapper;
         this.userRoleMapper = userRoleMapper;
         this.roleMapper = roleMapper;
         this.classScopeMapper = classScopeMapper;
         this.collegeScopeMapper = collegeScopeMapper;
+        this.buildingScopeMapper = buildingScopeMapper;
         this.orgClassMapper = orgClassMapper;
         this.orgCollegeMapper = orgCollegeMapper;
+        this.dormRoomMapper = dormRoomMapper;
         this.leaveTypeMapper = leaveTypeMapper;
         this.ruleMapper = ruleMapper;
         this.scopeService = scopeService;
@@ -130,8 +140,10 @@ public class OrgAdminService {
         }
         Map<Long, List<UserClassScope>> classScopesByLink = new HashMap<>();
         Map<Long, List<UserCollegeScope>> collegeScopesByLink = new HashMap<>();
+        Map<Long, List<UserBuildingScope>> buildingScopesByLink = new HashMap<>();
         Set<Long> classIds = new HashSet<>();
         Set<Long> collegeIds = new HashSet<>();
+        Set<String> buildings = new HashSet<>();
         if (!linkIds.isEmpty()) {
             for (UserClassScope cs : classScopeMapper.selectList(new LambdaQueryWrapper<UserClassScope>()
                     .in(UserClassScope::getUserRoleId, linkIds))) {
@@ -142,6 +154,11 @@ public class OrgAdminService {
                     .in(UserCollegeScope::getUserRoleId, linkIds))) {
                 collegeScopesByLink.computeIfAbsent(cg.getUserRoleId(), k -> new ArrayList<>()).add(cg);
                 collegeIds.add(cg.getCollegeId());
+            }
+            for (UserBuildingScope bs : buildingScopeMapper.selectList(new LambdaQueryWrapper<UserBuildingScope>()
+                    .in(UserBuildingScope::getUserRoleId, linkIds))) {
+                buildingScopesByLink.computeIfAbsent(bs.getUserRoleId(), k -> new ArrayList<>()).add(bs);
+                buildings.add(bs.getBuilding());
             }
         }
         Map<Long, OrgClass> classesById = new HashMap<>();
@@ -188,6 +205,13 @@ public class OrgAdminService {
                     s.put("id", cg.getCollegeId());
                     s.put("collegeId", cg.getCollegeId());
                     s.put("name", c == null ? ("学院#" + cg.getCollegeId()) : c.getName());
+                    scopes.add(s);
+                }
+                for (UserBuildingScope bs : buildingScopesByLink.getOrDefault(link.getId(), List.of())) {
+                    Map<String, Object> s = new LinkedHashMap<>();
+                    s.put("type", "BUILDING");
+                    s.put("building", bs.getBuilding());
+                    s.put("name", bs.getBuilding());
                     scopes.add(s);
                 }
             }
@@ -250,9 +274,13 @@ public class OrgAdminService {
         userRoleMapper.updateById(update);
     }
 
-    /** 调整账号数据范围：班级范围与学院范围各自先清空再写入。 */
+    /**
+     * 调整账号数据范围：班级 / 学院 / 楼栋三类范围各自先清空旧生效记录，再按多选结果写入。
+     * 同一角色可同时挂多个班级、多个学院、多栋楼；传入空集合表示该类范围不设置。
+     */
     @Transactional
-    public void changeUserScope(LoginUser login, Long userId, Long classId, Long collegeId) {
+    public void changeUserScope(LoginUser login, Long userId, List<Long> classIds,
+                                List<Long> collegeIds, List<String> buildings) {
         requireAdmin(login);
         SysUserRole link = userRoleMapper.selectOne(new LambdaQueryWrapper<SysUserRole>()
                 .eq(SysUserRole::getUserId, userId)
@@ -260,11 +288,18 @@ public class OrgAdminService {
         if (link == null) {
             throw new BusinessException(409, "该账号尚未分配角色，无法设置数据范围");
         }
-        if (classId != null && orgClassMapper.selectById(classId) == null) {
-            throw new BusinessException(400, "班级不存在");
+        List<Long> classIdList = distinctIds(classIds);
+        List<Long> collegeIdList = distinctIds(collegeIds);
+        List<String> buildingList = distinctStrings(buildings);
+        for (Long cid : classIdList) {
+            if (orgClassMapper.selectById(cid) == null) {
+                throw new BusinessException(400, "班级不存在");
+            }
         }
-        if (collegeId != null && orgCollegeMapper.selectById(collegeId) == null) {
-            throw new BusinessException(400, "学院不存在");
+        for (Long cid : collegeIdList) {
+            if (orgCollegeMapper.selectById(cid) == null) {
+                throw new BusinessException(400, "学院不存在");
+            }
         }
         LocalDateTime closeAt = now().minusSeconds(1);
         classScopeMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<UserClassScope>()
@@ -275,22 +310,60 @@ public class OrgAdminService {
                 .eq(UserCollegeScope::getUserRoleId, link.getId())
                 .isNull(UserCollegeScope::getEffectiveTo)
                 .set(UserCollegeScope::getEffectiveTo, closeAt));
-        if (classId != null) {
+        buildingScopeMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<UserBuildingScope>()
+                .eq(UserBuildingScope::getUserRoleId, link.getId())
+                .isNull(UserBuildingScope::getEffectiveTo)
+                .set(UserBuildingScope::getEffectiveTo, closeAt));
+        for (Long cid : classIdList) {
             UserClassScope cs = new UserClassScope();
             cs.setUserRoleId(link.getId());
-            cs.setClassId(classId);
+            cs.setClassId(cid);
             cs.setEffectiveFrom(now());
             cs.setAssignedAt(now());
             classScopeMapper.insert(cs);
         }
-        if (collegeId != null) {
+        for (Long cid : collegeIdList) {
             UserCollegeScope cg = new UserCollegeScope();
             cg.setUserRoleId(link.getId());
-            cg.setCollegeId(collegeId);
+            cg.setCollegeId(cid);
             cg.setEffectiveFrom(now());
             cg.setAssignedAt(now());
             collegeScopeMapper.insert(cg);
         }
+        for (String b : buildingList) {
+            UserBuildingScope bs = new UserBuildingScope();
+            bs.setUserRoleId(link.getId());
+            bs.setBuilding(b);
+            bs.setEffectiveFrom(now());
+            bs.setAssignedAt(now());
+            buildingScopeMapper.insert(bs);
+        }
+    }
+
+    private List<Long> distinctIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> set = new LinkedHashSet<>();
+        for (Long id : ids) {
+            if (id != null) {
+                set.add(id);
+            }
+        }
+        return new ArrayList<>(set);
+    }
+
+    private List<String> distinctStrings(List<String> values) {
+        if (values == null || values.isEmpty()) {
+            return List.of();
+        }
+        Set<String> set = new LinkedHashSet<>();
+        for (String v : values) {
+            if (v != null && !v.isBlank()) {
+                set.add(v.trim());
+            }
+        }
+        return new ArrayList<>(set);
     }
 
     // ===================== 组织 =====================
@@ -314,9 +387,22 @@ public class OrgAdminService {
             m.put("collegeId", c.getCollegeId());
             classes.add(m);
         }
+        List<Map<String, Object>> buildings = new ArrayList<>();
+        Set<String> seenBuildings = new LinkedHashSet<>();
+        for (DormRoom room : dormRoomMapper.selectList(new LambdaQueryWrapper<DormRoom>()
+                .eq(DormRoom::getEnabled, 1)
+                .orderByAsc(DormRoom::getBuilding))) {
+            if (room.getBuilding() != null && seenBuildings.add(room.getBuilding())) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("building", room.getBuilding());
+                m.put("name", room.getBuilding());
+                buildings.add(m);
+            }
+        }
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("colleges", colleges);
         data.put("classes", classes);
+        data.put("buildings", buildings);
         return data;
     }
 

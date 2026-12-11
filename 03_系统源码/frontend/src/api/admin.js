@@ -29,3 +29,9 @@ export const updateApprovalRule = (id, data) => request.post(`/admin/approval-ru
 /** 统计与导出 */
 export const getStats = (params) => request.get('/admin/stats', { params })
 export const fetchExport = (params) => request.get('/admin/export', { params, responseType: 'blob' })
+
+/** 统计明细：按班级/学生下钻的申请记录（履职字段） */
+export const statsRequests = (params) => request.get('/admin/stats/requests', { params })
+
+/** 个人受限视图：次数/天数/假别构成/最近时间 */
+export const statsStudent = (studentId, params) => request.get('/admin/stats/student', { params: { studentId, ...params } })

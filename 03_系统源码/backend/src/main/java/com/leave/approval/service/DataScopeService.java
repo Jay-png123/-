@@ -122,6 +122,15 @@ public class DataScopeService {
         return ids;
     }
 
+    /**
+     * 主班级：当前生效班级范围中生效顺序的第一条。登录响应与个人中心统一从这里取，
+     * 避免两处各自 iterator().next() 导致多班账号两页显示不一致。
+     */
+    public Long primaryClassId(Long userId) {
+        Set<Long> ids = classIds(userId);
+        return ids.isEmpty() ? null : ids.iterator().next();
+    }
+
     /** 当前生效的学院范围。 */
     public Set<Long> collegeIds(Long userId) {
         List<RoleGrant> grants = activeGrants(userId);
@@ -174,8 +183,7 @@ public class DataScopeService {
         }
         Set<String> codes = roleCodes(user.getId());
         user.setRoleCode(codes.isEmpty() ? null : codes.iterator().next());
-        Set<Long> classes = classIds(user.getId());
-        Long classId = classes.isEmpty() ? null : classes.iterator().next();
+        Long classId = primaryClassId(user.getId());
         user.setClassId(classId);
         Set<Long> colleges = collegeIds(user.getId());
         Long collegeId = colleges.isEmpty() ? null : colleges.iterator().next();

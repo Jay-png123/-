@@ -84,10 +84,39 @@ public class AdminController {
 
     @PostMapping("/users/{id}/scope")
     public Result<Void> changeScope(@PathVariable Long id, @RequestBody Map<String, Object> body) {
-        Long classId = body.get("classId") == null ? null : Long.valueOf(String.valueOf(body.get("classId")));
-        Long collegeId = body.get("collegeId") == null ? null : Long.valueOf(String.valueOf(body.get("collegeId")));
-        orgAdminService.changeUserScope(userContext.current(), id, classId, collegeId);
+        List<Long> classIds = toLongList(body.get("classIds"));
+        List<Long> collegeIds = toLongList(body.get("collegeIds"));
+        List<String> buildings = toStringList(body.get("buildings"));
+        orgAdminService.changeUserScope(userContext.current(), id, classIds, collegeIds, buildings);
         return Result.ok();
+    }
+
+    private List<Long> toLongList(Object v) {
+        List<Long> out = new java.util.ArrayList<>();
+        if (v instanceof List<?> list) {
+            for (Object o : list) {
+                if (o != null && !String.valueOf(o).isBlank()) {
+                    out.add(Long.valueOf(String.valueOf(o)));
+                }
+            }
+        } else if (v != null && !String.valueOf(v).isBlank()) {
+            out.add(Long.valueOf(String.valueOf(v)));
+        }
+        return out;
+    }
+
+    private List<String> toStringList(Object v) {
+        List<String> out = new java.util.ArrayList<>();
+        if (v instanceof List<?> list) {
+            for (Object o : list) {
+                if (o != null && !String.valueOf(o).isBlank()) {
+                    out.add(String.valueOf(o).trim());
+                }
+            }
+        } else if (v != null && !String.valueOf(v).isBlank()) {
+            out.add(String.valueOf(v).trim());
+        }
+        return out;
     }
 
     // ---------------- 组织 ----------------
@@ -140,6 +169,23 @@ public class AdminController {
     public Result<Map<String, Object>> stats(@RequestParam(required = false) String from,
                                              @RequestParam(required = false) String to) {
         return Result.ok(statsService.stats(userContext.current(), from, to));
+    }
+
+    @GetMapping("/stats/requests")
+    public Result<Map<String, Object>> statsRequests(@RequestParam(required = false) Long classId,
+                                                     @RequestParam(required = false) Long studentId,
+                                                     @RequestParam(required = false) String from,
+                                                     @RequestParam(required = false) String to,
+                                                     @RequestParam(required = false) Integer page,
+                                                     @RequestParam(required = false) Integer size) {
+        return Result.ok(statsService.requests(userContext.current(), classId, studentId, from, to, page, size));
+    }
+
+    @GetMapping("/stats/student")
+    public Result<Map<String, Object>> statsStudent(@RequestParam Long studentId,
+                                                    @RequestParam(required = false) String from,
+                                                    @RequestParam(required = false) String to) {
+        return Result.ok(statsService.studentDetail(userContext.current(), studentId, from, to));
     }
 
     @GetMapping("/export")
