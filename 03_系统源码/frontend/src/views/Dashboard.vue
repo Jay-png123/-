@@ -385,8 +385,7 @@ async function submitCheckIn() {
 
 <style scoped>
 .dash {
-  max-width: 1280px;
-  margin: 0 auto;
+  max-width: none;
   display: flex;
   flex-direction: column;
   gap: 16px;

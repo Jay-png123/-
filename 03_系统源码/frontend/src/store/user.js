@@ -20,6 +20,12 @@ export const useUserStore = defineStore('user', {
       this.token = token
       localStorage.setItem('token', token)
     },
+    /** 用实时资料合并更新本地快照（登录后转班/改名/调范围时免重登生效）。 */
+    setProfile(profile) {
+      if (!profile) return
+      this.user = { ...(this.user || {}), ...profile }
+      localStorage.setItem('user', JSON.stringify(this.user))
+    },
     /** 清掉“首次登录需改密”标记（改密成功后调用）。 */
     clearMustChange() {
       if (this.user) {

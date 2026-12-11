@@ -12,11 +12,22 @@
     <el-descriptions :column="3" border class="header-info">
       <el-descriptions-item label="申请人">{{ user?.realName || '—' }}</el-descriptions-item>
       <el-descriptions-item label="学号">{{ user?.studentNo || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="学院">{{ user?.collegeName || '—' }}</el-descriptions-item>
+      <el-descriptions-item label="学院">{{ user?.collegeName || '未分配学院' }}</el-descriptions-item>
       <el-descriptions-item label="年级班级" :span="3">
-        {{ [user?.grade, user?.className].filter(Boolean).join(' · ') || '—' }}
+        {{ [user?.grade, user?.className].filter(Boolean).join(' · ') || '未分配班级' }}
       </el-descriptions-item>
     </el-descriptions>
+
+    <div v-if="dayCount > 0" class="route-preview">
+      <template v-if="preview.tiers.length">
+        <span class="route-label">本次 {{ dayCountText }} → 审批层级：</span>
+        <el-tag v-for="(t, i) in preview.tiers" :key="i" size="small" class="route-tag">
+          {{ t.roleName || t.roleCode }}
+        </el-tag>
+        <span v-if="preview.referral" class="hint">；末级通过后转休学办理</span>
+      </template>
+      <span v-else class="hint">选定假别与时间后显示审批层级</span>
+    </div>
 
     <el-form :model="form" :rules="rules" ref="formRef" label-width="110px" style="max-width: 640px; margin-top: 20px" @submit.prevent>
       <el-form-item label="请假类别">
@@ -133,7 +144,8 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listTypes, myRequests, submitRequest, resubmitRequest, requestDetail, uploadAttachment } from '../api/leave'
+import { listTypes, myRequests, submitRequest, resubmitRequest, requestDetail, uploadAttachment, routePreview } from '../api/leave'
+import { getProfile } from '../api/profile'
 import { useUserStore } from '../store/user'
 import { fmtMinute } from '../utils/format'
 import { PERIOD_SLOTS, ALL_DAY_TIME as ALL_DAY_TIME_SLOT } from '../utils/periodSlots'
@@ -146,7 +158,9 @@ const isResubmit = computed(() => !!resubmitId)
 /** 带 renew=<申请ID> 进入时，页面处于“发起续假”模式。 */
 const renewId = route.query.renew ? Number(route.query.renew) : null
 const store = useUserStore()
-const user = computed(() => store.user)
+/** 实时资料（/api/profile）覆盖登录快照；拉取前以 store 快照兜底，避免首屏闪空。 */
+const profile = ref({})
+const user = computed(() => ({ ...(store.user || {}), ...profile.value }))
 
 const types = ref([])
 const mine = ref([])
@@ -207,6 +221,25 @@ const dayCountText = computed(() => {
   return `共 ${dayCount.value} 天（含首尾自然日）`
 })
 
+/** 审批链预览：按假别与天数返回将经过的层级（只读，不写库）。 */
+const preview = ref({ tiers: [], referral: false })
+let previewSeq = 0
+async function loadPreview() {
+  if (!form.leaveTypeId || dayCount.value <= 0) {
+    preview.value = { tiers: [], referral: false }
+    return
+  }
+  const seq = ++previewSeq
+  try {
+    const res = await routePreview({ leaveTypeId: form.leaveTypeId, days: dayCount.value })
+    if (seq !== previewSeq) return
+    preview.value = res.data || { tiers: [], referral: false }
+  } catch (e) {
+    if (seq === previewSeq) preview.value = { tiers: [], referral: false }
+  }
+}
+watch(() => [form.leaveTypeId, dayCount.value], loadPreview)
+
 /** 单日单时段：选定上午/下午/晚上时，结束日期必须对齐开始日期。 */
 function clampToSingleDay() {
   if (form.periodSlot && form.timeRange?.length === 2 && form.timeRange[0] !== form.timeRange[1]) {
@@ -260,6 +293,14 @@ const dirty = ref(false)
 watch(form, () => { dirty.value = true }, { deep: true })
 
 onMounted(async () => {
+  // 先拉实时资料覆盖登录快照；失败不阻塞表单填写，保留快照兜底。
+  try {
+    const p = (await getProfile()).data || {}
+    profile.value = p
+    store.setProfile(p)
+  } catch (e) {
+    // 资料接口不可用时沿用本地快照
+  }
   const res = await listTypes()
   types.value = res.data || []
   const mineRes = await myRequests()
@@ -395,6 +436,9 @@ async function onSubmit() {
 
 <style scoped>
 .header-info { margin-bottom: 4px; }
+.route-preview { margin: 12px 0 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.route-label { font-size: var(--app-fs-sm); color: var(--app-text-2); }
+.route-tag { margin-right: 4px; }
 .slot-group { margin: 8px 0 0; }
 .tip { font-size: 12px; color: #6b7789; line-height: 1.6; }
 </style>

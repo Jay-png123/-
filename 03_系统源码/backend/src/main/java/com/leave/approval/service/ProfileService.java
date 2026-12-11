@@ -69,6 +69,10 @@ public class ProfileService {
         return me;
     }
 
+    private Long number(Object v) {
+        return v instanceof Number n ? n.longValue() : null;
+    }
+
     /** 本人信息 + 角色 + 数据范围 + 承担课程。 */
     public Map<String, Object> me(LoginUser login) {
         SysUser me = requireUser(login);
@@ -126,13 +130,17 @@ public class ProfileService {
         }
 
         Map<String, Object> data = new LinkedHashMap<>();
-        // 资料卡展示用：取第一个班级对应的学院与年级
-        String className = classes.isEmpty() ? null : (String) classes.get(0).get("name");
-        String grade = classes.isEmpty() ? null : String.valueOf(classes.get(0).get("grade"));
+        // 资料卡展示用：主班级与登录响应走同一口径（DataScopeService.primaryClassId），
+        // 多班账号两页不会各取第一个而不一致。
+        Long primaryClassId = scopeService.primaryClassId(me.getId());
+        Map<String, Object> primaryClass = primaryClassId == null ? null
+                : classes.stream().filter(c -> primaryClassId.equals(number(c.get("id")))).findFirst().orElse(null);
+        String className = primaryClass == null ? null : (String) primaryClass.get("name");
+        String grade = primaryClass == null ? null : String.valueOf(primaryClass.get("grade"));
         String collegeName = colleges.isEmpty() ? null : (String) colleges.get(0).get("name");
-        // 学生/辅导员只有班级范围，学院要顺着班级的 college_id 推出来
-        if (collegeName == null && !classes.isEmpty()) {
-            Object cid = classes.get(0).get("id");
+        // 学生/辅导员只有班级范围，学院要顺着主班级的 college_id 推出来
+        if (collegeName == null && primaryClass != null) {
+            Object cid = primaryClass.get("id");
             if (cid instanceof Number n) {
                 OrgClass org = classMapper.selectById(n.longValue());
                 if (org != null && org.getCollegeId() != null) {

@@ -34,6 +34,13 @@ public class LeaveRequestController {
         return Result.ok(leaveService.submit(user, dto));
     }
 
+    /** 审批链预览：按假别与天数返回将经过的审批层级（只读，不生成节点）。 */
+    @GetMapping("/route-preview")
+    public Result<Map<String, Object>> routePreview(@RequestParam(required = false) Long leaveTypeId,
+                                                   @RequestParam(required = false) Double days) {
+        return Result.ok(leaveService.previewRoute(days == null ? 0 : days, leaveTypeId));
+    }
+
     /** 我的申请（有界分页）。 */
     @GetMapping("/mine")
     public Result<Map<String, Object>> mine(@RequestParam(required = false) Integer page,

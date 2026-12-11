@@ -1326,6 +1326,36 @@ public class LeaveService {
     }
 
     /** 命中当前时长区间的审批规则；区间按 min/max 与含边界标记判断。 */
+    /**
+     * 申请页审批链预览：按假别与天数返回将经过的审批层级（只读，不生成节点、不写库）。
+     * 天数/假别未选或无匹配规则时返回空链，由前端提示，不阻断填写。
+     */
+    public Map<String, Object> previewRoute(double days, Long leaveTypeId) {
+        List<Map<String, Object>> tiers = new ArrayList<>();
+        boolean referral = false;
+        String referralTarget = null;
+        try {
+            RouteChain chain = routeChain(days, leaveTypeId);
+            for (ApprovalRule tier : chain.tiers()) {
+                SysRole role = tier.getApproverRoleId() == null ? null : roleMapper.selectById(tier.getApproverRoleId());
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("roleCode", role == null ? null : role.getRoleCode());
+                m.put("roleName", role == null ? null : role.getRoleName());
+                tiers.add(m);
+            }
+            referral = chain.referral();
+            referralTarget = chain.referralTarget();
+        } catch (BusinessException e) {
+            // 无匹配规则：空链
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("days", days);
+        data.put("tiers", tiers);
+        data.put("referral", referral);
+        data.put("referralTarget", referralTarget);
+        return data;
+    }
+
     private RouteChain routeChain(double days, Long leaveTypeId) {
         return routeChain(days, leaveTypeId, null);
     }

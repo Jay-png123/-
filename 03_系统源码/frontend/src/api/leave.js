@@ -4,6 +4,7 @@ export const login = (data) => request.post('/auth/login', data)
 export const listTypes = () => request.get('/types')
 
 export const myRequests = (params) => request.get('/requests/mine', { params })
+export const routePreview = (params) => request.get('/requests/route-preview', { params })
 export const pendingRequests = (params) => request.get('/requests/pending', { params })
 export const handledRequests = (params) => request.get('/requests/handled', { params })
 export const requestDetail = (id) => request.get(`/requests/${id}`)

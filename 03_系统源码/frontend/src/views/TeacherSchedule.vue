@@ -1,7 +1,11 @@
 <template>
   <el-card>
     <div class="bar">
-      
+      <div class="summary-text">
+        <b>今天 {{ todayCourses.length }} 门课</b>
+        <span v-if="todayLeavingCount"> · 共 {{ todayLeavingCount }} 人请假</span>
+        <span v-else> · 暂无人请假</span>
+      </div>
       <div>
         <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD"
                         placeholder="选择日期" style="width:170px; margin-right:8px" @change="load" />
@@ -14,43 +18,53 @@
     </el-empty>
     <el-empty v-else-if="!loading && !courses.length" description="你还没有配置课程，请联系管理员" />
 
-    <el-card v-for="c in courses" :key="c.courseId" shadow="never"
-             class="course-card" :class="{ 'is-conflict': conflictIds.has(c.courseId) }">
-      <div class="course-head">
-        <div>
+    <!-- 今天有课：时间轴列表 -->
+    <div v-if="todayCourses.length" class="today-list">
+      <el-card v-for="c in todayCourses" :key="c.courseId" shadow="never"
+               class="course-card" :class="{ 'is-conflict': conflictIds.has(c.courseId) }">
+        <div class="course-head">
+          <div class="head-main">
+            <span class="period">第 {{ c.startPeriod }}-{{ c.endPeriod }} 节</span>
+            <div>
+              <span class="course-name">{{ c.name }}</span>
+              <el-tag size="small" type="info" style="margin-left:8px">{{ c.code }}</el-tag>
+              <el-tag v-if="conflictIds.has(c.courseId)" size="small" type="danger" style="margin-left:8px">时段冲突</el-tag>
+            </div>
+            <div class="hint">{{ c.className }}<span v-if="c.classroom"> · {{ c.classroom }}</span></div>
+          </div>
+          <div class="leave-count">
+            <span class="num">{{ c.leavingStudents.length }}<span class="total">/{{ c.studentCount }}</span></span>
+            <span class="label">请假</span>
+          </div>
+        </div>
+        <p v-if="conflictIds.has(c.courseId)" class="conflict-tip">
+          与 {{ conflictWith(c) }} 排在同一星期、相同节次，请注意调整课表。
+        </p>
+        <el-table v-if="c.leavingStudents.length" :data="c.leavingStudents" size="small" border>
+          <el-table-column prop="studentName" label="学生" width="110" />
+          <el-table-column prop="studentNo" label="学号" width="130" />
+          <el-table-column prop="typeName" label="假别" width="90" />
+          <el-table-column label="请假时间" min-width="220">
+            <template #default="{ row }">{{ slotText(row) }}</template>
+          </el-table-column>
+          <el-table-column label="时长" width="80">
+            <template #default="{ row }">{{ formatDays(row) }}</template>
+          </el-table-column>
+          <el-table-column prop="requestNo" label="单号" min-width="180" show-overflow-tooltip />
+        </el-table>
+      </el-card>
+    </div>
+
+    <!-- 今天无课：折叠成一组，默认收起 -->
+    <el-collapse v-if="otherCourses.length" class="other-group">
+      <el-collapse-item :title="`今天无课（${otherCourses.length} 门）`" name="other">
+        <div v-for="c in otherCourses" :key="c.courseId" class="other-row">
           <span class="course-name">{{ c.name }}</span>
-          <el-tag size="small" type="info" style="margin-left:8px">{{ c.code }}</el-tag>
-          <el-tag size="small" :type="c.meetsToday ? 'success' : 'info'" style="margin-left:8px">
-            {{ c.meetsToday ? '今天有课' : '今天无课' }}
-          </el-tag>
-          <el-tag v-if="conflictIds.has(c.courseId)" size="small" type="danger" style="margin-left:8px">
-            时段冲突
-          </el-tag>
+          <span class="hint">周{{ weekdayLabel(c.weekday) }} 第 {{ c.startPeriod }}-{{ c.endPeriod }} 节</span>
+          <span class="hint">{{ c.className }}</span>
         </div>
-        <div class="hint">
-          {{ c.className }} · 周{{ weekdayLabel(c.weekday) }} 第 {{ c.startPeriod }}-{{ c.endPeriod }} 节
-          （{{ c.periods }} 节）<span v-if="c.classroom"> · {{ c.classroom }}</span>
-          <span v-if="c.weeks"> · {{ c.weeks }}</span>
-          · 选课 {{ c.studentCount }} 人 · 请假 {{ c.leavingStudents.length }} 人
-        </div>
-      </div>
-      <p v-if="conflictIds.has(c.courseId)" class="conflict-tip">
-        与 {{ conflictWith(c) }} 排在同一星期、相同节次，请注意调整课表。
-      </p>
-      <el-table :data="c.leavingStudents" size="small" border>
-        <el-table-column prop="studentName" label="学生" width="110" />
-        <el-table-column prop="studentNo" label="学号" width="130" />
-        <el-table-column prop="typeName" label="假别" width="90" />
-        <el-table-column label="请假时间" min-width="220">
-          <template #default="{ row }">{{ slotText(row) }}</template>
-        </el-table-column>
-        <el-table-column label="时长" width="80">
-          <template #default="{ row }">{{ formatDays(row) }}</template>
-        </el-table-column>
-        <el-table-column prop="requestNo" label="单号" min-width="180" show-overflow-tooltip />
-      </el-table>
-      <el-empty v-if="!c.leavingStudents.length" description="本课程当天无人请假" :image-size="60" />
-    </el-card>
+      </el-collapse-item>
+    </el-collapse>
   </el-card>
 </template>
 
@@ -69,6 +83,11 @@ let loadSeq = 0
 
 const weekdays = ['', '一', '二', '三', '四', '五', '六', '日']
 const weekdayLabel = (n) => weekdays[n] || n
+
+const todayCourses = computed(() => courses.value.filter((c) => c.meetsToday))
+const otherCourses = computed(() => courses.value.filter((c) => !c.meetsToday))
+const todayLeavingCount = computed(() =>
+  todayCourses.value.reduce((s, c) => s + (c.leavingStudents?.length || 0), 0))
 
 /** 同一教师、同一星期、节次区间互相重叠的课程视为排课冲突。 */
 const sameSlot = (a, b) =>
@@ -99,8 +118,8 @@ function conflictWith(c) {
 
 function slotText(row) {
   const slot = PERIOD_SLOTS[row.periodSlot]
-  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
+  const d = row.leaveDate || row.startTime?.slice(0, 10) || '—'
+  return slot ? `${d} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
 }
 
 function formatDays(row) {
@@ -128,11 +147,22 @@ onMounted(load)
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: flex-end; align-items: center; margin-bottom: 16px; }
+.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 12px; flex-wrap: wrap; }
+.summary-text { font-size: 14px; color: var(--app-text-2); }
+.summary-text b { color: var(--app-text); }
 .hint { color: #6b7789; font-size: 12px; }
-.course-card { margin-top: 12px; }
+.today-list { display: flex; flex-direction: column; gap: 12px; }
 .course-card.is-conflict { border-color: var(--app-danger); }
-.course-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8px; flex-wrap: wrap; gap: 8px; }
+.course-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.head-main { display: flex; flex-direction: column; gap: 4px; }
+.period { color: var(--app-primary); font-size: 12px; font-weight: 600; }
 .course-name { font-size: 16px; font-weight: 600; }
-.conflict-tip { margin: 0 0 8px; font-size: 12px; color: var(--app-danger); }
+.leave-count { text-align: right; }
+.leave-count .num { font-size: 24px; font-weight: 700; color: var(--app-text); }
+.leave-count .total { font-size: 13px; color: var(--app-text-3); }
+.leave-count .label { display: block; color: var(--app-text-3); font-size: 12px; }
+.conflict-tip { margin: 8px 0 0; font-size: 12px; color: var(--app-danger); }
+.other-group { margin-top: 16px; }
+.other-row { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--app-border-light); }
+.other-row:last-child { border-bottom: none; }
 </style>

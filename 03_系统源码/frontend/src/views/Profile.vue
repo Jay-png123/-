@@ -16,12 +16,9 @@
       </div>
 
       <el-descriptions :column="2" border class="detail">
-        <el-descriptions-item label="姓名">{{ info.realName || '—' }}</el-descriptions-item>
-        <el-descriptions-item v-if="isStudent" label="学号">{{ info.studentNo || '—' }}</el-descriptions-item>
-        <el-descriptions-item v-else :label="idLabel">{{ idValue }}</el-descriptions-item>
-        <el-descriptions-item v-if="isStudent" label="学院">{{ info.collegeName || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="isStudent" label="学院">{{ info.collegeName || '未分配学院' }}</el-descriptions-item>
         <el-descriptions-item v-if="isStudent" label="年级">{{ info.grade ? info.grade + ' 级' : '—' }}</el-descriptions-item>
-        <el-descriptions-item v-if="isStudent" label="班级" :span="2">{{ info.className || '—' }}</el-descriptions-item>
+        <el-descriptions-item v-if="isStudent" label="班级" :span="2">{{ info.className || '未分配班级' }}</el-descriptions-item>
         <el-descriptions-item v-if="!isStudent && info.phone" label="联系电话" :span="2">{{ info.phone }}</el-descriptions-item>
       </el-descriptions>
     </el-card>
@@ -60,7 +57,12 @@
     </el-card>
 
     <el-card v-if="!isStudent" class="card">
-      <template #header><span class="title">经办范围</span></template>
+      <template #header>
+        <div class="scope-head">
+          <span class="title">经办范围</span>
+          <el-button v-if="canScopeBoard" size="small" text type="primary" @click="router.push('/scope-board')">查看班级名册</el-button>
+        </div>
+      </template>
 
       <div v-if="hasScope" class="scope">
         <div v-if="info.classes?.length" class="row">
@@ -142,6 +144,11 @@ const idValue = computed(() => {
 const hasScope = computed(() =>
   !!(info.value.classes?.length || info.value.colleges?.length || info.value.buildings?.length))
 
+const SCOPE_ROLE_CODES = ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE', 'ADMIN']
+const canScopeBoard = computed(() =>
+  SCOPE_ROLE_CODES.some((r) => roles.value.includes(r))
+  && (info.value.classes?.length || info.value.colleges?.length))
+
 const stats = reactive({ pending: 0, approved: 0, completed: 0 })
 
 async function load() {
@@ -192,7 +199,7 @@ onMounted(async () => {
 </script>
 
 <style scoped>
-.wrap { max-width: 1080px; margin: 0 auto; }
+.wrap { max-width: none; }
 .force-tip { margin-bottom: 12px; }
 .card { margin-bottom: 16px; }
 .head { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; padding: 20px; border-radius: var(--app-radius); background: linear-gradient(135deg, #f5f8ff 0%, #eef3ff 100%); }
@@ -214,4 +221,5 @@ onMounted(async () => {
 .row .label { width: 56px; color: #606266; font-size: 13px; }
 .tag { margin-right: 8px; }
 .courses { margin-top: 6px; }
+.scope-head { display: flex; justify-content: space-between; align-items: center; }
 </style>
