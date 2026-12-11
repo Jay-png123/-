@@ -49,6 +49,13 @@
           </el-menu-item>
         </template>
 
+        <template v-if="isScopeBoard">
+          <div class="menu-group">职责查看</div>
+          <el-menu-item index="/scope-board">
+            <el-icon><Tickets /></el-icon><span>班级名册</span>
+          </el-menu-item>
+        </template>
+
         <template v-if="isLecturer">
           <div class="menu-group">教学查看</div>
           <el-menu-item index="/teacher-schedule">
@@ -131,6 +138,7 @@ const isAdmin = computed(() => store.role === 'ADMIN')
 const isLecturer = computed(() => store.role === 'TEACHER')
 const isDorm = computed(() => store.role === 'DORM')
 const isAttendance = computed(() => store.role === 'ATTENDANCE')
+const isScopeBoard = computed(() => ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE', 'ADMIN'].includes(store.role))
 const isManager = computed(() => store.role === 'MANAGER')
 const active = computed(() => route.path)
 const initial = computed(() => (user.value?.realName || '?').slice(0, 1))

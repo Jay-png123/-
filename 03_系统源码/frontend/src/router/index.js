@@ -22,6 +22,11 @@ const routes = [
         component: () => import('../views/Handled.vue'),
         meta: { title: '已办', roles: ['COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'] }
       },
+      {
+        path: 'scope-board',
+        component: () => import('../views/ScopeBoard.vue'),
+        meta: { title: '班级名册', roles: ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE', 'ADMIN'] }
+      },
       { path: 'teacher-schedule', component: () => import('../views/TeacherSchedule.vue'), meta: { title: '我的课程', roles: ['TEACHER'] } },
       { path: 'dorm', component: () => import('../views/DormRoster.vue'), meta: { title: '查寝', roles: ['DORM'] } },
       { path: 'attendance', component: () => import('../views/Attendance.vue'), meta: { title: '考勤查询', roles: ['ATTENDANCE'] } },
