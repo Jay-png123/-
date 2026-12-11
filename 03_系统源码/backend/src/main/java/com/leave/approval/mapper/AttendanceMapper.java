@@ -11,6 +11,9 @@ public interface AttendanceMapper {
 
     /**
      * 考勤人员按日期查询职责班级内的请假状态与有效时间；不查原因、不查附件。
+     *
+     * <p>口径：{@link com.leave.approval.common.LeaveTimeScope#LEAVE_PERIOD}，
+     * 按起止时间与当日区间重叠判断（{@code start_time < dayEnd AND end_time > dayStart}）。
      */
     @Select("<script>" +
             "SELECT r.id AS requestId, r.request_no AS requestNo, " +

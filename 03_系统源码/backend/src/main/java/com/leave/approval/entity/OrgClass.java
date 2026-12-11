@@ -17,6 +17,7 @@ public class OrgClass {
     @TableId(type = IdType.AUTO)
     private Long id;
     private Long collegeId;
+    private Long majorId;
     private String grade;
     private String name;
     private Integer enabled;
@@ -31,6 +32,8 @@ public class OrgClass {
     public void setId(Long id) { this.id = id; }
     public Long getCollegeId() { return collegeId; }
     public void setCollegeId(Long collegeId) { this.collegeId = collegeId; }
+    public Long getMajorId() { return majorId; }
+    public void setMajorId(Long majorId) { this.majorId = majorId; }
     public String getGrade() { return grade; }
     public void setGrade(String grade) { this.grade = grade; }
     public String getName() { return name; }
