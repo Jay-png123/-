@@ -11,7 +11,9 @@ import java.time.LocalDateTime;
 public class DormRoom {
     @TableId(type = IdType.AUTO)
     private Long id;
+    private String area;
     private String building;
+    private Integer floorNo;
     private String roomNo;
     private Integer capacity;
     private Integer enabled;
@@ -19,8 +21,12 @@ public class DormRoom {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+    public String getArea() { return area; }
+    public void setArea(String area) { this.area = area; }
     public String getBuilding() { return building; }
     public void setBuilding(String building) { this.building = building; }
+    public Integer getFloorNo() { return floorNo; }
+    public void setFloorNo(Integer floorNo) { this.floorNo = floorNo; }
     public String getRoomNo() { return roomNo; }
     public void setRoomNo(String roomNo) { this.roomNo = roomNo; }
     public Integer getCapacity() { return capacity; }
