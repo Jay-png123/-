@@ -157,11 +157,23 @@ public class ScopeService {
         List<SysUser> students = studentIds.isEmpty() ? List.of() : userMapper.selectBatchIds(studentIds);
         String kw = keyword == null ? "" : keyword.trim().toLowerCase();
 
-        List<Map<String, Object>> rows = new ArrayList<>();
+        // 在册口径先固定：摘要里的在册/在假/待审必须是全班数，不能随关键字筛选缩水；
+        // 命中数另用 matched 表达，避免"搜一个人，全班的在册人数都变成 1"。
+        List<SysUser> active = new ArrayList<>();
         for (SysUser s : students) {
-            if (s.getEnabled() != null && s.getEnabled() == 0) {
-                continue;
+            if (s.getEnabled() == null || s.getEnabled() != 0) {
+                active.add(s);
             }
+        }
+        long onLeaveTotal = active.stream()
+                .filter(s -> leaves.get(s.getId()) != null)
+                .count();
+        long pendingTotal = active.stream()
+                .filter(s -> leaves.get(s.getId()) == null && pending.get(s.getId()) != null)
+                .count();
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        for (SysUser s : active) {
             if (!kw.isEmpty()
                     && !(contains(s.getRealName(), kw) || contains(s.getStudentNo(), kw) || contains(s.getUsername(), kw))) {
                 continue;
@@ -191,9 +203,10 @@ public class ScopeService {
         }
 
         Map<String, Object> summary = new LinkedHashMap<>();
-        summary.put("studentCount", rows.size());
-        summary.put("onLeave", rows.stream().filter(r -> "ON_LEAVE".equals(r.get("leaveStatus"))).count());
-        summary.put("pending", rows.stream().filter(r -> "PENDING".equals(r.get("leaveStatus"))).count());
+        summary.put("studentCount", active.size());
+        summary.put("onLeave", onLeaveTotal);
+        summary.put("pending", pendingTotal);
+        summary.put("matched", rows.size());
 
         Map<String, Object> classInfo = new LinkedHashMap<>();
         classInfo.put("classId", classId);

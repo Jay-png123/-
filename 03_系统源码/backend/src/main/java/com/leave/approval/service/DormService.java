@@ -1,13 +1,16 @@
 package com.leave.approval.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.leave.approval.common.BusinessException;
+import com.leave.approval.entity.AuditLog;
 import com.leave.approval.entity.DormRoom;
 import com.leave.approval.entity.LeaveRequest;
 import com.leave.approval.entity.LeaveRequestRevision;
 import com.leave.approval.entity.OrgClass;
 import com.leave.approval.entity.StudentDorm;
 import com.leave.approval.entity.SysUser;
+import com.leave.approval.mapper.AuditLogMapper;
 import com.leave.approval.mapper.DormRoomMapper;
 import com.leave.approval.mapper.LeaveRequestMapper;
 import com.leave.approval.mapper.LeaveRequestRevisionMapper;
@@ -19,6 +22,7 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -46,12 +50,15 @@ public class DormService {
     private final LeaveRequestMapper requestMapper;
     private final LeaveRequestRevisionMapper revisionMapper;
     private final DataScopeService scopeService;
+    private final AuditLogMapper auditLogMapper;
+    private final ObjectMapper objectMapper;
     private final Clock clock;
 
     public DormService(DormRoomMapper roomMapper, StudentDormMapper studentDormMapper, com.leave.approval.mapper.UserClassScopeMapper classScopeMapper,
                        SysUserMapper userMapper, OrgClassMapper classMapper,
                        LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
-                       DataScopeService scopeService, Clock clock) {
+                       DataScopeService scopeService, AuditLogMapper auditLogMapper,
+                       ObjectMapper objectMapper, Clock clock) {
         this.roomMapper = roomMapper;
         this.studentDormMapper = studentDormMapper;
         this.classScopeMapper = classScopeMapper;
@@ -60,6 +67,8 @@ public class DormService {
         this.requestMapper = requestMapper;
         this.revisionMapper = revisionMapper;
         this.scopeService = scopeService;
+        this.auditLogMapper = auditLogMapper;
+        this.objectMapper = objectMapper;
         this.clock = clock;
     }
 
@@ -214,7 +223,36 @@ public class DormService {
         data.put("date", date.toString());
         data.put("rooms", roomItems);
         data.put("onLeaveCount", onLeave);
+        // 口径放宽为"查寝账号可检索全区/栋/层/房号"，因此每次检索留痕：
+        // 只记筛选条件与返回规模，不记关键字原文（可能是学生姓名）、姓名或请假原因。
+        auditView(me, date, area, building, floorNo, keyword, roomItems.size(), onLeave);
         return data;
+    }
+
+    /** 查寝检索审计：记录谁在什么条件下看了多少房间，不含任何学生个人信息。 */
+    private void auditView(SysUser me, LocalDate date, String area, String building, Integer floorNo,
+                           String keyword, int rooms, int onLeave) {
+        AuditLog log = new AuditLog();
+        log.setOperatorId(me == null ? null : me.getId());
+        log.setOperatorRoleCode(me == null ? null : me.getRoleCode());
+        log.setActionCode("DORM_ROSTER_VIEW");
+        log.setTargetType("DORM");
+        log.setResult("SUCCESS");
+        Map<String, Object> detail = new LinkedHashMap<>();
+        detail.put("date", date.toString());
+        detail.put("area", area == null ? "" : area);
+        detail.put("building", building == null ? "" : building);
+        detail.put("floorNo", floorNo == null ? "" : floorNo);
+        detail.put("keywordUsed", keyword != null && !keyword.isBlank());
+        detail.put("rooms", rooms);
+        detail.put("onLeave", onLeave);
+        try {
+            log.setDetailJson(objectMapper.writeValueAsString(detail));
+        } catch (Exception e) {
+            log.setDetailJson(null);
+        }
+        log.setOccurredAt(LocalDateTime.now(clock));
+        auditLogMapper.insert(log);
     }
 
     private SysUser requireDorm(LoginUser login) {
