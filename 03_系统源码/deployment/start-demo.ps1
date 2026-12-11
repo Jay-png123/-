@@ -9,7 +9,7 @@
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -DbPassword 123456  # 非交互传入数据库口令
 #   powershell -ExecutionPolicy Bypass -File .\stop-demo.ps1                # 停止
 #
-# 参数：-ResetData 重建演示库；-Seed 种子规模（demo=最小种子 / mid=中等规模虚构学校）；
+# 参数：-ResetData 重建演示库；-Seed 种子规模（默认 mid=中等规模虚构学校；demo=最小种子，仅快速冒烟）；
 #       -SkipBuild 跳过 mvn package；-NoFrontend 不启前端；
 #       -DbPassword 本机 MySQL root 口令（不传则交互输入）；-MysqlExe 指定 mysql 客户端
 # ============================================================================
@@ -18,7 +18,7 @@ param(
     [switch]$SkipBuild,
     [switch]$NoFrontend,
     [ValidateSet('demo', 'mid')]
-    [string]$Seed = 'demo',
+    [string]$Seed = 'mid',
     [string]$DbPassword,
     [string]$MysqlExe = ''
 )
@@ -30,7 +30,7 @@ $repoRoot = Split-Path $srcDir -Parent
 $backendDir = Join-Path $srcDir 'backend'
 $frontendDir = Join-Path $srcDir 'frontend'
 $dbDir = Join-Path $srcDir 'database'
-# 种子二选一：demo=最小种子（默认，学生 3 人）；mid=中等规模虚构学校（96 学生/18 教职工/16 间宿舍）
+# 种子二选一：mid=中等规模虚构学校（默认，96 学生/18 教职工/16 间宿舍）；demo=最小种子（仅快速冒烟，需显式 -Seed demo）
 $seedFile = if ($Seed -eq 'mid') { 'seed_mid_v1.sql' } else { 'seed_demo_v1.sql' }
 $seedPath = Join-Path $dbDir $seedFile
 if (-not (Test-Path $seedPath)) { throw "未找到种子文件：$seedPath" }

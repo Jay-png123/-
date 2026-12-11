@@ -17,10 +17,14 @@ INSERT INTO org_college (id, name, enabled) VALUES
 (1, '信息工程学院', 1),
 (2, '外国语学院', 1);
 
-INSERT INTO org_class (id, college_id, grade, name, enabled) VALUES
-(1, 1, '2024', '软件工程2401班', 1),
-(2, 1, '2024', '软件工程2402班', 1),
-(3, 2, '2024', '英语2401班', 1);
+INSERT INTO org_major (id, college_id, major_code, name, enabled) VALUES
+(1, 1, 'SE', '软件工程', 1),
+(2, 2, 'EN', '英语', 1);
+
+INSERT INTO org_class (id, college_id, major_id, grade, name, enabled) VALUES
+(1, 1, 1, '2024', '软件工程2401班', 1),
+(2, 1, 1, '2024', '软件工程2402班', 1),
+(3, 2, 2, '2024', '英语2401班', 1);
 
 -- ---------- 角色 ----------
 INSERT INTO sys_role (id, role_code, role_name, enabled) VALUES
@@ -153,11 +157,11 @@ INSERT INTO student_course (student_id, course_id) VALUES
 (9, 3);
 
 -- ---------- 宿舍与住宿 ----------
-INSERT INTO dorm_room (id, building, room_no, capacity) VALUES
-(1, '1号楼', '101', 4),
-(2, '1号楼', '102', 6),
-(3, '1号楼', '103', 4),
-(4, '2号楼', '201', 6);
+INSERT INTO dorm_room (id, area, building, floor_no, room_no, capacity) VALUES
+(1, 'A区', '1号楼', 1, '101', 4),
+(2, 'A区', '1号楼', 1, '102', 6),
+(3, 'A区', '1号楼', 1, '103', 4),
+(4, 'A区', '2号楼', 2, '201', 6);
 
 INSERT INTO student_dorm (id, student_id, room_id) VALUES
 (1, 1, 1),

@@ -19,9 +19,30 @@ CREATE TABLE org_college (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='学院主数据';
 
+CREATE TABLE org_major (
+    id          BIGINT NOT NULL AUTO_INCREMENT,
+    college_id  BIGINT NOT NULL,
+    major_code  VARCHAR(40) NOT NULL,
+    name        VARCHAR(100) NOT NULL,
+    enabled     TINYINT NOT NULL,
+    created_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at  DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
+                             ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_org_major_college_code (college_id, major_code),
+    UNIQUE KEY uq_org_major_id_college (id, college_id),
+    KEY idx_org_major_enabled_college (enabled, college_id),
+    CONSTRAINT chk_org_major_enabled CHECK (enabled IN (0, 1)),
+    CONSTRAINT fk_org_major_college FOREIGN KEY (college_id)
+        REFERENCES org_college (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
+  COMMENT='学院下设专业主数据';
+
 CREATE TABLE org_class (
     id          BIGINT NOT NULL AUTO_INCREMENT,
     college_id  BIGINT NOT NULL,
+    major_id    BIGINT NOT NULL,
     grade       VARCHAR(20) NULL,
     name        VARCHAR(100) NOT NULL,
     enabled     TINYINT NOT NULL,
@@ -30,11 +51,16 @@ CREATE TABLE org_class (
                              ON UPDATE CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id),
     UNIQUE KEY uq_org_class_id_college (id, college_id),
+    UNIQUE KEY uq_org_class_id_major (id, major_id),
     KEY idx_org_class_college_grade_name (college_id, grade, name),
+    KEY idx_org_class_major_grade_name (major_id, grade, name),
     KEY idx_org_class_enabled_college (enabled, college_id),
     CONSTRAINT chk_org_class_enabled CHECK (enabled IN (0, 1)),
     CONSTRAINT fk_org_class_college FOREIGN KEY (college_id)
         REFERENCES org_college (id)
+        ON DELETE RESTRICT ON UPDATE RESTRICT,
+    CONSTRAINT fk_org_class_major_college FOREIGN KEY (major_id, college_id)
+        REFERENCES org_major (id, college_id)
         ON DELETE RESTRICT ON UPDATE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci
   COMMENT='班级主数据';
@@ -588,13 +614,16 @@ CREATE TABLE course (
 
 CREATE TABLE dorm_room (
     id            BIGINT      NOT NULL AUTO_INCREMENT,
+    area          VARCHAR(50) NOT NULL,
     building      VARCHAR(50) NOT NULL,
+    floor_no      INT         NOT NULL,
     room_no       VARCHAR(20) NOT NULL,
     capacity      TINYINT     NOT NULL DEFAULT 6,
     enabled       TINYINT     NOT NULL DEFAULT 1,
     created_at    DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     PRIMARY KEY (id),
-    UNIQUE KEY uq_dorm_room (building, room_no)
+    UNIQUE KEY uq_dorm_room (building, room_no),
+    KEY idx_dorm_location (area, building, floor_no, room_no)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='宿舍房间';
 
 CREATE TABLE student_dorm (
