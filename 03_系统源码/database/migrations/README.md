@@ -1,8 +1,8 @@
-# 数据库迁移说明（当前状态）
+﻿# 数据库迁移说明（当前状态）
 
 ## 当前基线
 
-- 新建演示库：`schema_demo_v1.sql` + `seed_demo_v1.sql`，共 **25 张表**（含课程/宿舍/通知/提醒 outbox）。
+- 新建演示库：`schema_demo_v1.sql` + `seed_demo_v1.sql`，共 **26 张表**（含 `org_major` 专业主数据、课程/宿舍/通知/提醒 outbox）。
 - 不建议再使用 `schema.sql` / `seed.sql`：它们是旧的 12/13 表历史基线，文件头已标注“仅作版本留档”，与当前实体不兼容。
 
 ## 迁移文件状态
@@ -15,11 +15,14 @@
 | `V4__building_scope_effective_to.sql` | **当前可用** | 给 `user_building_scope` 增加 `effective_to`，支持调岗/到期失效；只新增列，可在已初始化库执行一次。 |
 | `V5__leave_request_archive_audit.sql` | **当前可用** | 给 `leave_request` 增加 `archived_at` / `archived_by`，归档时写入；只新增列。 |
 | `V6__sys_user_token_version.sql` | **当前可用** | 给 `sys_user` 增加 `token_version`；改密后自增，旧令牌立即失效。 |
+| `V10__org_major.sql` | **当前可用（一次性）** | 新建 `org_major`（专业主数据）并给 `org_class` 加 `major_id`，对齐 DDL v1.4 的复合外键与索引。**前置**：① 库中每个学院至少一个专业，脚本按“学院 1=软件工程、学院 2=英语”人工映射回填，多专业学院必须逐班改映射后再执行收紧语句；② `ADD COLUMN`/`ADD CONSTRAINT` 不可重复执行，已在 `schema_demo_v1.sql` 中包含，新环境不要重复跑。 |
+| `V11__dorm_location.sql` | **当前可用（一次性）** | 给 `dorm_room` 加 `area` / `floor_no` 并回填，支撑“区→栋→层→房号”定位。**前置**：`room_no` 必须是纯数字流水（脚本用 `FLOOR((room_no-1)/4)+1` 推楼层）；若房号形如 `202a`，楼层需按房号规则单独回填，不能直接用本脚本。同样不可重复执行。 |
 
 ## 新环境/旧环境
 
-- **新环境**：直接执行 `schema_demo_v1.sql` + `seed_demo_v1.sql`，不需要 V1/V2；V3 的表已包含在 schema 中。
+- **新环境**：直接执行 `schema_demo_v1.sql` + `seed_demo_v1.sql`，不需要 V1/V2；V3/V10/V11 的结构已包含在 schema 中。
 - **已初始化但缺通知表的演示库**：执行 V3。
+- **已有 25 表演示库（2026-12-11 之前初始化）**：依次执行 V10、V11 并把 `migrations/README.md` 的本表登记改为已执行；执行前先备份 `org_class`、`dorm_room`。
 - **旧 12/13 表库升级**：目前没有受支持的自动升级路径；需先备份、人工盘点旧 `return_record` 数据并重写迁移，不能直接跑 V1/V2。论文/答辩中不得声称“旧库已可自动迁移”。
 
 ## 约束
