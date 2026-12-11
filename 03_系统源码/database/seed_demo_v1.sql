@@ -158,10 +158,10 @@ INSERT INTO student_course (student_id, course_id) VALUES
 
 -- ---------- 宿舍与住宿 ----------
 INSERT INTO dorm_room (id, area, building, floor_no, room_no, capacity) VALUES
-(1, 'A区', '1号楼', 1, '101', 4),
-(2, 'A区', '1号楼', 1, '102', 6),
-(3, 'A区', '1号楼', 1, '103', 4),
-(4, 'A区', '2号楼', 2, '201', 6);
+(1, 'A区', '10栋', 1, '101a', 4),
+(2, 'A区', '10栋', 1, '101b', 6),
+(3, 'A区', '10栋', 1, '102a', 4),
+(4, 'A区', '11栋', 2, '201a', 6);
 
 INSERT INTO student_dorm (id, student_id, room_id) VALUES
 (1, 1, 1),

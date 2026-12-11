@@ -16,7 +16,7 @@
 | `V5__leave_request_archive_audit.sql` | **当前可用** | 给 `leave_request` 增加 `archived_at` / `archived_by`，归档时写入；只新增列。 |
 | `V6__sys_user_token_version.sql` | **当前可用** | 给 `sys_user` 增加 `token_version`；改密后自增，旧令牌立即失效。 |
 | `V10__org_major.sql` | **当前可用（一次性）** | 新建 `org_major`（专业主数据）并给 `org_class` 加 `major_id`，对齐 DDL v1.4 的复合外键与索引。**前置**：① 库中每个学院至少一个专业，脚本按“学院 1=软件工程、学院 2=英语”人工映射回填，多专业学院必须逐班改映射后再执行收紧语句；② `ADD COLUMN`/`ADD CONSTRAINT` 不可重复执行，已在 `schema_demo_v1.sql` 中包含，新环境不要重复跑。 |
-| `V11__dorm_location.sql` | **当前可用（一次性）** | 给 `dorm_room` 加 `area` / `floor_no` 并回填，支撑“区→栋→层→房号”定位。**前置**：`room_no` 必须是纯数字流水（脚本用 `FLOOR((room_no-1)/4)+1` 推楼层）；若房号形如 `202a`，楼层需按房号规则单独回填，不能直接用本脚本。同样不可重复执行。 |
+| `V11__dorm_location.sql` | **当前可用（一次性）** | 给 `dorm_room` 加 `area` / `floor_no` 并回填，支撑“区→栋→层→房号”定位。**前置**：`room_no` 必须是纯数字流水（脚本用 `FLOOR((room_no-1)/4)+1` 推楼层）；若房号形如 `202a`，楼层需按房号规则单独回填，不能直接用本脚本。同样不可重复执行。**注意**：`seed_mid_v1.sql` / `seed_demo_v1.sql` 已改为 `A区 10栋 202a` 这类房号并显式写入 `area` / `floor_no`，新环境直接初始化即可，不要再用本脚本回填。 |
 
 ## 新环境/旧环境
 
