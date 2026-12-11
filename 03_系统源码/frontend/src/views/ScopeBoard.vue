@@ -1,4 +1,4 @@
-<template>
+﻿<template>
   <el-card class="board">
     <div class="bar">
       <div>
@@ -29,6 +29,8 @@
             <div>
               <b>{{ rosterClass.name }}</b>
               <span class="summary">在册 {{ summary.studentCount }} · 在假 {{ summary.onLeave }} · 待审 {{ summary.pending }}</span>
+              <!-- 摘要恒为全班口径；检索时另标命中数，避免把“在册”误读成筛选结果 -->
+              <span v-if="keyword.trim()" class="matched">命中 {{ summary.matched }} 人</span>
             </div>
             <el-input v-model="keyword" placeholder="姓名 / 学号" clearable style="width:180px" />
           </div>
@@ -69,7 +71,7 @@ const loading = ref(false)
 const activeClassId = ref(null)
 const rosterClass = ref(null)
 const students = ref([])
-const summary = ref({ studentCount: 0, onLeave: 0, pending: 0 })
+const summary = ref({ studentCount: 0, onLeave: 0, pending: 0, matched: 0 })
 const studentsLoading = ref(false)
 const keyword = ref('')
 
@@ -132,7 +134,7 @@ async function loadStudents() {
     if (seq !== studentSeq) return
     rosterClass.value = res.data?.class || null
     students.value = res.data?.students || []
-    summary.value = res.data?.summary || { studentCount: 0, onLeave: 0, pending: 0 }
+    summary.value = res.data?.summary || { studentCount: 0, onLeave: 0, pending: 0, matched: 0 }
   } finally {
     if (seq === studentSeq) studentsLoading.value = false
   }
@@ -172,4 +174,5 @@ onMounted(loadClasses)
 .roster { min-width: 0; }
 .roster-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; gap: 12px; }
 .summary { color: var(--app-text-2); font-size: 13px; margin-left: 10px; }
+.matched { margin-left: 8px; font-size: 12px; color: var(--app-primary); }
 </style>
