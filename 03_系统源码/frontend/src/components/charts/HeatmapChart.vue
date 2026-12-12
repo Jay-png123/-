@@ -69,7 +69,8 @@ const option = computed(() => {
     tooltip: {
       formatter: (p) => `${classes.value[p.value[0]].name} · ${types.value[p.value[1]]}：${p.value[2]} 人次`
     },
-    grid: { left: 8, right: 16, top: 8, bottom: 8, containLabel: true },
+    // 图区上方留出一行给色带，避免色带压住横轴班级标签
+    grid: { left: 8, right: 16, top: 30, bottom: 8, containLabel: true },
     xAxis: {
       type: 'category',
       data: classes.value.map((c) => c.name),
@@ -90,8 +91,8 @@ const option = computed(() => {
       max: maxVal,
       calculable: false,
       orient: 'horizontal',
-      left: 'center',
-      bottom: 0,
+      right: 0,
+      top: 0,
       itemWidth: 12,
       itemHeight: 100,
       textStyle: { color: t.text, fontSize: 10 },
