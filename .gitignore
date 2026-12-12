@@ -46,4 +46,7 @@ Thumbs.db
 /03_系统源码/deployment/.run-*.pid
 /03_系统源码/deployment/.running/
 
+# 演示数据生成脚本的运行日志（每次执行覆盖重建，属产物不入库）
+/03_系统源码/deployment/generate-demo-requests-log.json
+
 # Keep real personal data, medical materials, and private credentials out of Git.

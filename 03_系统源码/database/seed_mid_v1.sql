@@ -393,7 +393,11 @@ INSERT INTO user_college_scope (user_role_id, college_id, effective_from) VALUES
 (112, 1, '2020-01-01 00:00:00'),
 (113, 2, '2020-01-01 00:00:00'),
 (114, 1, '2020-01-01 00:00:00'),
-(114, 2, '2020-01-01 00:00:00');
+(114, 2, '2020-01-01 00:00:00'),
+-- 考勤岗按学院授权：考勤面向全院出勤面，按单班授权没有业务意义。
+-- 代码侧 effectiveCollegeIds 也会把直接班级所属学院纳入，这里显式化数据口径。
+(110, 1, '2020-01-01 00:00:00'),
+(111, 2, '2020-01-01 00:00:00');
 
 INSERT INTO user_building_scope (user_role_id, building, effective_from) VALUES
 (108, '1号楼', '2020-01-01 00:00:00'),
