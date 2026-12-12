@@ -53,12 +53,13 @@ public class DormService {
     private final AuditLogMapper auditLogMapper;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final AuditService auditService;
 
     public DormService(DormRoomMapper roomMapper, StudentDormMapper studentDormMapper, com.leave.approval.mapper.UserClassScopeMapper classScopeMapper,
                        SysUserMapper userMapper, OrgClassMapper classMapper,
                        LeaveRequestMapper requestMapper, LeaveRequestRevisionMapper revisionMapper,
                        DataScopeService scopeService, AuditLogMapper auditLogMapper,
-                       ObjectMapper objectMapper, Clock clock) {
+                       ObjectMapper objectMapper, Clock clock, AuditService auditService) {
         this.roomMapper = roomMapper;
         this.studentDormMapper = studentDormMapper;
         this.classScopeMapper = classScopeMapper;
@@ -70,6 +71,7 @@ public class DormService {
         this.auditLogMapper = auditLogMapper;
         this.objectMapper = objectMapper;
         this.clock = clock;
+        this.auditService = auditService;
     }
 
     private SysUser requireUser(LoginUser login) {
@@ -95,25 +97,81 @@ public class DormService {
         return value instanceof Number n ? n.longValue() : null;
     }
 
-    /** 四级定位筛选项：区、栋、层（全校范围）。 */
+    /**
+     * 四级定位筛选项：区 → 楼栋 → 楼层 → 房间，按层级嵌套返回。
+     *
+     * <p>返回树形结构而不是扁平数组，前端才能做到"选完区域只列该区域的楼栋、
+     * 选完楼栋只列该楼栋的楼层"，避免出现选了 A 区却能筛到 B 区的无效组合。
+     */
     public Map<String, Object> filters(LoginUser login) {
         requireDorm(login);
         List<DormRoom> rooms = roomMapper.selectList(new LambdaQueryWrapper<DormRoom>()
                 .eq(DormRoom::getEnabled, 1)
                 .orderByAsc(DormRoom::getArea).orderByAsc(DormRoom::getBuilding)
-                .orderByAsc(DormRoom::getFloorNo));
-        Set<String> areas = new LinkedHashSet<>();
-        Set<String> buildings = new LinkedHashSet<>();
-        Set<Integer> floors = new LinkedHashSet<>();
+                .orderByAsc(DormRoom::getFloorNo).orderByAsc(DormRoom::getRoomNo));
+
+        // 区 → 楼栋 → 楼层 → 房间号
+        Map<String, Map<String, Object>> areaMap = new LinkedHashMap<>();
         for (DormRoom r : rooms) {
-            if (r.getArea() != null) areas.add(r.getArea());
-            if (r.getBuilding() != null) buildings.add(r.getBuilding());
-            if (r.getFloorNo() != null) floors.add(r.getFloorNo());
+            String area = r.getArea() == null ? "" : r.getArea();
+            String building = r.getBuilding() == null ? "" : r.getBuilding();
+            Integer floor = r.getFloorNo();
+            String room = r.getRoomNo() == null ? "" : r.getRoomNo();
+
+            Map<String, Object> areaItem = areaMap.computeIfAbsent(area, k -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("area", k);
+                m.put("buildings", new LinkedHashMap<String, Map<String, Object>>());
+                return m;
+            });
+            @SuppressWarnings("unchecked")
+            Map<String, Map<String, Object>> buildings =
+                    (Map<String, Map<String, Object>>) areaItem.get("buildings");
+            Map<String, Object> buildingItem = buildings.computeIfAbsent(building, k -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("building", k);
+                m.put("floors", new LinkedHashMap<Integer, Map<String, Object>>());
+                return m;
+            });
+            @SuppressWarnings("unchecked")
+            Map<Integer, Map<String, Object>> floors =
+                    (Map<Integer, Map<String, Object>>) buildingItem.get("floors");
+            Map<String, Object> floorItem = floors.computeIfAbsent(floor, k -> {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("floorNo", k);
+                m.put("rooms", new ArrayList<String>());
+                return m;
+            });
+            @SuppressWarnings("unchecked")
+            List<String> roomList = (List<String>) floorItem.get("rooms");
+            if (!roomList.contains(room)) {
+                roomList.add(room);
+            }
         }
+
+        List<Map<String, Object>> areaItems = new ArrayList<>();
+        for (Map<String, Object> areaItem : areaMap.values()) {
+            @SuppressWarnings("unchecked")
+            Map<String, Map<String, Object>> buildings =
+                    (Map<String, Map<String, Object>>) areaItem.get("buildings");
+            List<Map<String, Object>> buildingItems = new ArrayList<>();
+            for (Map<String, Object> buildingItem : buildings.values()) {
+                @SuppressWarnings("unchecked")
+                Map<Integer, Map<String, Object>> floors =
+                        (Map<Integer, Map<String, Object>>) buildingItem.get("floors");
+                List<Map<String, Object>> floorItems = new ArrayList<>();
+                for (Map<String, Object> floorItem : floors.values()) {
+                    floorItems.add(floorItem);
+                }
+                buildingItem.put("floors", floorItems);
+                buildingItems.add(buildingItem);
+            }
+            areaItem.put("buildings", buildingItems);
+            areaItems.add(areaItem);
+        }
+
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("areas", new ArrayList<>(areas));
-        data.put("buildings", new ArrayList<>(buildings));
-        data.put("floors", new ArrayList<>(floors));
+        data.put("areas", areaItems);
         return data;
     }
 
@@ -121,7 +179,7 @@ public class DormService {
      * 全校房间与住宿学生，可按区/栋/层/房号定位，并按学生姓名/学号检索。
      */
     public Map<String, Object> rooms(LoginUser login, String dateStr,
-                                     String area, String building, Integer floorNo, String keyword) {
+                                     String area, String building, Integer floorNo, String roomNo, String keyword) {
         SysUser me = requireDorm(login);
         LocalDate date = parseDate(dateStr);
 
@@ -130,6 +188,9 @@ public class DormService {
         if (area != null && !area.isBlank()) w.eq(DormRoom::getArea, area);
         if (building != null && !building.isBlank()) w.eq(DormRoom::getBuilding, building);
         if (floorNo != null) w.eq(DormRoom::getFloorNo, floorNo);
+        // 房号为字母数字混合（101a/101b），按模糊匹配检索；房号命中即保留房间，不因屋内学生不匹配姓名关键字而丢弃。
+        boolean roomNoUsed = roomNo != null && !roomNo.isBlank();
+        if (roomNoUsed) w.like(DormRoom::getRoomNo, roomNo.trim());
         List<DormRoom> rooms = roomMapper.selectList(w
                 .orderByAsc(DormRoom::getArea).orderByAsc(DormRoom::getBuilding)
                 .orderByAsc(DormRoom::getFloorNo).orderByAsc(DormRoom::getRoomNo));
@@ -203,8 +264,8 @@ public class DormService {
                 }
                 occupants.add(row);
             }
-            // 关键字检索时，丢弃没有匹配学生的空房间；无关键字时空房间照常展示。
-            if (!kw.isEmpty() && occupants.isEmpty()) {
+            // 姓名/学号关键字检索时，丢弃没有匹配学生的空房间；房号定位命中的房间照常保留。
+            if (!kw.isEmpty() && !roomNoUsed && occupants.isEmpty()) {
                 continue;
             }
             Map<String, Object> item = new LinkedHashMap<>();
@@ -225,13 +286,13 @@ public class DormService {
         data.put("onLeaveCount", onLeave);
         // 口径放宽为"查寝账号可检索全区/栋/层/房号"，因此每次检索留痕：
         // 只记筛选条件与返回规模，不记关键字原文（可能是学生姓名）、姓名或请假原因。
-        auditView(me, date, area, building, floorNo, keyword, roomItems.size(), onLeave);
+        auditView(me, date, area, building, floorNo, roomNoUsed, keyword, roomItems.size(), onLeave);
         return data;
     }
 
     /** 查寝检索审计：记录谁在什么条件下看了多少房间，不含任何学生个人信息。 */
     private void auditView(SysUser me, LocalDate date, String area, String building, Integer floorNo,
-                           String keyword, int rooms, int onLeave) {
+                           boolean roomNoUsed, String keyword, int rooms, int onLeave) {
         AuditLog log = new AuditLog();
         log.setOperatorId(me == null ? null : me.getId());
         log.setOperatorRoleCode(me == null ? null : me.getRoleCode());
@@ -243,6 +304,7 @@ public class DormService {
         detail.put("area", area == null ? "" : area);
         detail.put("building", building == null ? "" : building);
         detail.put("floorNo", floorNo == null ? "" : floorNo);
+        detail.put("roomNoUsed", roomNoUsed);
         detail.put("keywordUsed", keyword != null && !keyword.isBlank());
         detail.put("rooms", rooms);
         detail.put("onLeave", onLeave);
@@ -258,6 +320,8 @@ public class DormService {
     private SysUser requireDorm(LoginUser login) {
         SysUser me = requireUser(login);
         if (!scopeService.roleCodes(me.getId()).contains("DORM")) {
+            auditService.denied(me, "DORM_ROSTER_VIEW", "DORM", null,
+                    "非查寝岗位访问查寝视图被拒绝", null);
             throw new BusinessException(403, "无权限访问查寝视图");
         }
         return me;

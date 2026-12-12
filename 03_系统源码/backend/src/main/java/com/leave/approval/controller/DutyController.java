@@ -42,8 +42,9 @@ public class DutyController {
                                                   @RequestParam(required = false) String area,
                                                   @RequestParam(required = false) String building,
                                                   @RequestParam(required = false) Integer floorNo,
+                                                  @RequestParam(required = false) String roomNo,
                                                   @RequestParam(required = false) String keyword) {
-        return Result.ok(dormService.rooms(userContext.current(), date, area, building, floorNo, keyword));
+        return Result.ok(dormService.rooms(userContext.current(), date, area, building, floorNo, roomNo, keyword));
     }
 
     /** 查寝人员：四级定位筛选项（区/栋/层）。 */
@@ -58,18 +59,19 @@ public class DutyController {
         return Result.ok(attendanceService.leaves(userContext.current(), date));
     }
 
-    /** 考勤人员：可见范围内的专业、年级筛选项。 */
+    /** 考勤人员：可见范围内的学院、专业、年级筛选项。 */
     @GetMapping("/attendance/filters")
     public Result<Map<String, Object>> attendanceFilters() {
         return Result.ok(attendanceService.filters(userContext.current()));
     }
 
-    /** 考勤人员：班级总览（在册/在假/待审），可按专业、年级、关键字过滤。 */
+    /** 考勤人员：班级总览（在册/在假/待审），可按学院、专业、年级、关键字过滤。 */
     @GetMapping("/attendance/classes")
-    public Result<Map<String, Object>> attendanceClasses(@RequestParam(required = false) Long majorId,
+    public Result<Map<String, Object>> attendanceClasses(@RequestParam(required = false) Long collegeId,
+                                                         @RequestParam(required = false) Long majorId,
                                                          @RequestParam(required = false) String grade,
                                                          @RequestParam(required = false) String keyword,
                                                          @RequestParam(required = false) String date) {
-        return Result.ok(attendanceService.classes(userContext.current(), majorId, grade, keyword, date));
+        return Result.ok(attendanceService.classes(userContext.current(), collegeId, majorId, grade, keyword, date));
     }
 }

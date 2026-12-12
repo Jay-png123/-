@@ -5,12 +5,14 @@ import com.leave.approval.common.BusinessException;
 import com.leave.approval.entity.Course;
 import com.leave.approval.entity.OrgClass;
 import com.leave.approval.entity.OrgCollege;
+import com.leave.approval.entity.OrgMajor;
 import com.leave.approval.entity.SysRole;
 import com.leave.approval.entity.SysUser;
 import com.leave.approval.entity.SysUserRole;
 import com.leave.approval.mapper.CourseMapper;
 import com.leave.approval.mapper.OrgClassMapper;
 import com.leave.approval.mapper.OrgCollegeMapper;
+import com.leave.approval.mapper.OrgMajorMapper;
 import com.leave.approval.mapper.SysRoleMapper;
 import com.leave.approval.mapper.SysUserMapper;
 import com.leave.approval.mapper.SysUserRoleMapper;
@@ -41,13 +43,15 @@ public class ProfileService {
     private final SysRoleMapper roleMapper;
     private final OrgClassMapper classMapper;
     private final OrgCollegeMapper collegeMapper;
+    private final OrgMajorMapper majorMapper;
     private final CourseMapper courseMapper;
     private final DataScopeService scopeService;
     private final PasswordEncoder passwordEncoder;
     private final TokenService tokenService;
 
     public ProfileService(SysUserMapper userMapper, SysUserRoleMapper userRoleMapper, SysRoleMapper roleMapper,
-                          OrgClassMapper classMapper, OrgCollegeMapper collegeMapper, CourseMapper courseMapper,
+                          OrgClassMapper classMapper, OrgCollegeMapper collegeMapper, OrgMajorMapper majorMapper,
+                          CourseMapper courseMapper,
                           DataScopeService scopeService, PasswordEncoder passwordEncoder,
                           TokenService tokenService) {
         this.userMapper = userMapper;
@@ -55,6 +59,7 @@ public class ProfileService {
         this.roleMapper = roleMapper;
         this.classMapper = classMapper;
         this.collegeMapper = collegeMapper;
+        this.majorMapper = majorMapper;
         this.courseMapper = courseMapper;
         this.scopeService = scopeService;
         this.passwordEncoder = passwordEncoder;
@@ -149,9 +154,22 @@ public class ProfileService {
                 }
             }
         }
+        // 专业同理：顺着主班级的 major_id 取专业名，个人中心要一次说清"谁、哪个院、什么专业"。
+        String majorName = null;
+        if (primaryClass != null) {
+            Object cid = primaryClass.get("id");
+            if (cid instanceof Number n) {
+                OrgClass org = classMapper.selectById(n.longValue());
+                if (org != null && org.getMajorId() != null) {
+                    OrgMajor major = majorMapper.selectById(org.getMajorId());
+                    majorName = major == null ? null : major.getName();
+                }
+            }
+        }
         data.put("className", className);
         data.put("grade", grade);
         data.put("collegeName", collegeName);
+        data.put("majorName", majorName);
         data.put("id", me.getId());
         data.put("username", me.getUsername());
         data.put("realName", me.getRealName());

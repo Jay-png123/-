@@ -11,6 +11,7 @@ import com.leave.approval.dto.LeaveRequestDto;
 import com.leave.approval.dto.VerifyReturnDto;
 import com.leave.approval.entity.ApprovalRule;
 import com.leave.approval.entity.ApprovalStep;
+import com.leave.approval.entity.AuditLog;
 import com.leave.approval.entity.LeaveRequest;
 import com.leave.approval.entity.LeaveRequestRevision;
 import com.leave.approval.entity.LeaveType;
@@ -54,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
@@ -664,6 +666,52 @@ class LeaveServiceTest {
         assertEquals(403, ex.getCode());
     }
 
+    // ---------------- 不离校单自动办结 ----------------
+
+    private LeaveRequest noOffCampusRequest(String status, String offCampus) {
+        LeaveRequest req = new LeaveRequest();
+        req.setId(100L);
+        req.setRequestNo("LV-TEST-100");
+        req.setStudentId(1L);
+        req.setStatus(status);
+        req.setCurrentRevisionNo(1);
+        when(requestMapper.selectById(100L)).thenReturn(req);
+
+        LeaveRequestRevision rev = new LeaveRequestRevision();
+        rev.setId(200L);
+        rev.setRequestId(100L);
+        rev.setRevisionNo(1);
+        rev.setOffCampus(offCampus);
+        when(revisionMapper.selectOne(any())).thenReturn(rev);
+        return req;
+    }
+
+    @Test
+    @DisplayName("AF-01 不离校申请结束后由系统自动办结为 COMPLETED")
+    void autoFinishNoOffCampusRequest() {
+        noOffCampusRequest("ON_LEAVE", "NO");
+        when(requestMapper.selectAutoFinishable(any(LocalDateTime.class), anyInt())).thenReturn(List.of(100L));
+        when(requestMapper.update(any(), any())).thenReturn(1);
+
+        int finished = service.autoFinishNoOffCampus(500);
+
+        assertEquals(1, finished);
+        verify(requestMapper).update(any(), any());
+        verify(auditLogMapper, atLeastOnce()).insert(any(AuditLog.class));
+    }
+
+    @Test
+    @DisplayName("AF-02 离校申请不被自动办结（二次校验防御）")
+    void doesNotAutoFinishOffCampusRequest() {
+        noOffCampusRequest("ON_LEAVE", "YES");
+        when(requestMapper.selectAutoFinishable(any(LocalDateTime.class), anyInt())).thenReturn(List.of(100L));
+
+        int finished = service.autoFinishNoOffCampus(500);
+
+        assertEquals(0, finished);
+        verify(requestMapper, never()).update(any(), any());
+    }
+
     @Test
     @DisplayName("V-01 学生本人可见本人原因")
     void ownerSeesReason() {
@@ -710,5 +758,97 @@ class LeaveServiceTest {
 
         assertEquals(1, views.size());
         assertNull(views.get(0).get("checkInStatus"));
+    }
+
+    // ---------------- 本轮新增的业务规则 ----------------
+
+    @Test
+    @DisplayName("FIX-01 本人已有生效申请时，重叠时段重复提交被拒绝")
+    void submitRejectsOverlappingActiveRequest() {
+        stubRules();
+        LeaveRequest existing = new LeaveRequest();
+        existing.setId(9L);
+        existing.setRequestNo("LV-EXIST");
+        existing.setStudentId(1L);
+        existing.setStatus("APPROVED");
+        existing.setCurrentRevisionNo(1);
+        when(requestMapper.selectList(any())).thenReturn(List.of(existing));
+        LeaveRequestRevision rev = new LeaveRequestRevision();
+        rev.setRequestId(9L);
+        rev.setRevisionNo(1);
+        rev.setStartTime(LocalDateTime.parse("2026-12-15T09:00:00"));
+        rev.setEndTime(LocalDateTime.parse("2026-12-17T18:00:00"));
+        when(revisionMapper.selectOne(any())).thenReturn(rev);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.submit(login(1L), dto("2026-12-16T09:00:00", "2026-12-18T18:00:00")));
+        assertEquals(409, ex.getCode());
+        assertTrue(ex.getMessage().contains("重叠"));
+    }
+
+    @Test
+    @DisplayName("FIX-02 请假区间已结束的申请不能再批准")
+    void approveRejectsExpiredRequest() {
+        LeaveRequest req = new LeaveRequest();
+        req.setId(1L);
+        req.setRequestNo("LV-EXPIRED");
+        req.setStudentId(1L);
+        req.setStatus("PENDING");
+        req.setCurrentRevisionNo(1);
+        req.setCurrentRoundNo(1);
+        req.setCurrentStepNo(1);
+        when(requestMapper.selectById(1L)).thenReturn(req);
+
+        LeaveRequestRevision rev = new LeaveRequestRevision();
+        rev.setRequestId(1L);
+        rev.setRevisionNo(1);
+        rev.setStartTime(LocalDateTime.parse("2026-12-01T09:00:00"));
+        rev.setEndTime(LocalDateTime.parse("2026-12-07T18:00:00"));
+        when(revisionMapper.selectOne(any())).thenReturn(rev);
+
+        ApprovalStep step = new ApprovalStep();
+        step.setId(5L);
+        step.setRequestId(1L);
+        step.setRoundNo(1);
+        step.setStepNo(1);
+        step.setApproverRoleCodeSnapshot("COUNSELOR");
+        when(stepMapper.selectOne(any())).thenReturn(step);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+
+        ApprovalDto action = new ApprovalDto();
+        action.setAction("APPROVE");
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.approve(login(2L), 1L, action));
+        assertEquals(409, ex.getCode());
+        assertTrue(ex.getMessage().contains("已结束"));
+    }
+
+    @Test
+    @DisplayName("FIX-03 撤销后本轮未处理节点被标记为 CANCELLED")
+    void revokeCancelsRemainingSteps() {
+        LeaveRequest req = new LeaveRequest();
+        req.setId(1L);
+        req.setRequestNo("LV-REVOKE");
+        req.setStudentId(1L);
+        req.setStatus("PENDING");
+        req.setCurrentRevisionNo(1);
+        req.setCurrentRoundNo(1);
+        req.setCurrentStepNo(1);
+        when(requestMapper.selectById(1L)).thenReturn(req);
+        when(requestMapper.update(any(), any())).thenReturn(1);
+
+        LeaveRequestRevision rev = new LeaveRequestRevision();
+        rev.setRequestId(1L);
+        rev.setRevisionNo(1);
+        rev.setStartTime(LocalDateTime.parse("2026-12-20T09:00:00"));
+        rev.setEndTime(LocalDateTime.parse("2026-12-21T18:00:00"));
+        when(revisionMapper.selectOne(any())).thenReturn(rev);
+
+        service.revoke(login(1L), 1L);
+
+        ArgumentCaptor<ApprovalStep> captor = ArgumentCaptor.forClass(ApprovalStep.class);
+        verify(stepMapper, atLeastOnce()).update(captor.capture(), any());
+        assertTrue(captor.getAllValues().stream()
+                .anyMatch(s -> "CANCELLED".equals(s.getAction())));
     }
 }

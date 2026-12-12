@@ -18,6 +18,7 @@ import com.leave.approval.mapper.LeaveRequestMapper;
 import com.leave.approval.mapper.LeaveRequestRevisionMapper;
 import com.leave.approval.mapper.LeaveTypeMapper;
 import com.leave.approval.mapper.SysUserMapper;
+import com.leave.approval.security.AttachmentCipherService;
 import com.leave.approval.security.LoginUser;
 import com.leave.approval.security.VirusScanService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -77,6 +78,7 @@ public class AttachmentService {
     private final ObjectMapper objectMapper;
     private final Clock clock;
     private final VirusScanService virusScanService;
+    private final AttachmentCipherService attachmentCipherService;
     private final Path root;
 
     public AttachmentService(AttachmentMapper attachmentMapper,
@@ -91,6 +93,7 @@ public class AttachmentService {
                              ObjectMapper objectMapper,
                              Clock clock,
                              VirusScanService virusScanService,
+                             AttachmentCipherService attachmentCipherService,
                              @Value("${app.upload.dir:${user.dir}/uploads}") String uploadDir) {
         this.attachmentMapper = attachmentMapper;
         this.accessLogMapper = accessLogMapper;
@@ -104,6 +107,7 @@ public class AttachmentService {
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.virusScanService = virusScanService;
+        this.attachmentCipherService = attachmentCipherService;
         this.root = Paths.get(uploadDir).toAbsolutePath().normalize();
     }
 
@@ -153,20 +157,35 @@ public class AttachmentService {
 
         String storageKey = now().format(MONTH) + "/" + UUID.randomUUID() + "." + ext;
         Path target = safeResolve(storageKey);
+        byte[] plain;
         try {
-            Files.createDirectories(target.getParent());
-            try (InputStream in = file.getInputStream()) {
-                Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-            virusScanService.scan(target);
+            plain = file.getBytes();
+        } catch (IOException e) {
+            throw new BusinessException(500, "附件读取失败，请重试");
+        }
+        // 扫描必须在明文上进行：扫描器不认识本服务的密文格式。
+        // 临时文件放在受保护目录下，扫描结束立即删除，不留在 uploads 里。
+        Path temp = safeResolve(".scan/" + UUID.randomUUID() + "." + ext);
+        try {
+            Files.createDirectories(temp.getParent());
+            Files.write(temp, plain);
+            virusScanService.scan(temp);
         } catch (BusinessException e) {
-            try {
-                Files.deleteIfExists(target);
-            } catch (IOException ignored) {
-                // 清理失败不覆盖原始扫描结论
-            }
+            deleteQuietly(temp);
             throw e;
         } catch (IOException e) {
+            deleteQuietly(temp);
+            throw new BusinessException(500, "附件保存失败，请重试");
+        }
+        deleteQuietly(temp);
+
+        byte[] hash = sha256(plain);
+        try {
+            Files.createDirectories(target.getParent());
+            // 密文落盘：拿到 uploads 目录也无法直接查看材料
+            Files.write(target, attachmentCipherService.encrypt(plain));
+        } catch (IOException e) {
+            deleteQuietly(target);
             throw new BusinessException(500, "附件保存失败，请重试");
         }
 
@@ -177,14 +196,16 @@ public class AttachmentService {
         attachment.setSizeBytes(file.getSize());
         // 不信任客户端 Content-Type：按已校验的扩展名（magic 已通过）落库。
         attachment.setDetectedMime(mimeOf(ext));
-        attachment.setSha256(sha256(target));
+        attachment.setSha256(hash);
         attachment.setIsMedical(medical ? 1 : 0);
         attachment.setUploadStatus("READY");
         attachment.setUploaderId(me.getId());
         attachmentMapper.insert(attachment);
 
+        // 审计只记附件 ID 与类型，不记原始文件名，避免管理员通过审计反推医疗材料内容
         writeAudit(me, "ATTACHMENT_UPLOAD", attachment.getId(), "SUCCESS",
-                "申请 " + req.getRequestNo() + " 上传附件 " + attachment.getOriginalFileName());
+                "申请 " + req.getRequestNo() + " 上传附件 #" + attachment.getId()
+                        + "（" + ext + "，" + attachment.getSizeBytes() + " 字节，已加密存储）");
 
         Map<String, Object> data = new HashMap<>();
         data.put("id", attachment.getId());
@@ -263,9 +284,20 @@ public class AttachmentService {
             writeAudit(me, "ATTACHMENT_" + action, attachment.getId(), "FAILED", "附件文件缺失");
             throw new BusinessException(404, "附件文件已不存在");
         }
+        byte[] content;
+        try {
+            content = attachmentCipherService.decrypt(Files.readAllBytes(path));
+        } catch (BusinessException e) {
+            writeAudit(me, "ATTACHMENT_" + action, attachment.getId(), "FAILED", "附件解密失败");
+            throw e;
+        } catch (IOException e) {
+            writeAudit(me, "ATTACHMENT_" + action, attachment.getId(), "FAILED", "附件读取失败");
+            throw new BusinessException(500, "附件读取失败，请重试");
+        }
+        // 审计只记附件 ID 与动作，不记文件名
         writeAudit(me, "ATTACHMENT_" + action, attachment.getId(), "SUCCESS",
-                (("VIEW".equals(action)) ? "预览附件 " : "下载附件 ") + attachment.getOriginalFileName());
-        return new Download(path, attachment.getOriginalFileName(), mimeOfKey(attachment.getStorageKey()));
+                ("VIEW".equals(action) ? "预览附件 #" : "下载附件 #") + attachment.getId());
+        return new Download(content, attachment.getOriginalFileName(), mimeOfKey(attachment.getStorageKey()));
     }
 
     /**
@@ -454,17 +486,21 @@ public class AttachmentService {
         return n.length() > 200 ? n.substring(0, 200) : n;
     }
 
-    private byte[] sha256(Path path) {
-        try (InputStream in = Files.newInputStream(path)) {
+    private byte[] sha256(byte[] data) {
+        try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                md.update(buf, 0, n);
-            }
-            return md.digest();
+            return md.digest(data);
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** 临时文件/半成品清理：失败不覆盖原始异常。 */
+    private void deleteQuietly(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException ignored) {
+            // 清理失败不影响主流程
         }
     }
 
@@ -496,7 +532,7 @@ public class AttachmentService {
         auditLogMapper.insert(log);
     }
 
-    /** 下载结果：文件路径、原始文件名、MIME。 */
-    public record Download(Path path, String fileName, String mime) {
+    /** 下载结果：文件内容（已解密）、原始文件名、MIME。 */
+    public record Download(byte[] content, String fileName, String mime) {
     }
 }

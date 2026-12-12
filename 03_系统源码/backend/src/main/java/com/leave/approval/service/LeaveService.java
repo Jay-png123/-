@@ -44,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -52,6 +53,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -208,6 +210,12 @@ public class LeaveService {
             if (start.isBefore(parentRev.getEndTime())) {
                 throw new BusinessException(400, "续假开始时间必须晚于原请假结束时间");
             }
+            // 续假必须与原批准期限衔接：允许当天晚些时候开始，但不允许留出整天及以上的空档。
+            // 否则 extendParent 会把这段空档一起算进“已批准”，等于静默扩大请假范围。
+            LocalDateTime gapLimit = parentRev.getEndTime().toLocalDate().plusDays(1).atStartOfDay();
+            if (start.isAfter(gapLimit)) {
+                throw new BusinessException(400, "续假开始时间需与原批准期限衔接，不得留出空档");
+            }
             // 同一父单允许多次续假，但新续假不得与已有续假时段重叠。
             List<LeaveRequest> siblings = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
                     .eq(LeaveRequest::getParentRequestId, parentId)
@@ -224,6 +232,10 @@ public class LeaveService {
                 }
             }
         }
+
+        // 本人已有申请时段不得重叠：否则同一学生可同时存在多条被批准的请假，重复计假。
+        // 续假与父单是首尾相接（start >= 父单 end），不会被这里误判。
+        assertNoOverlap(me, start, end);
 
         Long classId = me.getClassId();
         if (classId == null) {
@@ -314,15 +326,85 @@ public class LeaveService {
 
     // ===================== 查询 =====================
 
+    /**
+     * 学生本人申请的状态汇总：服务端基于全量数据统计，不受列表分页大小影响。
+     *
+     * <p>此前首页/个人中心的 KPI 由前端对"默认前 20 条"计数，申请超过 20 条后数字会失真。
+     */
+    public Map<String, Object> mySummary(LoginUser login) {
+        SysUser me = requireCurrentUser(login);
+        List<LeaveRequest> mine = requestMapper.selectList(
+                new LambdaQueryWrapper<LeaveRequest>().eq(LeaveRequest::getStudentId, me.getId()));
+        LocalDateTime now = now();
+        int pending = 0, upcoming = 0, onLeave = 0, approved = 0, completed = 0;
+        for (LeaveRequest req : mine) {
+            String status = req.getStatus();
+            if ("PENDING".equals(status)) {
+                pending++;
+            } else if ("COMPLETED".equals(status) || "ARCHIVED".equals(status)) {
+                completed++;
+            } else if ("APPROVED".equals(status) || "ON_LEAVE".equals(status)) {
+                approved++;
+                LeaveRequestRevision rev = revisionOf(req);
+                if (rev == null) {
+                    continue;
+                }
+                boolean started = rev.getStartTime() == null || !rev.getStartTime().isAfter(now);
+                boolean ended = rev.getEndTime() != null && !rev.getEndTime().isAfter(now);
+                if ("ON_LEAVE".equals(status) || started) {
+                    if (!ended) {
+                        onLeave++;
+                    }
+                } else if (!ended) {
+                    upcoming++;
+                }
+            }
+        }
+        int verifying = 0;
+        if (!mine.isEmpty()) {
+            List<Long> ids = mine.stream().map(LeaveRequest::getId).toList();
+            verifying = recordMapper.selectCount(new LambdaQueryWrapper<ReturnRecord>()
+                    .in(ReturnRecord::getRequestId, ids)
+                    .in(ReturnRecord::getStatus, List.of("WAITING_COUNSELOR", "FOLLOW_UP"))).intValue();
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("pending", pending);
+        data.put("upcoming", upcoming);
+        data.put("onLeave", onLeave);
+        data.put("verifying", verifying);
+        data.put("approved", approved);
+        data.put("completed", completed);
+        data.put("total", mine.size());
+        return data;
+    }
+
     /** 学生查看本人申请列表（有界分页，默认 20 条）。 */
     public Map<String, Object> myRequests(LoginUser login, Integer pageParam, Integer sizeParam) {
+        return myRequests(login, pageParam, sizeParam, null, null);
+    }
+
+    /**
+     * 我的申请（有界分页）。状态过滤走主表；假别通过当前版本 revision 快照关联，均在 SQL 层下推，
+     * 筛选作用于全量而非当前页。
+     */
+    public Map<String, Object> myRequests(LoginUser login, Integer pageParam, Integer sizeParam,
+                                          String status, String typeName) {
         SysUser me = requireCurrentUser(login);
         int page = pageParam == null || pageParam < 1 ? 1 : pageParam;
         int size = sizeParam == null || sizeParam < 1 ? 20 : Math.min(sizeParam, 100);
-        long total = requestMapper.selectCount(new LambdaQueryWrapper<LeaveRequest>()
-                .eq(LeaveRequest::getStudentId, me.getId()));
-        List<LeaveRequest> list = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
-                .eq(LeaveRequest::getStudentId, me.getId())
+        LambdaQueryWrapper<LeaveRequest> qw = new LambdaQueryWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getStudentId, me.getId());
+        if (status != null && !status.isBlank()) {
+            qw.eq(LeaveRequest::getStatus, status);
+        }
+        if (typeName != null && !typeName.isBlank()) {
+            qw.apply("EXISTS (SELECT 1 FROM leave_request_revision v " +
+                    "WHERE v.request_id = leave_request.id " +
+                    "AND v.revision_no = leave_request.current_revision_no " +
+                    "AND v.leave_type_name_snapshot = {0})", typeName);
+        }
+        long total = requestMapper.selectCount(qw);
+        List<LeaveRequest> list = requestMapper.selectList(qw
                 .orderByDesc(LeaveRequest::getCreatedAt)
                 .orderByDesc(LeaveRequest::getId)
                 .last("limit " + size + " offset " + ((long) (page - 1) * size)));
@@ -559,6 +641,8 @@ public class LeaveService {
         if (rows == 0) {
             throw new BusinessException(409, "申请状态已变更，请刷新后重试");
         }
+        // 上一轮剩余未处理节点关闭，历史轮次不留“待处理”假象
+        cancelOpenSteps(req.getId(), req.getCurrentRoundNo());
         audit(me, "LEAVE_RESUBMIT", req.getId(), "SUCCESS",
                 "第 " + newRoundNo + " 轮提交，版本 v" + newRevisionNo + "，时长 " + days + " 自然日");
         notificationService.notify(me.getId(), "LEAVE_RESUBMIT", "申请已重新提交",
@@ -634,6 +718,11 @@ public class LeaveService {
         if (!List.of("APPROVE", "REJECT", "RETURN").contains(action)) {
             throw new BusinessException("审批动作非法");
         }
+        // 请假区间已经结束的单子不再允许“通过”：否则会出现批完即过期、
+        // 永远进不了 ON_LEAVE 的死状态。驳回/退回仍允许，便于清理积压。
+        if ("APPROVE".equals(action) && rev.getEndTime() != null && rev.getEndTime().isBefore(now())) {
+            throw new BusinessException(409, "该申请的请假时间已结束，不能再批准，请驳回或退回");
+        }
         // 病假需要诊断证明：前端在提交前拦截，后端在首级通过时再兜底，
         // 防止直接调用 API 绕过前端上传校验。
         if ("APPROVE".equals(action) && Integer.valueOf(1).equals(step.getStepNo())) {
@@ -683,6 +772,11 @@ public class LeaveService {
         audit(me, "LEAVE_APPROVE_" + action, req.getId(), "SUCCESS",
                 "节点 " + step.getStepNo() + " 处理为 " + action);
 
+        // 驳回/退回后本轮不会再有节点被处理，剩余未处理节点直接关闭
+        if ("REJECT".equals(action) || "RETURN".equals(action)) {
+            cancelOpenSteps(req.getId(), step.getRoundNo());
+        }
+
         String title;
         if ("REJECT".equals(action)) {
             title = "请假申请被驳回";
@@ -731,23 +825,23 @@ public class LeaveService {
         if (!childRev.getEndTime().isAfter(parentRev.getEndTime())) {
             return;
         }
-        PeriodSummary summary = summarizePeriods(parent.getStudentId(), parentRev.getStartTime(),
-                childRev.getEndTime());
+        LocalDateTime newEnd = childRev.getEndTime();
+        PeriodSummary summary = summarizePeriods(parent.getStudentId(), parentRev.getStartTime(), newEnd);
+        // 按「父单开始 → 新结束」整体重算天数；父单的时段/离校/去向保持不变，不被子单覆盖。
+        // 口径与 effectiveDays 一致：跨度 <24h 计 0.5 天，否则按自然日含首尾。
+        Duration extendedSpan = Duration.between(parentRev.getStartTime(), newEnd);
+        double extendedDays = extendedSpan.toMinutes() < MINUTES_PER_DAY
+                ? MIN_DAYS : naturalDays(parentRev.getStartTime(), newEnd);
         revisionMapper.update(null, new LambdaUpdateWrapper<LeaveRequestRevision>()
                 .eq(LeaveRequestRevision::getId, parentRev.getId())
-                .set(LeaveRequestRevision::getEndTime, childRev.getEndTime())
-                .set(LeaveRequestRevision::getLeaveDate, childRev.getLeaveDate())
-                .set(LeaveRequestRevision::getPeriodSlot, childRev.getPeriodSlot())
-                .set(LeaveRequestRevision::getOffCampus, childRev.getOffCampus())
-                .set(LeaveRequestRevision::getDepartureTime, childRev.getDepartureTime())
-                .set(LeaveRequestRevision::getPlannedReturnTime, childRev.getPlannedReturnTime())
-                .set(LeaveRequestRevision::getDestination, childRev.getDestination())
+                .set(LeaveRequestRevision::getEndTime, newEnd)
+                .set(LeaveRequestRevision::getDurationDays, extendedDays)
                 .set(LeaveRequestRevision::getPeriodCount, summary.periods())
                 .set(LeaveRequestRevision::getLeaveCourses, summary.courseNames())
                 .set(LeaveRequestRevision::getScheduleMissing, summary.scheduleMissing() ? 1 : 0));
         audit(operator, "LEAVE_RENEW_EXTEND", parentId, "SUCCESS",
-                "续假通过，原申请期限延长至 " + childRev.getEndTime().toLocalDate()
-                        + " " + slotLabel(childRev.getPeriodSlot()));
+                "续假通过，原申请期限由 " + parentRev.getEndTime() + "（" + parentRev.getDurationDays()
+                        + " 天）延长至 " + newEnd + "（" + extendedDays + " 天）");
     }
 
     /** 定时任务调用：把已开始且尚未结束的已批准申请置为「休假中」。 */
@@ -760,6 +854,38 @@ public class LeaveService {
                     .eq(LeaveRequest::getId, id)
                     .eq(LeaveRequest::getStatus, "APPROVED")
                     .set(LeaveRequest::getStatus, "ON_LEAVE"));
+        }
+        return changed;
+    }
+
+    /**
+     * 定时任务调用：不离校申请（off_campus=NO）无需办理销假，假期结束后由系统自动办结为
+     * COMPLETED，避免这类单永久滞留、被逾期/提醒列表错误收录。
+     */
+    @Transactional
+    public int autoFinishNoOffCampus(int limit) {
+        List<Long> ids = requestMapper.selectAutoFinishable(now(), Math.max(1, limit));
+        int changed = 0;
+        for (Long id : ids) {
+            LeaveRequest req = requestMapper.selectById(id);
+            if (req == null) {
+                continue;
+            }
+            LeaveRequestRevision rev = revisionOf(req);
+            if (rev == null || !OFF_CAMPUS_NO.equals(rev.getOffCampus())) {
+                continue;
+            }
+            int rows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                    .eq(LeaveRequest::getId, id)
+                    .in(LeaveRequest::getStatus, List.of("APPROVED", "ON_LEAVE"))
+                    .set(LeaveRequest::getStatus, "COMPLETED"));
+            if (rows > 0) {
+                changed += rows;
+                audit(null, "LEAVE_AUTO_FINISH", id, "SUCCESS", "不离校申请假期结束，系统自动办结");
+                notificationService.notify(req.getStudentId(), "LEAVE_AUTO_FINISH", "申请已办结",
+                        "单号 " + req.getRequestNo() + " 假期已结束，无需销假，系统已自动办结",
+                        "LEAVE_REQUEST", id, "LEAVE_AUTO_FINISH:" + id);
+            }
         }
         return changed;
     }
@@ -781,6 +907,7 @@ public class LeaveService {
         if (rev == null || !rev.getStartTime().isAfter(now())) {
             throw new BusinessException(409, "请假已开始，不能撤销");
         }
+        assertNoPendingRenewal(req);
         int rows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
                 .eq(LeaveRequest::getId, req.getId())
                 .in(LeaveRequest::getStatus, List.of("PENDING", "APPROVED"))
@@ -788,6 +915,11 @@ public class LeaveService {
         if (rows == 0) {
             throw new BusinessException(409, "申请状态已变更，请刷新后重试");
         }
+        // 撤销后本轮剩余节点一并关闭，并清空当前节点指针
+        cancelOpenSteps(req.getId(), req.getCurrentRoundNo());
+        requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getId, req.getId())
+                .set(LeaveRequest::getCurrentStepNo, null));
         audit(me, "LEAVE_REVOKE", req.getId(), "SUCCESS", "开始前撤销");
         notificationService.notify(req.getStudentId(), "LEAVE_REVOKE", "申请已撤销",
                 "单号 " + req.getRequestNo() + " 已在开始前撤销", "LEAVE_REQUEST", req.getId(),
@@ -802,19 +934,23 @@ public class LeaveService {
             throw new BusinessException(403, "仅管理员可归档");
         }
         LeaveRequest req = mustGet(requestId);
-        if (!List.of("COMPLETED", "REJECTED").contains(req.getStatus())) {
-            throw new BusinessException(409, "仅已销假或已驳回申请可归档");
+        // REFERRED（>6 周转休学）也必须有出口：线下办理完成后由管理员登记结果并归档，否则永久挂起
+        if (!List.of("COMPLETED", "REJECTED", "REFERRED").contains(req.getStatus())) {
+            throw new BusinessException(409, "仅已销假、已驳回或已转介的申请可归档");
         }
         int rows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
                 .eq(LeaveRequest::getId, req.getId())
-                .in(LeaveRequest::getStatus, List.of("COMPLETED", "REJECTED"))
+                .in(LeaveRequest::getStatus, List.of("COMPLETED", "REJECTED", "REFERRED"))
                 .set(LeaveRequest::getStatus, "ARCHIVED")
                 .set(LeaveRequest::getArchivedAt, now())
                 .set(LeaveRequest::getArchivedBy, me.getId()));
         if (rows == 0) {
             throw new BusinessException(409, "申请状态已变更，请刷新后重试");
         }
-        audit(me, "LEAVE_ARCHIVE", req.getId(), "SUCCESS", "已销假/已驳回申请归档");
+        // 归档后旧轮次残留的未处理节点一并关闭，避免 steps 接口长期显示“未处理”
+        cancelOpenSteps(req.getId(), req.getCurrentRoundNo());
+        audit(me, "LEAVE_ARCHIVE", req.getId(), "SUCCESS",
+                "REFERRED".equals(req.getStatus()) ? "转介结果已线下登记，申请归档" : "已销假/已驳回申请归档");
         notificationService.notify(req.getStudentId(), "LEAVE_ARCHIVE", "申请已归档",
                 "单号 " + req.getRequestNo() + " 已完成归档，可只读查询", "LEAVE_REQUEST", req.getId(),
                 "LEAVE_ARCHIVE:" + req.getId());
@@ -840,6 +976,7 @@ public class LeaveService {
         if (OFF_CAMPUS_NO.equals(rev.getOffCampus())) {
             throw new BusinessException(409, "本次请假未离校，无需办理销假");
         }
+        assertNoPendingRenewal(req);
         LocalDateTime reported = dto.getActualReturnTime();
         if (reported.isBefore(rev.getStartTime())) {
             throw new BusinessException("返校时间不能早于请假开始时间");
@@ -874,6 +1011,85 @@ public class LeaveService {
         Map<String, Object> data = new HashMap<>();
         data.put("returnRecordId", record.getId());
         data.put("status", record.getStatus());
+        return data;
+    }
+
+    /**
+     * 教师代登记返校：本班辅导员或管理员为授权范围内申请直接登记实际返校并完成销假。
+     *
+     * <p>需求 UC-08 允许"申请人或被明确授权的教师"登记返校。生病、失联或不便操作手机的学生
+     * 由辅导员代为登记，一步落库为 COMPLETED，并记录代登记人与审计，便于追溯是谁替学生办的。
+     */
+    @Transactional
+    public Map<String, Object> checkInOnBehalf(LoginUser login, Long requestId, CheckInDto dto) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        LeaveRequestRevision rev = revisionOf(req);
+        if (rev == null) {
+            throw new BusinessException(409, "申请版本缺失，无法登记返校");
+        }
+        boolean admin = scopeService.hasRole(me.getId(), "ADMIN");
+        boolean counselor = scopeService.isCounselorOf(me.getId(), rev.getClassIdSnapshot());
+        if (!admin && !counselor) {
+            throw new BusinessException(403, "仅本班辅导员或管理员可代登记返校");
+        }
+        if (!List.of("APPROVED", "ON_LEAVE").contains(req.getStatus())) {
+            throw new BusinessException(409, "当前状态不可登记返校");
+        }
+        if (OFF_CAMPUS_NO.equals(rev.getOffCampus())) {
+            throw new BusinessException(409, "本次请假未离校，无需办理销假");
+        }
+        assertNoPendingRenewal(req);
+        LocalDateTime reported = dto.getActualReturnTime();
+        if (reported == null) {
+            throw new BusinessException("请填写实际返校时间");
+        }
+        if (reported.isBefore(rev.getStartTime())) {
+            throw new BusinessException("返校时间不能早于请假开始时间");
+        }
+        if (reported.isAfter(now())) {
+            throw new BusinessException("返校时间不能晚于当前时间");
+        }
+        if (recordOf(req.getId()) != null) {
+            throw new BusinessException(409, "该申请已存在销假记录，请勿重复登记");
+        }
+
+        ReturnRecord record = new ReturnRecord();
+        record.setRequestId(req.getId());
+        record.setStatus("COMPLETED");
+        record.setVerificationMode("COUNSELOR_ON_BEHALF");
+        record.setStudentReportedReturnTime(reported);
+        record.setActualReturnTime(reported);
+        record.setVerificationResult("RETURNED");
+        record.setCounselorId(me.getId());
+        record.setCounselorVerifiedAt(now());
+        record.setCounselorNote(dto.getNote());
+        record.setCreatedBy(me.getId());
+        record.setVersion(1L);
+        try {
+            recordMapper.insert(record);
+        } catch (DuplicateKeyException e) {
+            throw new BusinessException(409, "该申请已存在销假记录，请勿重复登记");
+        }
+        int rows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getId, req.getId())
+                .in(LeaveRequest::getStatus, List.of("APPROVED", "ON_LEAVE"))
+                .set(LeaveRequest::getStatus, "COMPLETED"));
+        if (rows == 0) {
+            throw new BusinessException(409, "申请状态已变更，请刷新后重试");
+        }
+        appendEvent(record, "COUNSELOR_ON_BEHALF", me, "RETURNED", reported, dto.getNote());
+        appendEvent(record, "RETURN_COMPLETED", me, "RETURNED", reported, null);
+        audit(me, "CHECKIN_ON_BEHALF", req.getId(), "SUCCESS",
+                "由 " + me.getRealName() + " 代学生登记返校并完成销假");
+        notificationService.notify(req.getStudentId(), "CHECKIN_COMPLETED", "销假已完成（教师代登记）",
+                "单号 " + req.getRequestNo() + "：辅导员已代你登记返校，销假完成",
+                "LEAVE_REQUEST", req.getId(), "CHECKIN_ON_BEHALF:" + req.getId());
+
+        Map<String, Object> data = new HashMap<>();
+        data.put("returnRecordId", record.getId());
+        data.put("status", record.getStatus());
+        data.put("requestStatus", "COMPLETED");
         return data;
     }
 
@@ -1150,18 +1366,31 @@ public class LeaveService {
 
     // ===================== 内部：路由与视图 =====================
 
+    /** 不足半天的时长下限（天）；落库约束同样为 0.5。 */
+    private static final double MIN_DAYS = 0.5;
+    /** 一天的分钟数：跨度满 24:00:00 即按自然日计，不再算半天。 */
+    private static final int MINUTES_PER_DAY = 24 * 60;
+
     /** 自然日含首尾：同日为 1 天，周末与法定节假日不扣除。 */
     private int naturalDays(LocalDateTime start, LocalDateTime end) {
         return (int) (ChronoUnit.DAYS.between(start.toLocalDate(), end.toLocalDate()) + 1);
     }
 
     /**
-     * 有效请假时长：全天按自然日（含首尾）；单日单时段按 0.5 天。
+     * 有效请假时长（已确认口径，2026-12-11）：
+     * <ul>
+     *   <li>时间跨度 &lt; 24 小时：计 0.5 天；</li>
+     *   <li>正好 24:00:00 及 ≥24 小时：按自然日含首尾计算，不按 24h 倍数向上取整。</li>
+     * </ul>
+     * {@code periodSlot} 仅保留为旧单据兼容字段，不再参与半天判定。
      * 审批链档位、时长统计、末级休学判定统一使用这一口径，避免前端/统计各自折算。
      */
     private double effectiveDays(LocalDateTime start, LocalDateTime end, String periodSlot) {
-        boolean halfDay = periodSlot != null && !periodSlot.isBlank();
-        return halfDay ? 0.5 : naturalDays(start, end);
+        Duration span = Duration.between(start, end);
+        if (span.toMinutes() < MINUTES_PER_DAY) {
+            return MIN_DAYS;
+        }
+        return naturalDays(start, end);
     }
 
     /** 校验班次合法；非空班次必须是单日单时段（起止同日），空值归一为 null 表示全天。 */
@@ -1191,12 +1420,8 @@ public class LeaveService {
             dto.setDestination(null);
             return;
         }
-        if (dto.getDepartureTime() == null || dto.getPlannedReturnTime() == null) {
-            throw new BusinessException("离校时必须填写离校时间和返校时间");
-        }
-        if (dto.getPlannedReturnTime().isBefore(dto.getDepartureTime())) {
-            throw new BusinessException("返校时间不能早于离校时间");
-        }
+        // 业务口径：离校/返校时刻与请假起止本就一致，离校时间与计划返校时间由服务端按起止时间兜底，
+        // 不再要求前端单独填报；这里只校验外出地点。
         if (dto.getDestination() == null || dto.getDestination().isBlank()) {
             throw new BusinessException("离校时必须填写外出地点");
         }
@@ -1204,8 +1429,14 @@ public class LeaveService {
 
     private void applyOffCampus(LeaveRequestRevision rev, LeaveRequestDto dto) {
         rev.setOffCampus(dto.getOffCampus());
-        rev.setDepartureTime(dto.getDepartureTime());
-        rev.setPlannedReturnTime(dto.getPlannedReturnTime());
+        if (OFF_CAMPUS_YES.equals(dto.getOffCampus())) {
+            // 离校时刻 = 请假开始，计划返校时刻 = 请假结束（合并口径，避免学生重复填写）。
+            rev.setDepartureTime(rev.getStartTime());
+            rev.setPlannedReturnTime(rev.getEndTime());
+        } else {
+            rev.setDepartureTime(null);
+            rev.setPlannedReturnTime(null);
+        }
         rev.setDestination(dto.getDestination());
     }
 
@@ -1491,31 +1722,74 @@ public class LeaveService {
         }
 
         List<Map<String, Object>> out = new ArrayList<>(list.size());
+        Set<Long> reasonAllowed = reasonVisibleRequestIds(list, revisions, me);
         for (LeaveRequest req : list) {
             ApprovalStep current = openSteps.get(req.getId() + ":" + req.getCurrentRoundNo()
                     + ":" + req.getCurrentStepNo());
             out.add(viewOf(req, revisions.get(req.getId()), me, current,
-                    rejectComments.get(req.getId())));
+                    rejectComments.get(req.getId()), reasonAllowed.contains(req.getId())));
         }
         return out;
     }
 
+    /**
+     * 批量计算「哪些申请的原因对该用户可见」。
+     *
+     * <p>规则：本人可见；或当前轮次中存在一个节点，该用户可处理（角色 + 数据范围 + 指定审批人）
+     * 且规则 {@code visible_reason=1}。辅导员身份本身不再自动获得原因授权——只有轮到自己审批、
+     * 且该级规则允许看原因时才可见，符合"原因按规则授权、最小权限"的要求。
+     *
+     * <p>已处理的节点同样计入：审批人处理完该单后仍可回看自己依据过的原因。
+     */
+    private Set<Long> reasonVisibleRequestIds(List<LeaveRequest> list,
+                                              Map<Long, LeaveRequestRevision> revisions,
+                                              SysUser me) {
+        Set<Long> allowed = new HashSet<>();
+        if (list.isEmpty()) {
+            return allowed;
+        }
+        Map<Long, Integer> roundOf = new HashMap<>();
+        for (LeaveRequest req : list) {
+            if (req.getStudentId().equals(me.getId())) {
+                allowed.add(req.getId()); // 本人永远可见自己的原因
+            }
+            if (req.getCurrentRoundNo() != null) {
+                roundOf.put(req.getId(), req.getCurrentRoundNo());
+            }
+        }
+        if (roundOf.isEmpty()) {
+            return allowed;
+        }
+        List<ApprovalStep> steps = stepMapper.selectList(new LambdaQueryWrapper<ApprovalStep>()
+                .in(ApprovalStep::getRequestId, roundOf.keySet())
+                .eq(ApprovalStep::getVisibleReason, 1));
+        for (ApprovalStep step : steps) {
+            Integer round = roundOf.get(step.getRequestId());
+            if (round == null || !round.equals(step.getRoundNo())) {
+                continue; // 只认当前轮次，历史轮次不构成授权
+            }
+            LeaveRequestRevision rev = revisions.get(step.getRequestId());
+            if (rev == null) {
+                continue;
+            }
+            if (scopeService.canHandleStep(me.getId(), step.getApproverRoleCodeSnapshot(),
+                    step.getAssignedUserId(), rev.getClassIdSnapshot(), rev.getCollegeIdSnapshot())) {
+                allowed.add(step.getRequestId());
+            }
+        }
+        return allowed;
+    }
+
     private Map<String, Object> viewOf(LeaveRequest req, LeaveRequestRevision rev, SysUser me) {
-        return viewOf(req, rev, me, currentStepOf(req), lastRejectComment(req.getId()));
+        boolean reasonAllowed = reasonVisibleRequestIds(List.of(req),
+                rev == null ? Map.of() : Map.of(req.getId(), rev), me).contains(req.getId());
+        return viewOf(req, rev, me, currentStepOf(req), lastRejectComment(req.getId()), reasonAllowed);
     }
 
     private Map<String, Object> viewOf(LeaveRequest req, LeaveRequestRevision rev, SysUser me,
-                                       ApprovalStep current, String rejectComment) {
+                                       ApprovalStep current, String rejectComment, boolean reasonVisible) {
         boolean own = req.getStudentId().equals(me.getId());
         Long classId = rev == null ? null : rev.getClassIdSnapshot();
-        // 原因可见性只由“本人 / 本班辅导员 / 当前节点且该节点允许看原因”三种身份决定，
-        // 不借用其他层级节点的 visible_reason 标记。
-        boolean counselorOfClass = !own && scopeService.isCounselorOf(me.getId(), classId);
-        boolean handlerOfStep = !own && current != null && Integer.valueOf(1).equals(current.getVisibleReason())
-                && scopeService.canHandleStep(me.getId(), current.getApproverRoleCodeSnapshot(),
-                        current.getAssignedUserId(), classId,
-                        rev == null ? null : rev.getCollegeIdSnapshot());
-        boolean reasonVisible = own || counselorOfClass || handlerOfStep;
         Map<String, Object> m = new HashMap<>();
         m.put("id", req.getId());
         m.put("requestNo", req.getRequestNo());
@@ -1639,8 +1913,49 @@ public class LeaveService {
         return out;
     }
 
+    /**
+     * 校验本人已有生效申请与新时段不重叠。
+     *
+     * <p>只把 PENDING / APPROVED / ON_LEAVE 视为占用：已驳回、已撤销、已归档、已销假的单
+     * 不再占用时间。返回 409 并带上冲突单号，便于学生自己判断该改哪一段。
+     */
+    private void assertNoOverlap(SysUser me, LocalDateTime start, LocalDateTime end) {
+        List<LeaveRequest> active = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getStudentId, me.getId())
+                .in(LeaveRequest::getStatus, List.of("PENDING", "APPROVED", "ON_LEAVE")));
+        for (LeaveRequest other : active) {
+            LeaveRequestRevision otherRev = revisionOf(other);
+            if (otherRev == null || otherRev.getStartTime() == null || otherRev.getEndTime() == null) {
+                continue;
+            }
+            if (start.isBefore(otherRev.getEndTime()) && end.isAfter(otherRev.getStartTime())) {
+                throw new BusinessException(409,
+                        "与已有申请 " + other.getRequestNo() + " 的请假时段重叠，请先撤销或调整时间");
+            }
+        }
+    }
+
+    /**
+     * 父单存在待审批的续假时，不允许撤销/销假父单。
+     *
+     * <p>否则续假末级审批时父单已不在有效状态，extendParent 抛 409，审批人反复点“通过”
+     * 都会失败，续假永久卡在待审批。
+     */
+    private void assertNoPendingRenewal(LeaveRequest parent) {
+        long pending = requestMapper.selectCount(new LambdaQueryWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getParentRequestId, parent.getId())
+                .eq(LeaveRequest::getStatus, "PENDING"));
+        if (pending > 0) {
+            throw new BusinessException(409, "该申请存在待审批的续假，请先处理续假后再操作");
+        }
+    }
+
     private void assertCanView(SysUser me, LeaveRequest req, LeaveRequestRevision rev) {
         if (req.getStudentId().equals(me.getId())) {
+            return;
+        }
+        // 归档后仍需可查：管理员可只读查看已归档申请（原因/附件另有独立授权，不随之放开）
+        if ("ARCHIVED".equals(req.getStatus()) && scopeService.hasRole(me.getId(), "ADMIN")) {
             return;
         }
         Long classId = rev == null ? null : rev.getClassIdSnapshot();
@@ -1654,6 +1969,26 @@ public class LeaveService {
             return;
         }
         throw new BusinessException(403, "无权查看该申请");
+    }
+
+    /**
+     * 关闭某轮次里所有未处理的节点（置 CANCELLED）。
+     *
+     * <p>撤销、驳回、退回、归档、重提后调用：否则 {@code steps} 接口会一直把这些节点
+     * 当作"待处理"返回，审批人列表里也会出现已失效的待办。
+     */
+    private void cancelOpenSteps(Long requestId, Integer roundNo) {
+        if (requestId == null || roundNo == null) {
+            return;
+        }
+        ApprovalStep patch = new ApprovalStep();
+        patch.setAction("CANCELLED");
+        patch.setActedAt(now());
+        patch.setComment("流程已终止，节点自动关闭");
+        stepMapper.update(patch, new LambdaUpdateWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getRequestId, requestId)
+                .eq(ApprovalStep::getRoundNo, roundNo)
+                .isNull(ApprovalStep::getAction));
     }
 
     private SysUser requireCurrentUser(LoginUser login) {

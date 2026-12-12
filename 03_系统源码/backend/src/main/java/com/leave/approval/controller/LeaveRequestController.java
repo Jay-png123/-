@@ -41,11 +41,19 @@ public class LeaveRequestController {
         return Result.ok(leaveService.previewRoute(days == null ? 0 : days, leaveTypeId));
     }
 
-    /** 我的申请（有界分页）。 */
+    /** 我的申请状态汇总（服务端全量统计，不受分页影响）。 */
+    @GetMapping("/mine/summary")
+    public Result<Map<String, Object>> mySummary() {
+        return Result.ok(leaveService.mySummary(userContext.current()));
+    }
+
+    /** 我的申请（有界分页，支持按状态、假别服务端筛选）。 */
     @GetMapping("/mine")
     public Result<Map<String, Object>> mine(@RequestParam(required = false) Integer page,
-                                            @RequestParam(required = false) Integer pageSize) {
-        return Result.ok(leaveService.myRequests(userContext.current(), page, pageSize));
+                                            @RequestParam(required = false) Integer pageSize,
+                                            @RequestParam(required = false) String status,
+                                            @RequestParam(required = false) String typeName) {
+        return Result.ok(leaveService.myRequests(userContext.current(), page, pageSize, status, typeName));
     }
 
     /** 教师待办（有界分页）。 */
@@ -112,6 +120,13 @@ public class LeaveRequestController {
     @PostMapping("/{id}/check-in")
     public Result<Map<String, Object>> checkIn(@PathVariable Long id, @Valid @RequestBody CheckInDto dto) {
         return Result.ok(leaveService.confirmReturn(userContext.current(), id, dto));
+    }
+
+    /** 教师代登记返校：本班辅导员或管理员为授权范围内申请登记并直接完成销假。 */
+    @PostMapping("/{id}/check-in/on-behalf")
+    public Result<Map<String, Object>> checkInOnBehalf(@PathVariable Long id,
+                                                       @Valid @RequestBody CheckInDto dto) {
+        return Result.ok(leaveService.checkInOnBehalf(userContext.current(), id, dto));
     }
 
     /** 阶段二：所属班级辅导员核验。 */

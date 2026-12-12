@@ -49,6 +49,13 @@ public class AdminController {
         return Result.ok(adminService.listArchivable(userContext.current(), page, pageSize));
     }
 
+    /** 已归档列表：归档不等于删除，授权人员仍可只读查询。 */
+    @GetMapping("/archived")
+    public Result<Map<String, Object>> archived(@RequestParam(required = false) Integer page,
+                                                @RequestParam(required = false) Integer pageSize) {
+        return Result.ok(adminService.listArchived(userContext.current(), page, pageSize));
+    }
+
     @GetMapping("/audit-logs")
     public Result<Map<String, Object>> auditLogs(@RequestParam(required = false) Integer page,
                                                  @RequestParam(required = false) Integer pageSize,
@@ -165,20 +172,33 @@ public class AdminController {
 
     // ---------------- 统计与导出 ----------------
 
+    @GetMapping("/stats/org-tree")
+    public Result<Map<String, Object>> statsOrgTree() {
+        return Result.ok(statsService.orgTree(userContext.current()));
+    }
+
     @GetMapping("/stats")
     public Result<Map<String, Object>> stats(@RequestParam(required = false) String from,
-                                             @RequestParam(required = false) String to) {
-        return Result.ok(statsService.stats(userContext.current(), from, to));
+                                             @RequestParam(required = false) String to,
+                                             @RequestParam(required = false) Long collegeId,
+                                             @RequestParam(required = false) Long majorId,
+                                             @RequestParam(required = false) Long classId,
+                                             @RequestParam(required = false) String leaveType,
+                                             @RequestParam(required = false) String status) {
+        return Result.ok(statsService.stats(userContext.current(), from, to, collegeId, majorId,
+                classId, leaveType, status));
     }
 
     @GetMapping("/stats/requests")
-    public Result<Map<String, Object>> statsRequests(@RequestParam(required = false) Long classId,
+    public Result<Map<String, Object>> statsRequests(@RequestParam(required = false) Long majorId,
+                                                     @RequestParam(required = false) Long classId,
                                                      @RequestParam(required = false) Long studentId,
                                                      @RequestParam(required = false) String from,
                                                      @RequestParam(required = false) String to,
                                                      @RequestParam(required = false) Integer page,
                                                      @RequestParam(required = false) Integer size) {
-        return Result.ok(statsService.requests(userContext.current(), classId, studentId, from, to, page, size));
+        return Result.ok(statsService.requests(userContext.current(), majorId, classId, studentId,
+                from, to, page, size));
     }
 
     @GetMapping("/stats/student")
@@ -194,14 +214,11 @@ public class AdminController {
         String csv = statsService.exportCsv(userContext.current(), from, to);
         String name = URLEncoder.encode(statsService.exportFileName(from, to), StandardCharsets.UTF_8)
                 .replace("+", "%20");
-        byte[] bom = new byte[]{(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
+        // exportCsv 已带 UTF-8 BOM，这里不再重复拼接，避免 Excel 首格出现乱码字符
         byte[] body = csv.getBytes(StandardCharsets.UTF_8);
-        byte[] merged = new byte[bom.length + body.length];
-        System.arraycopy(bom, 0, merged, 0, bom.length);
-        System.arraycopy(body, 0, merged, bom.length, body.length);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename*=UTF-8''" + name)
-                .contentType(MediaType.parseMediaType("text/tab-separated-values; charset=utf-8"))
-                .body(new ByteArrayResource(merged));
+                .contentType(MediaType.parseMediaType("text/csv; charset=utf-8"))
+                .body(new ByteArrayResource(body));
     }
 }

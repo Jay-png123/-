@@ -47,7 +47,8 @@ public class CheckInReminderJob {
     @Transactional
     public void scan() {
         LocalDateTime now = LocalDateTime.now(clock);
-        LocalDateTime threshold = now.minusDays(3);
+        // 三日按自然日：结束日期 + 3 天的当天 00:00 起算，而不是精确 72 小时
+        LocalDateTime threshold = now.toLocalDate().minusDays(3).atStartOfDay();
         try {
             List<Map<String, Object>> due = reminderMapper.selectDue(threshold, threshold);
             for (Map<String, Object> row : due) {
@@ -66,11 +67,22 @@ public class CheckInReminderJob {
                 LocalDateTime dueAt = (confirmedAt == null ? endTime : confirmedAt).plusDays(3);
                 List<Long> counselors = classScopeMapper.selectCounselorIdsByClass(classId);
                 for (Long counselorId : counselors) {
+                    // sequence_no 之前恒为 1，唯一键导致一次提醒后永不再次提醒。
+                    // 现在按“申请+接收人+类型”递增，并限制每天最多一次、最多 3 次，避免刷屏。
+                    String type = "RETURN_CHECKIN_OVERDUE";
+                    int seq = reminderMapper.selectMaxSequenceNo(requestId, counselorId, type) + 1;
+                    if (seq > 3) {
+                        continue;
+                    }
+                    LocalDateTime lastSent = reminderMapper.selectLastSentAt(requestId, counselorId, type);
+                    if (lastSent != null && now.isBefore(lastSent.plusDays(1))) {
+                        continue;
+                    }
                     ReturnReminder reminder = new ReturnReminder();
                     reminder.setRequestId(requestId);
                     reminder.setRecipientId(counselorId);
-                    reminder.setReminderType("RETURN_CHECKIN_OVERDUE");
-                    reminder.setSequenceNo(1);
+                    reminder.setReminderType(type);
+                    reminder.setSequenceNo(seq);
                     reminder.setDueAt(dueAt);
                     reminder.setDeliveryStatus("SENT");
                     reminder.setAttemptCount(1);

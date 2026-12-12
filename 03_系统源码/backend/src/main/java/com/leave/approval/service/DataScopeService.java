@@ -39,7 +39,14 @@ public class DataScopeService {
     private static final Set<String> CLASS_SCOPED_ROLES = Set.of("COUNSELOR");
     /** 按学院授权的角色。 */
     private static final Set<String> COLLEGE_SCOPED_ROLES =
-            Set.of("COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE", "ADMIN");
+            Set.of("COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE", "ADMIN", "ATTENDANCE");
+    /**
+     * 组织级职能岗：岗位面向全院而不是某一班，其直接班级范围隐含"该班所属学院"。
+     *
+     * <p>考勤岗按单班授权没有业务意义（考勤关注的是全院出勤面），因此把考勤岗的直接班级
+     * 解释为其所属学院；辅导员不在此列，其可见范围仍然严格等于所带班级。
+     */
+    private static final Set<String> ORG_WIDE_ROLES = Set.of("ATTENDANCE");
 
     private final SysUserRoleMapper userRoleMapper;
     private final SysRoleMapper roleMapper;
@@ -152,6 +159,83 @@ public class DataScopeService {
         return ids;
     }
 
+    /**
+     * 生效学院集合 = 显式学院范围 ∪（组织级职能岗直接班级所属的学院）。
+     *
+     * <p>这是全系统唯一的"可见学院"口径，名册、考勤、学院汇总都从这里取，
+     * 避免各服务各算一套导致同一账号在不同页面看到的范围不一致。
+     */
+    public Set<Long> effectiveCollegeIds(Long userId) {
+        Set<Long> ids = new LinkedHashSet<>(collegeIds(userId));
+        if (roleCodes(userId).stream().anyMatch(ORG_WIDE_ROLES::contains)) {
+            for (Long classId : classIds(userId)) {
+                OrgClass org = classMapper.selectById(classId);
+                if (org != null && org.getCollegeId() != null) {
+                    ids.add(org.getCollegeId());
+                }
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * 可见班级集合 = 直接班级范围 ∪ 生效学院下的全部启用班级。
+     *
+     * <p>与旧的 {@link #classIds(Long)} 区别在于：学院授权（如学院领导、院长、考勤岗）
+     * 会展开到学院内全部班级；辅导员只有直接班级范围，不会因为所在学院而扩大。
+     */
+    public Set<Long> visibleClassIds(Long userId) {
+        Set<Long> ids = new LinkedHashSet<>(classIds(userId));
+        for (Long collegeId : effectiveCollegeIds(userId)) {
+            for (OrgClass c : classMapper.selectList(new LambdaQueryWrapper<OrgClass>()
+                    .eq(OrgClass::getCollegeId, collegeId)
+                    .eq(OrgClass::getEnabled, 1))) {
+                ids.add(c.getId());
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * 可见粒度：ALL（全校）/ COLLEGE（学院级）/ CLASS（班级级）。
+     *
+     * <p>用于页面上明确告诉用户"你能看到哪一层"，也是下钻层级的上限：
+     * 班级级岗位只能下钻到本班，学院级岗位可下钻到专业，全校级岗位可下钻到学生个人。
+     */
+    public String scopeLevel(Long userId) {
+        Set<String> codes = roleCodes(userId);
+        if (codes.contains("ADMIN")) {
+            return "ALL";
+        }
+        if (codes.stream().anyMatch(ORG_WIDE_ROLES::contains)
+                || codes.stream().anyMatch(COLLEGE_SCOPED_ROLES::contains)) {
+            return "COLLEGE";
+        }
+        if (codes.contains("COUNSELOR") || codes.contains("TEACHER")) {
+            return "CLASS";
+        }
+        return "CLASS";
+    }
+
+    /**
+     * 可下钻的最细层级：STUDENT（可看到学生个人）/ MAJOR（可看到专业）/ CLASS（仅本班）。
+     *
+     * <p>与 {@link #scopeLevel(Long)} 是两件事：scopeLevel 决定"能看到哪些组织范围的数据"，
+     * viewLevel 决定"在范围内能下钻到多细"。辅导员只到班级，学院领导可到专业，
+     * 院长 / 党政联席会 / 管理员与考勤岗可到学生个人——这就是同一范围内岗位之间的信息粒度差异。
+     */
+    public String viewLevel(Long userId) {
+        Set<String> codes = roleCodes(userId);
+        if (codes.contains("ADMIN") || codes.contains("DEAN") || codes.contains("PARTY_COMMITTEE")
+                || codes.contains("ATTENDANCE")) {
+            return "STUDENT";
+        }
+        if (codes.contains("COLLEGE_LEADER")) {
+            return "MAJOR";
+        }
+        return "CLASS";
+    }
+
     /** 当前生效的楼栋范围（查寝人员）。 */
     public Set<String> buildingsOf(Long userId) {
         List<RoleGrant> grants = activeGrants(userId);
@@ -185,7 +269,7 @@ public class DataScopeService {
         user.setRoleCode(codes.isEmpty() ? null : codes.iterator().next());
         Long classId = primaryClassId(user.getId());
         user.setClassId(classId);
-        Set<Long> colleges = collegeIds(user.getId());
+        Set<Long> colleges = effectiveCollegeIds(user.getId());
         Long collegeId = colleges.isEmpty() ? null : colleges.iterator().next();
         if (collegeId == null && classId != null) {
             OrgClass org = classMapper.selectById(classId);
@@ -213,7 +297,7 @@ public class DataScopeService {
             return classId != null && classIds(userId).contains(classId);
         }
         if (COLLEGE_SCOPED_ROLES.contains(requiredRoleCode)) {
-            return collegeId != null && collegeIds(userId).contains(collegeId);
+            return collegeId != null && effectiveCollegeIds(userId).contains(collegeId);
         }
         return false;
     }

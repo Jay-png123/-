@@ -64,17 +64,30 @@ public class AdminService {
         return new int[]{page, size};
     }
 
-    /** 待归档：已销假（COMPLETED）或已驳回（REJECTED）的申请，按更新时间倒序。 */
+    /**
+     * 待归档：已销假（COMPLETED）、已驳回（REJECTED）或已转介（REFERRED）的申请，按更新时间倒序。
+     * REFERRED 必须先有归档出口，否则超过 6 周的单会永久挂起。
+     */
     public Map<String, Object> listArchivable(LoginUser login, Integer pageParam, Integer sizeParam) {
+        return listByStatuses(login, pageParam, sizeParam, List.of("COMPLETED", "REJECTED", "REFERRED"));
+    }
+
+    /** 已归档：归档后仍可只读查询（需求 UC-09 要求授权人员仍能查到）。 */
+    public Map<String, Object> listArchived(LoginUser login, Integer pageParam, Integer sizeParam) {
+        return listByStatuses(login, pageParam, sizeParam, List.of("ARCHIVED"));
+    }
+
+    private Map<String, Object> listByStatuses(LoginUser login, Integer pageParam, Integer sizeParam,
+                                               List<String> statuses) {
         requireAdmin(login);
         int[] ps = pageArgs(pageParam, sizeParam);
         int page = ps[0], size = ps[1];
         long offset = (long) (page - 1) * size;
 
         long total = requestMapper.selectCount(new LambdaQueryWrapper<LeaveRequest>()
-                .in(LeaveRequest::getStatus, List.of("COMPLETED", "REJECTED")));
+                .in(LeaveRequest::getStatus, statuses));
         List<LeaveRequest> rows = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
-                .in(LeaveRequest::getStatus, List.of("COMPLETED", "REJECTED"))
+                .in(LeaveRequest::getStatus, statuses)
                 .orderByDesc(LeaveRequest::getUpdatedAt)
                 .orderByDesc(LeaveRequest::getId)
                 .last("limit " + size + " offset " + offset));

@@ -3,7 +3,7 @@ package com.leave.approval.controller;
 import com.leave.approval.common.Result;
 import com.leave.approval.security.UserContext;
 import com.leave.approval.service.AttachmentService;
-import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -60,7 +60,7 @@ public class AttachmentController {
     }
 
     private ResponseEntity<Resource> fileResponse(AttachmentService.Download download, String disposition) {
-        Resource resource = new FileSystemResource(download.path());
+        Resource resource = new ByteArrayResource(download.content());
         String fileName = URLEncoder.encode(download.fileName(), StandardCharsets.UTF_8)
                 .replace("+", "%20");
         String mime = download.mime() == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : download.mime();
@@ -69,6 +69,7 @@ public class AttachmentController {
                         disposition + "; filename*=UTF-8''" + fileName)
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .contentLength(download.content().length)
                 .contentType(MediaType.parseMediaType(mime))
                 .body(resource);
     }

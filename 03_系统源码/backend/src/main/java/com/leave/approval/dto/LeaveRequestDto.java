@@ -27,10 +27,10 @@ public class LeaveRequestDto {
     @NotBlank(message = "请选择是否离校")
     private String offCampus;
 
-    /** 离校时间；仅 offCampus=YES 时必填。 */
+    /** 离校时间：兼容保留字段；业务口径与请假开始时间一致，服务端按 startTime 兜底，前端无需填报。 */
     private LocalDateTime departureTime;
 
-    /** 返校时间；仅 offCampus=YES 时必填。 */
+    /** 计划返校时间：兼容保留字段；业务口径与请假结束时间一致，服务端按 endTime 兜底，前端无需填报。 */
     private LocalDateTime plannedReturnTime;
 
     /** 外出地点/去向；仅 offCampus=YES 时必填。 */

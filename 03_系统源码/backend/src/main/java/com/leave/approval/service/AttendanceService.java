@@ -43,11 +43,13 @@ public class AttendanceService {
     private final OrgMajorMapper majorMapper;
     private final ScopeMapper scopeMapper;
     private final Clock clock;
+    private final AuditService auditService;
 
     public AttendanceService(AttendanceMapper attendanceMapper, SysUserMapper userMapper,
                              DataScopeService scopeService, ScopeService scopeServiceBoard,
                              OrgClassMapper classMapper, OrgCollegeMapper collegeMapper,
-                             OrgMajorMapper majorMapper, ScopeMapper scopeMapper, Clock clock) {
+                             OrgMajorMapper majorMapper, ScopeMapper scopeMapper, Clock clock,
+                             AuditService auditService) {
         this.attendanceMapper = attendanceMapper;
         this.userMapper = userMapper;
         this.scopeService = scopeService;
@@ -57,20 +59,28 @@ public class AttendanceService {
         this.majorMapper = majorMapper;
         this.scopeMapper = scopeMapper;
         this.clock = clock;
+        this.auditService = auditService;
     }
 
-    /** 筛选条件：可见范围内出现过的专业、年级。 */
+    /** 筛选条件：可见范围内出现过的学院、专业、年级。 */
     public Map<String, Object> filters(LoginUser login) {
         SysUser me = requireAttendance(login);
         List<OrgClass> classes = visibleClasses(me);
 
         Map<Long, OrgMajor> majors = new LinkedHashMap<>();
+        Map<Long, OrgCollege> colleges = new LinkedHashMap<>();
         Set<String> grades = new LinkedHashSet<>();
         for (OrgClass c : classes) {
             if (c.getMajorId() != null) {
                 OrgMajor major = majorMapper.selectById(c.getMajorId());
                 if (major != null) {
                     majors.putIfAbsent(major.getId(), major);
+                }
+            }
+            if (c.getCollegeId() != null) {
+                OrgCollege college = collegeMapper.selectById(c.getCollegeId());
+                if (college != null) {
+                    colleges.putIfAbsent(college.getId(), college);
                 }
             }
             if (c.getGrade() != null && !c.getGrade().isBlank()) {
@@ -84,18 +94,29 @@ public class AttendanceService {
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("majorId", m.getId());
             item.put("name", m.getName());
+            item.put("collegeId", m.getCollegeId());
             item.put("collegeName", college == null ? null : college.getName());
             majorItems.add(item);
+        }
+
+        List<Map<String, Object>> collegeItems = new ArrayList<>();
+        for (OrgCollege c : colleges.values()) {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("collegeId", c.getId());
+            item.put("name", c.getName());
+            collegeItems.add(item);
         }
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("majors", majorItems);
         data.put("grades", new ArrayList<>(grades));
+        data.put("colleges", collegeItems);
         return data;
     }
 
-    /** 班级总览：在册人数、当日在假、待审批；支持专业/年级/关键字过滤。 */
-    public Map<String, Object> classes(LoginUser login, Long majorId, String grade, String keyword, String dateStr) {
+    /** 班级总览：在册人数、当日在假、待审批；支持学院/专业/年级/关键字过滤。 */
+    public Map<String, Object> classes(LoginUser login, Long collegeId, Long majorId, String grade,
+                                       String keyword, String dateStr) {
         SysUser me = requireAttendance(login);
         LocalDate date = parseDate(dateStr);
         LocalDateTime dayStart = date.atStartOfDay();
@@ -106,6 +127,7 @@ public class AttendanceService {
 
         List<OrgClass> filtered = new ArrayList<>();
         for (OrgClass c : classes) {
+            if (collegeId != null && !collegeId.equals(c.getCollegeId())) continue;
             if (majorId != null && !majorId.equals(c.getMajorId())) continue;
             if (grade != null && !grade.isBlank() && !grade.equals(c.getGrade())) continue;
             if (!kw.isEmpty() && !contains(c.getName(), kw)) continue;
@@ -208,6 +230,8 @@ public class AttendanceService {
         }
         SysUser enriched = scopeService.enrich(me);
         if (!scopeService.hasRole(me.getId(), "ATTENDANCE")) {
+            auditService.denied(me, "ATTENDANCE_QUERY", "ATTENDANCE", null,
+                    "非考勤岗位访问考勤查询被拒绝", null);
             throw new BusinessException(403, "仅考勤人员可访问该查询");
         }
         return enriched;

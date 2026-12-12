@@ -1,5 +1,6 @@
 package com.leave.approval.config;
 
+import com.leave.approval.security.AttachmentCipherService;
 import com.leave.approval.security.AuthFilter;
 import com.leave.approval.security.ReasonCipherService;
 import com.leave.approval.security.TokenService;
@@ -40,6 +41,17 @@ public class SecurityConfig {
     @Bean
     public ReasonCipherService reasonCipherService(@Value("${app.reason.key-v1:}") String key) {
         return new ReasonCipherService(key);
+    }
+
+    /**
+     * 附件静态加密 Bean。未单独配置 {@code app.attachment.key-v1} 时复用原因密钥，
+     * 这样现有演示启动脚本无需新增环境变量即可满足“敏感材料加密保存”。
+     * 生产环境应使用独立密钥并接入密钥托管。
+     */
+    @Bean
+    public AttachmentCipherService attachmentCipherService(
+            @Value("${app.attachment.key-v1:${app.reason.key-v1:}}") String key) {
+        return new AttachmentCipherService(key);
     }
 
     @Value("${app.cors.allowed-origins:http://localhost:5173,http://127.0.0.1:5173}")

@@ -23,10 +23,17 @@ public interface StatsMapper {
             "AND v.college_id_snapshot IN " +
             "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
             "</if> " +
+            "<if test='classId != null'>AND v.class_id_snapshot = #{classId}</if> " +
+            "<if test='majorId != null'>" +
+            "AND v.class_id_snapshot IN (SELECT c.id FROM org_class c WHERE c.major_id = #{majorId})" +
+            "</if> " +
+            "<if test='status != null'>AND r.status = #{status}</if> " +
             "GROUP BY r.status" +
             "</script>")
     List<Map<String, Object>> countByStatus(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
-                                            @Param("collegeIds") List<Long> collegeIds);
+                                            @Param("collegeIds") List<Long> collegeIds,
+                                            @Param("classId") Long classId, @Param("majorId") Long majorId,
+                                            @Param("status") String status);
 
     @Select("<script>" +
             "SELECT v.leave_type_name_snapshot AS name, COUNT(*) AS count FROM leave_request r " +
@@ -36,17 +43,25 @@ public interface StatsMapper {
             "AND v.college_id_snapshot IN " +
             "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
             "</if> " +
+            "<if test='classId != null'>AND v.class_id_snapshot = #{classId}</if> " +
+            "<if test='majorId != null'>" +
+            "AND v.class_id_snapshot IN (SELECT c.id FROM org_class c WHERE c.major_id = #{majorId})" +
+            "</if> " +
+            "<if test='status != null'>AND r.status = #{status}</if> " +
             "GROUP BY v.leave_type_name_snapshot ORDER BY count DESC" +
             "</script>")
     List<Map<String, Object>> countByType(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
-                                          @Param("collegeIds") List<Long> collegeIds);
+                                          @Param("collegeIds") List<Long> collegeIds,
+                                          @Param("classId") Long classId, @Param("majorId") Long majorId,
+                                          @Param("status") String status);
 
     /**
      * 班级分布：锚点用 class_id_snapshot（不按名称，避免重名/改名错位），
      * 同时返回班级名快照；top N 之外的班级由 Service 汇总为“其他 N 个班”。
      */
     @Select("<script>" +
-            "SELECT v.class_id_snapshot AS classId, v.class_name_snapshot AS className, COUNT(*) AS count " +
+            "SELECT v.class_id_snapshot AS classId, v.class_name_snapshot AS className, " +
+            "v.class_name_snapshot AS name, COUNT(*) AS count " +
             "FROM leave_request r " +
             "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
             "WHERE r.created_at &gt;= #{from} AND r.created_at &lt; #{to} " +
@@ -54,11 +69,19 @@ public interface StatsMapper {
             "AND v.college_id_snapshot IN " +
             "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
             "</if> " +
+            "<if test='classId != null'>AND v.class_id_snapshot = #{classId}</if> " +
+            "<if test='majorId != null'>" +
+            "AND v.class_id_snapshot IN (SELECT c.id FROM org_class c WHERE c.major_id = #{majorId})" +
+            "</if> " +
+            "<if test='leaveTypeName != null'>AND v.leave_type_name_snapshot = #{leaveTypeName}</if> " +
+            "<if test='status != null'>AND r.status = #{status}</if> " +
             "AND v.class_id_snapshot IS NOT NULL " +
             "GROUP BY v.class_id_snapshot, v.class_name_snapshot ORDER BY count DESC" +
             "</script>")
     List<Map<String, Object>> countByClass(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
-                                           @Param("collegeIds") List<Long> collegeIds);
+                                           @Param("collegeIds") List<Long> collegeIds,
+                                           @Param("classId") Long classId, @Param("majorId") Long majorId,
+                                           @Param("leaveTypeName") String leaveTypeName, @Param("status") String status);
 
     /** 统计明细：按班级/学生筛选的申请记录（履职字段，不含原因/去向/附件）。 */
     @Select("<script>" +
@@ -75,12 +98,16 @@ public interface StatsMapper {
             "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
             "</if> " +
             "<if test='classId != null'>AND v.class_id_snapshot = #{classId}</if> " +
+            "<if test='majorId != null'>" +
+            "AND v.class_id_snapshot IN (SELECT c.id FROM org_class c WHERE c.major_id = #{majorId})" +
+            "</if> " +
             "<if test='studentId != null'>AND r.student_id = #{studentId}</if> " +
             "ORDER BY r.created_at DESC LIMIT #{limit} OFFSET #{offset}" +
             "</script>")
     List<Map<String, Object>> statsRequests(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
                                            @Param("collegeIds") List<Long> collegeIds,
-                                           @Param("classId") Long classId, @Param("studentId") Long studentId,
+                                           @Param("classId") Long classId, @Param("majorId") Long majorId,
+                                           @Param("studentId") Long studentId,
                                            @Param("limit") int limit, @Param("offset") int offset);
 
     /** 个人维度聚合：次数、总天数、假别构成、最近一次时间（不含原因/去向/附件）。 */
@@ -124,23 +151,67 @@ public interface StatsMapper {
             "<if test='collegeIds != null and collegeIds.size() > 0'>" +
             "AND v.college_id_snapshot IN " +
             "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
-            "</if>" +
+            "</if> " +
+            "<if test='classId != null'>AND v.class_id_snapshot = #{classId}</if> " +
+            "<if test='majorId != null'>" +
+            "AND v.class_id_snapshot IN (SELECT c.id FROM org_class c WHERE c.major_id = #{majorId})" +
+            "</if> " +
+            "<if test='leaveTypeName != null'>AND v.leave_type_name_snapshot = #{leaveTypeName}</if> " +
+            "<if test='status != null'>AND r.status = #{status}</if>" +
             "</script>")
     Map<String, Object> summary(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
-                                @Param("collegeIds") List<Long> collegeIds);
+                                @Param("collegeIds") List<Long> collegeIds,
+                                @Param("classId") Long classId, @Param("majorId") Long majorId,
+                                @Param("leaveTypeName") String leaveTypeName, @Param("status") String status);
 
     @Select("<script>" +
-            "SELECT DATE(r.created_at) AS day, COUNT(*) AS count FROM leave_request r " +
+            "SELECT DATE(r.created_at) AS day, COUNT(*) AS count, COALESCE(SUM(v.duration_days), 0) AS days " +
+            "FROM leave_request r " +
             "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
             "WHERE r.created_at &gt;= #{from} AND r.created_at &lt; #{to} " +
             "<if test='collegeIds != null and collegeIds.size() > 0'>" +
             "AND v.college_id_snapshot IN " +
             "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
             "</if> " +
+            "<if test='classId != null'>AND v.class_id_snapshot = #{classId}</if> " +
+            "<if test='majorId != null'>" +
+            "AND v.class_id_snapshot IN (SELECT c.id FROM org_class c WHERE c.major_id = #{majorId})" +
+            "</if> " +
+            "<if test='leaveTypeName != null'>AND v.leave_type_name_snapshot = #{leaveTypeName}</if> " +
+            "<if test='status != null'>AND r.status = #{status}</if> " +
             "GROUP BY DATE(r.created_at) ORDER BY day" +
             "</script>")
     List<Map<String, Object>> countByDay(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
-                                         @Param("collegeIds") List<Long> collegeIds);
+                                         @Param("collegeIds") List<Long> collegeIds,
+                                         @Param("classId") Long classId, @Param("majorId") Long majorId,
+                                         @Param("leaveTypeName") String leaveTypeName, @Param("status") String status);
+
+    /**
+     * 专业分布：revision 按 class_id_snapshot JOIN org_class 取 major_id，再 JOIN org_major 取名。
+     * 与班级分布同口径；top N 之外由 Service 汇总为“其他”。
+     */
+    @Select("<script>" +
+            "SELECT m.id AS majorId, m.name AS name, COUNT(*) AS count " +
+            "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "JOIN org_class c ON c.id = v.class_id_snapshot " +
+            "JOIN org_major m ON m.id = c.major_id " +
+            "WHERE r.created_at &gt;= #{from} AND r.created_at &lt; #{to} " +
+            "<if test='collegeIds != null and collegeIds.size() > 0'>" +
+            "AND v.college_id_snapshot IN " +
+            "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "</if> " +
+            "<if test='classId != null'>AND v.class_id_snapshot = #{classId}</if> " +
+            "<if test='majorId != null'>AND c.major_id = #{majorId}</if> " +
+            "<if test='leaveTypeName != null'>AND v.leave_type_name_snapshot = #{leaveTypeName}</if> " +
+            "<if test='status != null'>AND r.status = #{status}</if> " +
+            "AND m.id IS NOT NULL " +
+            "GROUP BY m.id, m.name ORDER BY count DESC" +
+            "</script>")
+    List<Map<String, Object>> countByMajor(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                           @Param("collegeIds") List<Long> collegeIds,
+                                           @Param("classId") Long classId, @Param("majorId") Long majorId,
+                                           @Param("leaveTypeName") String leaveTypeName, @Param("status") String status);
 
     /**
      * 在册学生数：可见学院范围内、当前生效班级归属的学生（按 STUDENT 角色去重）。

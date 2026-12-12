@@ -50,13 +50,15 @@ public class TeacherService {
     private final DataScopeService scopeService;
     private final TermCalendar termCalendar;
     private final Clock clock;
+    private final AuditService auditService;
 
     public TeacherService(CourseMapper courseMapper, StudentCourseMapper studentCourseMapper,
                           AcademicSectionMapper sectionMapper, SysUserMapper userMapper,
                           OrgClassMapper classMapper, LeaveRequestMapper requestMapper,
                           LeaveRequestRevisionMapper revisionMapper,
                           com.leave.approval.mapper.UserClassScopeMapper classScopeMapper,
-                          DataScopeService scopeService, TermCalendar termCalendar, Clock clock) {
+                          DataScopeService scopeService, TermCalendar termCalendar, Clock clock,
+                          AuditService auditService) {
         this.courseMapper = courseMapper;
         this.studentCourseMapper = studentCourseMapper;
         this.sectionMapper = sectionMapper;
@@ -68,6 +70,7 @@ public class TeacherService {
         this.scopeService = scopeService;
         this.termCalendar = termCalendar;
         this.clock = clock;
+        this.auditService = auditService;
     }
 
     private SysUser requireUser(LoginUser login) {
@@ -80,6 +83,8 @@ public class TeacherService {
 
     private void requireRole(SysUser me, String roleCode) {
         if (!scopeService.roleCodes(me.getId()).contains(roleCode)) {
+            auditService.denied(me, "TEACHER_SCHEDULE_VIEW", "COURSE", null,
+                    "非任课教师访问课程视图被拒绝", null);
             throw new BusinessException(403, "无权限访问任课教师视图");
         }
     }
@@ -317,10 +322,7 @@ public class TeacherService {
             info.put("endTime", rev.getEndTime());
             info.put("leaveDate", rev.getLeaveDate());
             info.put("periodSlot", rev.getPeriodSlot());
-            info.put("offCampus", rev.getOffCampus());
-            info.put("departureTime", rev.getDepartureTime());
-            info.put("plannedReturnTime", rev.getPlannedReturnTime());
-            info.put("destination", rev.getDestination());
+            // 任课教师只看到「状态 + 有效时间 + 假别」；去向、离校方式与请假原因不在履职字段内。
             info.put("days", rev.getDurationDays());
             info.put("status", r.getStatus());
             result.putIfAbsent(r.getStudentId(), info);

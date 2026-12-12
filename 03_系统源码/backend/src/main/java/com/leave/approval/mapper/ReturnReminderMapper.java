@@ -27,6 +27,7 @@ public interface ReturnReminderMapper extends BaseMapper<ReturnReminder> {
             "JOIN sys_user u ON u.id = req.student_id " +
             "LEFT JOIN return_record rr ON rr.request_id = req.id " +
             "WHERE req.status IN ('APPROVED', 'ON_LEAVE') " +
+            "AND v.off_campus = 'YES' " +
             "AND ( " +
             "  (rr.id IS NULL AND v.end_time <= #{overdueBefore}) " +
             "  OR (rr.id IS NOT NULL AND rr.status IN ('WAITING_COUNSELOR', 'FOLLOW_UP') " +
@@ -35,4 +36,20 @@ public interface ReturnReminderMapper extends BaseMapper<ReturnReminder> {
             ")")
     List<Map<String, Object>> selectDue(@Param("overdueBefore") LocalDateTime overdueBefore,
                                         @Param("confirmedBefore") LocalDateTime confirmedBefore);
+
+    /** 同一申请、同一接收人、同一提醒类型的已发轮次，用于递增 sequence_no。 */
+    @Select("SELECT COALESCE(MAX(sequence_no), 0) FROM return_reminder " +
+            "WHERE request_id = #{requestId} AND recipient_id = #{recipientId} " +
+            "AND reminder_type = #{reminderType}")
+    int selectMaxSequenceNo(@Param("requestId") Long requestId,
+                            @Param("recipientId") Long recipientId,
+                            @Param("reminderType") String reminderType);
+
+    /** 最近一次提醒的发送时间，用于限制提醒频率（每天最多一次）。 */
+    @Select("SELECT MAX(sent_at) FROM return_reminder " +
+            "WHERE request_id = #{requestId} AND recipient_id = #{recipientId} " +
+            "AND reminder_type = #{reminderType}")
+    LocalDateTime selectLastSentAt(@Param("requestId") Long requestId,
+                                   @Param("recipientId") Long recipientId,
+                                   @Param("reminderType") String reminderType);
 }
