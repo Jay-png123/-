@@ -526,7 +526,12 @@ public class LeaveService {
      * 退回补充后，学生修改内容并重新提交。
      *
      * <p>语义：生成新版本（revision_no + 1）与新审批轮次（round_no + 1），
-     * 按新内容重新计算时长与审批链，从第 1 级重新审批；上一轮的审批节点保留为历史。
+     * 按新内容重新计算时长与审批链。起始层级由上一轮的退回指令决定：
+     * <ul>
+     *   <li>无退回指令 → 从第 1 级重新审批（全部重审）；</li>
+     *   <li>退回到第 N 级 → 从第 N 级开始重审，第 1..N-1 级沿用上一轮结果（记为 AUTO_PASS）。</li>
+     * </ul>
+     * 上一轮的审批节点保留为历史，剩余未处理节点关闭。
      */
     @Transactional
     public void resubmit(LoginUser login, Long requestId, LeaveRequestDto dto) {
@@ -576,6 +581,8 @@ public class LeaveService {
 
         int newRevisionNo = req.getCurrentRevisionNo() == null ? 1 : req.getCurrentRevisionNo() + 1;
         int newRoundNo = req.getCurrentRoundNo() == null ? 1 : req.getCurrentRoundNo() + 1;
+        // 消费上一轮留下的退回指令：无指令则全链重审，有指令则从目标层级开始重审
+        int restartLevel = resolveRestartLevel(req, chain.tiers().size());
 
         LeaveRequestRevision rev = new LeaveRequestRevision();
         rev.setRequestId(req.getId());
@@ -615,12 +622,15 @@ public class LeaveService {
         }
 
         int stepNo = 1;
+        // 退回并指定节点：本轮从 restartLevel 级开始重审，第 1..restartLevel-1 级沿用上一轮结果。
+        // 沿用节点写成 AUTO_PASS 而非留空——留空会被当成"待处理"，
+        // 既会在审批人待办里出现幽灵节点，也会让时间线把已通过的环节显示成未办理。
         for (ApprovalRule tier : chain.tiers()) {
             ApprovalStep step = new ApprovalStep();
             step.setRequestId(req.getId());
             step.setRevisionId(rev.getId());
             step.setRoundNo(newRoundNo);
-            step.setStepNo(stepNo++);
+            step.setStepNo(stepNo);
             step.setRuleId(tier.getId());
             step.setRuleSetVersion(tier.getRuleSetVersion());
             step.setApproverRoleId(tier.getApproverRoleId());
@@ -628,7 +638,13 @@ public class LeaveService {
             step.setVisibleReason(tier.getVisibleReason());
             step.setVisibleAttachment(tier.getVisibleAttachment());
             step.setAssignedAt(now());
+            if (stepNo < restartLevel) {
+                step.setAction("AUTO_PASS");
+                step.setActedAt(now());
+                step.setComment("上一轮第 " + stepNo + " 级已审批通过，本轮沿用");
+            }
             stepMapper.insert(step);
+            stepNo++;
         }
 
         int rows = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
@@ -637,16 +653,26 @@ public class LeaveService {
                 .set(LeaveRequest::getStatus, "PENDING")
                 .set(LeaveRequest::getCurrentRevisionNo, newRevisionNo)
                 .set(LeaveRequest::getCurrentRoundNo, newRoundNo)
-                .set(LeaveRequest::getCurrentStepNo, 1));
+                .set(LeaveRequest::getCurrentStepNo, restartLevel)
+                .setSql("return_target_level = NULL"));
         if (rows == 0) {
             throw new BusinessException(409, "申请状态已变更，请刷新后重试");
         }
         // 上一轮剩余未处理节点关闭，历史轮次不留“待处理”假象
         cancelOpenSteps(req.getId(), req.getCurrentRoundNo());
+        String reuseNote = restartLevel > 1
+                ? "（第 1.." + (restartLevel - 1) + " 级沿用上一轮结果）"
+                : "";
+        String downgradeNote = (req.getReturnTargetLevel() != null && req.getReturnTargetLevel() > 0
+                && req.getReturnTargetLevel() > chain.tiers().size())
+                ? "；原退回目标第 " + req.getReturnTargetLevel() + " 级超出修改后的审批链长度，已降级为全链重审"
+                : "";
         audit(me, "LEAVE_RESUBMIT", req.getId(), "SUCCESS",
-                "第 " + newRoundNo + " 轮提交，版本 v" + newRevisionNo + "，时长 " + days + " 自然日");
+                "第 " + newRoundNo + " 轮提交，版本 v" + newRevisionNo + "，时长 " + days + " 自然日，"
+                        + "从第 " + restartLevel + " 级开始重审" + reuseNote + downgradeNote);
         notificationService.notify(me.getId(), "LEAVE_RESUBMIT", "申请已重新提交",
-                "单号 " + req.getRequestNo() + " 已从第 1 级重新审批", "LEAVE_REQUEST", req.getId(),
+                "单号 " + req.getRequestNo() + " 已从第 " + restartLevel + " 级重新审批" + reuseNote,
+                "LEAVE_REQUEST", req.getId(),
                 "LEAVE_RESUBMIT:" + req.getId() + ":" + newRoundNo);
     }
 
@@ -718,6 +744,14 @@ public class LeaveService {
         if (!List.of("APPROVE", "REJECT", "RETURN").contains(action)) {
             throw new BusinessException("审批动作非法");
         }
+        // 退回并指定节点：校验目标层级并写进主表，作为 RETURN 与 resubmit 之间的待消费指令。
+        // 校验必须在写库之前，否则非法指令会残留在申请上，把重提流程导向错误层级。
+        Integer returnTargetLevel = null;
+        if ("RETURN".equals(action)) {
+            returnTargetLevel = validateReturnTarget(req, step, dto.getReturnTargetLevel());
+        } else if (dto.getReturnTargetLevel() != null && dto.getReturnTargetLevel() > 0) {
+            throw new BusinessException(400, "仅退回操作可指定退回到的目标层级");
+        }
         // 请假区间已经结束的单子不再允许“通过”：否则会出现批完即过期、
         // 永远进不了 ON_LEAVE 的死状态。驳回/退回仍允许，便于清理积压。
         if ("APPROVE".equals(action) && rev.getEndTime() != null && rev.getEndTime().isBefore(now())) {
@@ -764,13 +798,15 @@ public class LeaveService {
                 .eq(LeaveRequest::getId, req.getId())
                 .eq(LeaveRequest::getStatus, "PENDING")
                 .set(LeaveRequest::getStatus, newStatus)
-                .set(LeaveRequest::getCurrentStepNo, newStepNo);
+                .set(LeaveRequest::getCurrentStepNo, newStepNo)
+                .set(LeaveRequest::getReturnTargetLevel, returnTargetLevel);
         int reqRows = requestMapper.update(null, reqWrapper);
         if (reqRows == 0) {
             throw new BusinessException(409, "申请状态已变更，请刷新后重试");
         }
         audit(me, "LEAVE_APPROVE_" + action, req.getId(), "SUCCESS",
-                "节点 " + step.getStepNo() + " 处理为 " + action);
+                "节点 " + step.getStepNo() + " 处理为 " + action
+                        + (returnTargetLevel == null ? "" : "，退回到第 " + returnTargetLevel + " 级"));
 
         // 驳回/退回后本轮不会再有节点被处理，剩余未处理节点直接关闭
         if ("REJECT".equals(action) || "RETURN".equals(action)) {
@@ -789,8 +825,13 @@ public class LeaveService {
         } else {
             title = "审批已通过，进入下一级";
         }
+        // 退回指定节点时必须让学生知道要退回给谁，否则无法判断该改什么再提交
+        String notifyContent = returnTargetLevel == null
+                ? "单号 " + req.getRequestNo() + "：" + title
+                : "单号 " + req.getRequestNo() + "：" + title
+                        + "（已退回第 " + returnTargetLevel + " 级审批人，重新提交后从该级重审）";
         notificationService.notify(req.getStudentId(), "LEAVE_APPROVE", title,
-                "单号 " + req.getRequestNo() + "：" + title, "LEAVE_REQUEST", req.getId(),
+                notifyContent, "LEAVE_REQUEST", req.getId(),
                 "LEAVE_APPROVE:" + req.getId() + ":" + step.getRoundNo() + ":"
                         + step.getStepNo() + ":" + action);
 
@@ -1989,6 +2030,63 @@ public class LeaveService {
                 .eq(ApprovalStep::getRequestId, requestId)
                 .eq(ApprovalStep::getRoundNo, roundNo)
                 .isNull(ApprovalStep::getAction));
+    }
+
+    /**
+     * 校验「退回并指定节点」的目标层级。
+     *
+     * <p>规则：
+     * <ul>
+     *   <li>null 或 0 → 退回到发起人补充材料，学生重新提交后从第 1 级全链重审（默认行为）；</li>
+     *   <li>N≥1 必须满足 N &lt; 当前节点，且第 N 级在<b>当前轮次</b>已审批通过。
+     *       退回到尚未到达的节点没有意义——那一级还没有人对当前内容负责过，
+     *       把它拉回来重审会凭空多出一段无人问责的审批痕迹。</li>
+     * </ul>
+     *
+     * @return 规范化后的目标层级；null 表示退回发起人
+     */
+    Integer validateReturnTarget(LeaveRequest req, ApprovalStep current, Integer requested) {
+        if (requested == null || requested == 0) {
+            return null;
+        }
+        if (requested < 0) {
+            throw new BusinessException(400, "退回到的目标层级非法");
+        }
+        int currentStepNo = current.getStepNo() == null ? 1 : current.getStepNo();
+        if (requested >= currentStepNo) {
+            throw new BusinessException(400, "只能退回到当前节点之前的层级");
+        }
+        long approved = stepMapper.selectCount(new LambdaQueryWrapper<ApprovalStep>()
+                .eq(ApprovalStep::getRequestId, req.getId())
+                .eq(ApprovalStep::getRoundNo, current.getRoundNo())
+                .eq(ApprovalStep::getStepNo, requested)
+                .eq(ApprovalStep::getAction, "APPROVE"));
+        if (approved == 0) {
+            throw new BusinessException(400, "只能退回到本轮已审批通过的层级");
+        }
+        return requested;
+    }
+
+    /**
+     * 解析本轮重新审批的起始层级。
+     *
+     * <p>语义：
+     * <ul>
+     *   <li>无退回指令 → 从第 1 级开始，全链重审；</li>
+     *   <li>指令为第 N 级 → 从第 N 级开始重审，第 1..N-1 级沿用上一轮结果；</li>
+     *   <li>学生修改内容后审批链变短（目标层级超出新链长度）→ 退回指令已无法执行，
+     *       降级为从第 1 级全链重审，并在审计与通知中如实说明，不静默改变审批范围。</li>
+     * </ul>
+     */
+    int resolveRestartLevel(LeaveRequest req, int chainSize) {
+        Integer target = req.getReturnTargetLevel();
+        if (target == null || target <= 0) {
+            return 1;
+        }
+        if (target > chainSize) {
+            return 1;
+        }
+        return target;
     }
 
     private SysUser requireCurrentUser(LoginUser login) {

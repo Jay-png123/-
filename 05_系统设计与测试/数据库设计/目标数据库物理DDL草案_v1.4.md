@@ -641,6 +641,7 @@ CREATE TABLE leave_request (
     status              VARCHAR(32) NOT NULL,
     current_round_no    INT NOT NULL,
     current_step_no     INT NULL,
+    return_target_level INT NULL COMMENT '退回目标层级：NULL/0=退回发起人（重提后从第1级重审），N=重提后从第N级重审、之前的层级沿用上一轮',
     created_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
     updated_at          DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)
                                  ON UPDATE CURRENT_TIMESTAMP(3),
@@ -654,6 +655,9 @@ CREATE TABLE leave_request (
     CONSTRAINT chk_leave_request_round_no CHECK (current_round_no > 0),
     CONSTRAINT chk_leave_request_step_no CHECK (
         current_step_no IS NULL OR current_step_no > 0
+    ),
+    CONSTRAINT chk_leave_request_return_target CHECK (
+        return_target_level IS NULL OR return_target_level >= 0
     ),
     CONSTRAINT fk_leave_request_student FOREIGN KEY (student_id)
         REFERENCES sys_user (id)
@@ -772,7 +776,7 @@ CREATE TABLE approval_step (
         OR (`action` IS NOT NULL AND acted_at IS NOT NULL)
     ),
     CONSTRAINT chk_approval_step_action CHECK (
-        `action` IS NULL OR `action` IN ('APPROVE', 'REJECT', 'RETURN', 'CANCELLED', 'SKIPPED')
+        `action` IS NULL OR `action` IN ('APPROVE', 'REJECT', 'RETURN', 'CANCELLED', 'SKIPPED', 'AUTO_PASS')
     ),
     CONSTRAINT fk_approval_step_revision_same_request
         FOREIGN KEY (request_id, revision_id)

@@ -22,6 +22,16 @@ public class LeaveRequest {
     private String status;
     private Integer currentRoundNo;
     private Integer currentStepNo;
+    /**
+     * 退回目标层级（中国式审批语义：退回并指定节点）。
+     *
+     * <p>审批人执行 RETURN 时写入：null 或 0 表示「退回到发起人补充材料」，
+     * 学生重新提交后从第 1 级重新审批；N≥1 表示「退回到第 N 级」，
+     * 学生重新提交后从第 N 级开始重审，第 1..N-1 级沿用上一轮结果。
+     *
+     * <p>该字段是 RETURN 与 resubmit 之间的待消费指令，被 resubmit 消费后清空。
+     */
+    private Integer returnTargetLevel;
     private LocalDateTime archivedAt;
     private Long archivedBy;
     private LocalDateTime createdAt;
@@ -43,6 +53,8 @@ public class LeaveRequest {
     public void setCurrentRoundNo(Integer currentRoundNo) { this.currentRoundNo = currentRoundNo; }
     public Integer getCurrentStepNo() { return currentStepNo; }
     public void setCurrentStepNo(Integer currentStepNo) { this.currentStepNo = currentStepNo; }
+    public Integer getReturnTargetLevel() { return returnTargetLevel; }
+    public void setReturnTargetLevel(Integer returnTargetLevel) { this.returnTargetLevel = returnTargetLevel; }
     public LocalDateTime getArchivedAt() { return archivedAt; }
     public void setArchivedAt(LocalDateTime archivedAt) { this.archivedAt = archivedAt; }
     public Long getArchivedBy() { return archivedBy; }

@@ -34,7 +34,13 @@ const props = defineProps({
   finished: { type: Boolean, default: false }
 })
 
-const ACTION_TEXT = { APPROVE: '已通过', REJECT: '已驳回', RETURN: '退回补充' }
+const ACTION_TEXT = {
+  APPROVE: '已通过',
+  REJECT: '已驳回',
+  RETURN: '退回补充',
+  /** 退回并指定节点后，重提轮次中沿用的层级：未重复审批，但不是"未开始"。 */
+  AUTO_PASS: '沿用上一轮'
+}
 
 /** 本轮第一个未处理节点即“当前待办”。 */
 const currentIndex = computed(() => {

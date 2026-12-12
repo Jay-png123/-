@@ -151,6 +151,17 @@
 
     <template #footer>
       <footer v-if="detail" class="approval-foot">
+        <div v-if="returnTargets.length" class="comment-row">
+          <el-tooltip content="退回到发起人：学生重新提交后从第 1 级全部重审；退回到某一级：该级之前已通过的层级沿用上一轮结果，从该级起重新审批" placement="top">
+            <span class="comment-label is-tip">退回到</span>
+          </el-tooltip>
+          <el-select v-model="returnTarget" class="return-select" :disabled="actingAction !== ''">
+            <el-option label="发起人（补充材料，全链重审）" :value="0" />
+            <el-option v-for="t in returnTargets" :key="t.stepNo"
+                       :label="`第 ${t.stepNo} 级 · ${roleLabel(t.approverRoleCodeSnapshot)}（从该级重审）`"
+                       :value="t.stepNo" />
+          </el-select>
+        </div>
         <div class="comment-row">
           <span class="comment-label">审批意见</span>
           <el-input
@@ -247,6 +258,8 @@ const currentId = ref(null)
 const submitting = ref(false)
 // 分动作记录当前提交的操作，避免三个按钮共用一个 loading 互相连带禁用。
 const actingAction = ref('')
+// 退回并指定节点：0 = 退回发起人（全链重审）；N = 退回第 N 级（该级之前沿用上一轮）
+const returnTarget = ref(0)
 const preview = reactive({ visible: false, url: '', mime: '', name: '' })
 
 /** 当前轮次的节点；退回重提后上一轮节点作为历史展示。 */
@@ -259,6 +272,17 @@ const currentIndex = computed(() => {
   const i = currentRoundSteps.value.findIndex((s) => !s.action)
   return i >= 0 ? i + 1 : currentRoundSteps.value.length
 })
+
+/** 可退回的目标层级：本轮已审批通过（APPROVE）或沿用上一轮（AUTO_PASS）的节点。
+ *  指定节点退回后的重提轮次里，之前的层级是 AUTO_PASS 而非 APPROVE，
+ *  只认 APPROVE 会漏掉它们，导致退回选择器消失。 */
+const returnTargets = computed(() =>
+  currentRoundSteps.value.filter(
+    (s) =>
+      (s.action === 'APPROVE' || s.action === 'AUTO_PASS') &&
+      Number(s.stepNo) < currentIndex.value
+  )
+)
 
 function slotText(row) { return formatLeaveRange(row) }
 
@@ -286,6 +310,7 @@ async function openDetail(row) {
   attachments.value = []
   currentId.value = row.id
   comment.value = ''
+  returnTarget.value = 0
   try {
     const [d, s, a] = await Promise.all([
       requestDetail(row.id),
@@ -350,14 +375,34 @@ async function onApprove(action) {
       return
     }
   }
+  if (action === 'RETURN' && returnTarget.value > 0) {
+    // 指定节点退回会改变重提后的审批范围，必须先让审批人看清退回给谁。
+    const t = returnTargets.value.find((x) => Number(x.stepNo) === returnTarget.value)
+    const label = t ? `第 ${t.stepNo} 级（${roleLabel(t.approverRoleCodeSnapshot)}）` : `第 ${returnTarget.value} 级`
+    try {
+      await ElMessageBox.confirm(
+        `确认退回到${label}？学生重新提交后，该级之前已通过的层级沿用本轮结果，从${label}重新审批。`,
+        '退回并指定节点',
+        { type: 'warning', confirmButtonText: '确认退回', cancelButtonText: '取消' }
+      )
+    } catch (e) {
+      return
+    }
+  }
   submitting.value = true
   actingAction.value = action
   try {
-    await approveRequest(currentId.value, { action, comment: comment.value })
+    await approveRequest(currentId.value, {
+      action,
+      comment: comment.value,
+      returnTargetLevel: action === 'RETURN' ? returnTarget.value : undefined
+    })
     const tips = {
       APPROVE: '本级已通过，单据自动流转到下一级（若已到末级则流程结束）',
       REJECT: '已驳回，流程结束',
-      RETURN: '已退回补充'
+      RETURN: returnTarget.value > 0
+        ? `已退回第 ${returnTarget.value} 级审批人，学生重新提交后从该级重审`
+        : '已退回补充，学生重新提交后全链重审'
     }
     ElMessage.success(tips[action])
     drawer.value = false
@@ -458,6 +503,12 @@ async function onApprove(action) {
 }
 .comment-row { display: flex; gap: 10px; align-items: flex-start; }
 .comment-label { font-size: 12px; color: var(--ink-600); font-weight: 500; padding-top: 8px; flex: none; }
+.comment-label.is-tip {
+  cursor: help;
+  border-bottom: 1px dashed var(--ink-400);
+  padding-top: 8px;
+}
+.return-select { flex: 1; }
 .comment-row :deep(.el-textarea__inner) { background: var(--bg-subtle); }
 .foot-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .foot-hint { margin-right: auto; font-size: 11px; color: var(--ink-400); }

@@ -437,6 +437,129 @@ class LeaveServiceTest {
         service.resubmit(login(1L), 100L, dtoByDays("2026-12-15T09:00:00", "2026-12-22T18:00:00"));
         assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER", "DEAN"), capturedRoles());
     }
+
+    // ---------------- 退回并指定节点 ----------------
+
+    private ApprovalStep pendingStepOf(long requestId, int roundNo, int stepNo) {
+        ApprovalStep s = new ApprovalStep();
+        s.setRequestId(requestId);
+        s.setRoundNo(roundNo);
+        s.setStepNo(stepNo);
+        return s;
+    }
+
+    @Test
+    @DisplayName("RT-01 无退回指令或指令为 0 → 从第 1 级全链重审")
+    void restartDefaultsToFirstLevel() {
+        LeaveRequest req = new LeaveRequest();
+        req.setReturnTargetLevel(null);
+        assertEquals(1, service.resolveRestartLevel(req, 3));
+        req.setReturnTargetLevel(0);
+        assertEquals(1, service.resolveRestartLevel(req, 3));
+    }
+
+    @Test
+    @DisplayName("RT-02 指令为第 N 级且审批链覆盖该级 → 从第 N 级重审")
+    void restartAtTargetLevel() {
+        LeaveRequest req = new LeaveRequest();
+        req.setReturnTargetLevel(2);
+        assertEquals(2, service.resolveRestartLevel(req, 3));
+        req.setReturnTargetLevel(3);
+        assertEquals(3, service.resolveRestartLevel(req, 3));
+    }
+
+    @Test
+    @DisplayName("RT-03 学生修改后审批链变短、目标超出链长 → 降级为全链重审")
+    void restartDowngradesWhenTargetExceedsChain() {
+        LeaveRequest req = new LeaveRequest();
+        req.setReturnTargetLevel(5);
+        assertEquals(1, service.resolveRestartLevel(req, 3), "目标超出链长应降级为 1，不得越界建节点");
+    }
+
+    @Test
+    @DisplayName("RT-04 退回目标不能是当前或更后的层级")
+    void rejectsTargetAtOrAfterCurrentStep() {
+        LeaveRequest req = new LeaveRequest();
+        req.setId(100L);
+        ApprovalStep current = pendingStepOf(100L, 1, 2);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.validateReturnTarget(req, current, 2));
+        assertEquals(400, ex.getCode());
+        ex = assertThrows(BusinessException.class,
+                () -> service.validateReturnTarget(req, current, 3));
+        assertEquals(400, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("RT-05 退回目标必须在本轮已审批通过，未到达的层级不可作为目标")
+    void rejectsTargetNotApprovedThisRound() {
+        LeaveRequest req = new LeaveRequest();
+        req.setId(100L);
+        ApprovalStep current = pendingStepOf(100L, 1, 3);
+        when(stepMapper.selectCount(any())).thenReturn(0L);
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.validateReturnTarget(req, current, 1));
+        assertEquals(400, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("RT-06 本轮已通过的层级可作为退回目标")
+    void acceptsApprovedTarget() {
+        LeaveRequest req = new LeaveRequest();
+        req.setId(100L);
+        ApprovalStep current = pendingStepOf(100L, 1, 3);
+        when(stepMapper.selectCount(any())).thenReturn(1L);
+        assertEquals(1, service.validateReturnTarget(req, current, 1));
+        assertEquals(2, service.validateReturnTarget(req, current, 2));
+    }
+
+    @Test
+    @DisplayName("RS-05 退回指定第 2 级：重提后第 1 级沿用，从第 2 级重审")
+    void resubmitReusesLevelsBeforeTarget() {
+        stubRules();
+        LeaveRequest req = returnedRequest();
+        req.setReturnTargetLevel(2);
+        when(requestMapper.update(any(), any())).thenReturn(1);
+
+        service.resubmit(login(1L), 100L, dtoByDays("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
+
+        List<ApprovalStep> steps = capturedSteps();
+        assertEquals(List.of("COUNSELOR", "COLLEGE_LEADER"), capturedRoles(), "沿用层级也要建节点，保证轮次审计链完整");
+        assertEquals(1, steps.get(0).getStepNo());
+        assertEquals("AUTO_PASS", steps.get(0).getAction(), "第 1 级应标记为沿用，不得留空成待办");
+        assertEquals("上一轮第 1 级已审批通过，本轮沿用", steps.get(0).getComment());
+        assertNull(steps.get(1).getAction(), "第 2 级应重新待办");
+    }
+
+    @Test
+    @DisplayName("RS-06 无退回指令的重提不产生沿用节点")
+    void resubmitWithoutTargetRebuildsFullChain() {
+        stubRules();
+        returnedRequest();
+        when(requestMapper.update(any(), any())).thenReturn(1);
+
+        service.resubmit(login(1L), 100L, dtoByDays("2026-12-15T09:00:00", "2026-12-18T18:00:00"));
+
+        for (ApprovalStep step : capturedSteps()) {
+            assertNull(step.getAction(), "全链重审时每个节点都应是待办");
+        }
+    }
+
+    @Test
+    @DisplayName("RS-07 修改后链变短：原退回目标降级为全链重审")
+    void resubmitDowngradesWhenChainShortened() {
+        stubRules();
+        LeaveRequest req = returnedRequest();
+        req.setReturnTargetLevel(3);
+        when(requestMapper.update(any(), any())).thenReturn(1);
+
+        service.resubmit(login(1L), 100L, dtoByDays("2026-12-15T09:00:00", "2026-12-16T18:00:00"));
+
+        assertEquals(List.of("COUNSELOR"), capturedRoles(), "2 天审批链只有一级");
+        for (ApprovalStep step : capturedSteps()) {
+            assertNull(step.getAction(), "降级后应全链重审，不应有沿用节点");
+        }
+    }
     // ---------------- 提交校验 ----------------
 
     @Test
