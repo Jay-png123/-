@@ -83,6 +83,36 @@ public interface StatsMapper {
                                            @Param("classId") Long classId, @Param("majorId") Long majorId,
                                            @Param("leaveTypeName") String leaveTypeName, @Param("status") String status);
 
+    /**
+     * 班级 × 假别交叉计数（热力图数据源）：一次查询同时给出两维，
+     * 行=班级（classId 锚点 + 名称快照），列=假别名快照，值=人次。
+     * 注意：本查询不再按 leaveTypeName 过滤（那是热力图自身的列维度），
+     * 其余过滤条件与 countByClass 完全一致，保证两图口径可对账。
+     */
+    @Select("<script>" +
+            "SELECT v.class_id_snapshot AS classId, v.class_name_snapshot AS className, " +
+            "v.leave_type_name_snapshot AS typeName, COUNT(*) AS count " +
+            "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE r.created_at &gt;= #{from} AND r.created_at &lt; #{to} " +
+            "<if test='collegeIds != null and collegeIds.size() > 0'>" +
+            "AND v.college_id_snapshot IN " +
+            "<foreach collection='collegeIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "</if> " +
+            "<if test='classId != null'>AND v.class_id_snapshot = #{classId}</if> " +
+            "<if test='majorId != null'>" +
+            "AND v.class_id_snapshot IN (SELECT c.id FROM org_class c WHERE c.major_id = #{majorId})" +
+            "</if> " +
+            "<if test='status != null'>AND r.status = #{status}</if> " +
+            "AND v.class_id_snapshot IS NOT NULL " +
+            "GROUP BY v.class_id_snapshot, v.class_name_snapshot, v.leave_type_name_snapshot " +
+            "ORDER BY className ASC, typeName ASC" +
+            "</script>")
+    List<Map<String, Object>> countByClassAndType(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to,
+                                                  @Param("collegeIds") List<Long> collegeIds,
+                                                  @Param("classId") Long classId, @Param("majorId") Long majorId,
+                                                  @Param("status") String status);
+
     /** 统计明细：按班级/学生筛选的申请记录（履职字段，不含原因/去向/附件）。 */
     @Select("<script>" +
             "SELECT r.id AS requestId, r.request_no AS requestNo, r.status AS status, r.student_id AS studentId, " +

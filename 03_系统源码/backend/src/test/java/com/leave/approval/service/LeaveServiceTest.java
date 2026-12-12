@@ -50,6 +50,7 @@ import java.util.List;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -92,6 +93,7 @@ class LeaveServiceTest {
     private OrgCollegeMapper orgCollegeMapper;
     private AuditLogMapper auditLogMapper;
     private DataScopeService scopeService;
+    private ReasonCipherService cipher;
     private LeaveService service;
 
     private SysUser student;
@@ -133,14 +135,15 @@ class LeaveServiceTest {
         scopeService = mock(DataScopeService.class);
 
         ObjectProvider<ReasonCipherService> cipherProvider = mock(ObjectProvider.class);
-        ReasonCipherService cipher = new ReasonCipherService(DEMO_KEY);
+        cipher = new ReasonCipherService(DEMO_KEY);
         when(cipherProvider.getIfAvailable()).thenReturn(cipher);
 
         Clock clock = Clock.fixed(Instant.parse("2026-12-09T02:00:00Z"), ZONE);
         service = new LeaveService(requestMapper, revisionMapper, stepMapper, ruleMapper, courseMapper, studentCourseMapper, sectionMapper,
                 new com.leave.approval.config.TermCalendar("2026-09-07"), typeMapper,
                 userMapper, roleMapper, recordMapper, eventMapper, orgClassMapper, orgCollegeMapper,
-                auditLogMapper, scopeService, cipherProvider, mock(AttachmentService.class),
+                auditLogMapper, scopeService, cipherProvider, new com.leave.approval.security.ReasonSimilarityService(),
+                mock(AttachmentService.class),
                 mock(NotificationService.class), mock(HandledMapper.class), new ObjectMapper(), clock);
 
         student = user(1L, "student1", "STUDENT", 1L);
@@ -973,5 +976,320 @@ class LeaveServiceTest {
         verify(stepMapper, atLeastOnce()).update(captor.capture(), any());
         assertTrue(captor.getAllValues().stream()
                 .anyMatch(s -> "CANCELLED".equals(s.getAction())));
+    }
+
+    // ---------------- 审批相似申请提示（请假原因查重） ----------------
+
+    private static final String REASON_A = "家中祖母突发疾病住院，需要本人回家陪护三天";
+    private static final String REASON_A_PARAPHRASE = "家中祖母突发疾病住院，需要本人回家陪护3天";
+    private static final String REASON_B = "参加全国大学生程序设计竞赛，需要到外地参赛";
+
+    /** 构造当前申请的版本：带（或不带）可解密的原因密文，其余字段与 pendingRequest 对齐。 */
+    private LeaveRequestRevision revisionWithReason(String reason) {
+        LeaveRequestRevision rev = new LeaveRequestRevision();
+        rev.setId(200L);
+        rev.setRequestId(100L);
+        rev.setRevisionNo(1);
+        rev.setClassIdSnapshot(1L);
+        rev.setCollegeIdSnapshot(1L);
+        rev.setStartTime(LocalDateTime.of(2026, 12, 1, 9, 0));
+        rev.setEndTime(LocalDateTime.of(2026, 12, 2, 18, 0));
+        if (reason != null) {
+            ReasonCipherService.Ciphertext ct =
+                    cipher.encrypt(reason.getBytes(java.nio.charset.StandardCharsets.UTF_8), 100L, 1);
+            rev.setReasonCiphertext(ct.data());
+            rev.setReasonNonce(ct.nonce());
+            rev.setReasonKeyVersion("DEMO_AES_256_GCM_V1");
+        }
+        when(revisionMapper.selectOne(any())).thenReturn(rev);
+        return rev;
+    }
+
+    /** 构造候选比对行（Mapper 返回的 Map）：密文按该行的 requestId/revisionNo 绑定 AAD。 */
+    private Map<String, Object> candidateRow(long requestId, String text, boolean broken) {
+        Map<String, Object> row = new java.util.HashMap<>();
+        row.put("requestId", requestId);
+        row.put("requestNo", "LV-" + requestId);
+        row.put("status", "COMPLETED");
+        row.put("createdAt", LocalDateTime.of(2026, 11, 1, 9, 0));
+        row.put("revisionNo", 1);
+        row.put("typeName", "事假");
+        row.put("startTime", LocalDateTime.of(2026, 11, 2, 9, 0));
+        row.put("endTime", LocalDateTime.of(2026, 11, 3, 18, 0));
+        if (broken) {
+            row.put("reasonCiphertext", "broken".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            row.put("reasonNonce", new byte[12]);
+        } else {
+            ReasonCipherService.Ciphertext ct =
+                    cipher.encrypt(text.getBytes(java.nio.charset.StandardCharsets.UTF_8), requestId, 1);
+            row.put("reasonCiphertext", ct.data());
+            row.put("reasonNonce", ct.nonce());
+        }
+        row.put("reasonKeyVersion", "DEMO_AES_256_GCM_V1");
+        return row;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<Map<String, Object>> itemsOf(Map<String, Object> result, String key) {
+        return (List<Map<String, Object>>) result.get(key);
+    }
+
+    /** 泄露断言：相似提示项绝不能携带原因明文或姓名。 */
+    private void assertNoLeak(List<Map<String, Object>> rows) {
+        for (Map<String, Object> row : rows) {
+            assertFalse(row.containsKey("reason"), "相似提示不得返回原因明文");
+            assertFalse(row.containsKey("studentName"), "相似提示不得返回姓名");
+        }
+    }
+
+    private void stubSimilarCandidates(List<Map<String, Object>> own, List<Map<String, Object>> cls) {
+        when(requestMapper.selectOwnRecentReasons(anyLong(), anyLong(), any(LocalDateTime.class), anyInt()))
+                .thenReturn(own);
+        when(requestMapper.selectClassRecentReasons(anyLong(), anyLong(), anyLong(), any(LocalDateTime.class), anyInt()))
+                .thenReturn(cls);
+    }
+
+    @Test
+    @DisplayName("SL-01 非当前节点处理人被拒绝并写 DENIED 审计")
+    void similarRejectsNonHandler() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        revisionWithReason(REASON_A);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(false);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.similarRequests(login(2L), 100L));
+
+        assertEquals(403, ex.getCode());
+        ArgumentCaptor<AuditLog> captor = ArgumentCaptor.forClass(AuditLog.class);
+        verify(auditLogMapper, atLeastOnce()).insert(captor.capture());
+        assertEquals("REASON_SIMILAR_VIEW", captor.getValue().getActionCode());
+        assertEquals("DENIED", captor.getValue().getResult());
+    }
+
+    @Test
+    @DisplayName("SL-02 无开放节点（不在审批中）同样被拒绝")
+    void similarRejectsWithoutOpenStep() {
+        pendingRequest(2L, "COUNSELOR", "COMPLETED");
+        revisionWithReason(REASON_A);
+        when(stepMapper.selectOne(any())).thenReturn(null);
+
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.similarRequests(login(2L), 100L));
+
+        assertEquals(403, ex.getCode());
+    }
+
+    @Test
+    @DisplayName("SL-03 本人高度重复原因被检出，且返回项不含明文")
+    void similarDetectsOwnRepeat() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        revisionWithReason(REASON_A);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        stubSimilarCandidates(List.of(candidateRow(90L, REASON_A, false), candidateRow(91L, REASON_B, false)),
+                List.of());
+
+        Map<String, Object> result = service.similarRequests(login(2L), 100L);
+
+        assertEquals(1, result.get("ownCount"));
+        assertEquals(0, result.get("classCount"));
+        List<Map<String, Object>> own = itemsOf(result, "ownItems");
+        assertEquals(1, own.size());
+        assertEquals(90L, own.get(0).get("requestId"));
+        assertEquals("OWN", own.get(0).get("scope"));
+        assertEquals(1.0, ((Number) own.get(0).get("similarity")).doubleValue());
+        assertNoLeak(own);
+    }
+
+    @Test
+    @DisplayName("SL-04 同班同学相似申请被检出且不含姓名（脱敏元信息）")
+    void similarDetectsClassPeer() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        revisionWithReason(REASON_A);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        stubSimilarCandidates(List.of(), List.of(candidateRow(95L, REASON_A, false)));
+
+        Map<String, Object> result = service.similarRequests(login(2L), 100L);
+
+        assertEquals(0, result.get("ownCount"));
+        assertEquals(1, result.get("classCount"));
+        List<Map<String, Object>> cls = itemsOf(result, "classItems");
+        assertEquals(1, cls.size());
+        assertEquals("CLASS", cls.get(0).get("scope"));
+        assertNoLeak(cls);
+    }
+
+    @Test
+    @DisplayName("SL-05 换两三字的变体仍被检出（换词不换意）")
+    void similarDetectsParaphrase() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        revisionWithReason(REASON_A);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        stubSimilarCandidates(List.of(candidateRow(90L, REASON_A_PARAPHRASE, false)), List.of());
+
+        Map<String, Object> result = service.similarRequests(login(2L), 100L);
+
+        assertEquals(1, result.get("ownCount"));
+        double score = ((Number) itemsOf(result, "ownItems").get(0).get("similarity")).doubleValue();
+        assertTrue(score >= 0.7 && score < 1.0, "变体分值应高但非全同: " + score);
+    }
+
+    @Test
+    @DisplayName("SL-06 无关原因不进入提示（阈值过滤）")
+    void similarFiltersUnrelated() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        revisionWithReason(REASON_A);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        stubSimilarCandidates(List.of(candidateRow(90L, REASON_B, false)), List.of());
+
+        Map<String, Object> result = service.similarRequests(login(2L), 100L);
+
+        assertEquals(0, result.get("ownCount"));
+        assertEquals(0, result.get("classCount"));
+        assertTrue(itemsOf(result, "ownItems").isEmpty());
+    }
+
+    @Test
+    @DisplayName("SL-07 当前申请原因缺失时返回空结果且不查候选")
+    void similarHandlesMissingReason() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        revisionWithReason(null);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+
+        Map<String, Object> result = service.similarRequests(login(2L), 100L);
+
+        assertEquals(0, result.get("ownCount"));
+        assertEquals(0, result.get("classCount"));
+        verify(requestMapper, never()).selectOwnRecentReasons(anyLong(), anyLong(), any(LocalDateTime.class), anyInt());
+    }
+
+    @Test
+    @DisplayName("SL-08 候选密文损坏时跳过该条，不拖垮整个提示")
+    void similarSkipsBrokenCiphertext() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        revisionWithReason(REASON_A);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        stubSimilarCandidates(List.of(), List.of(
+                candidateRow(95L, REASON_A, true), candidateRow(96L, REASON_A, false)));
+
+        Map<String, Object> result = service.similarRequests(login(2L), 100L);
+
+        // 损坏的那条被跳过，完好的一条照常检出
+        assertEquals(1, result.get("classCount"));
+        assertEquals(96L, itemsOf(result, "classItems").get(0).get("requestId"));
+    }
+
+    @Test
+    @DisplayName("SL-09 超过 5 条只返回前 5 条")
+    void similarCapsTopN() {
+        pendingRequest(2L, "COUNSELOR", "PENDING");
+        revisionWithReason(REASON_A);
+        when(scopeService.canHandleStep(anyLong(), any(), any(), any(), any())).thenReturn(true);
+        stubSimilarCandidates(List.of(
+                candidateRow(90L, REASON_A, false), candidateRow(91L, REASON_A, false),
+                candidateRow(92L, REASON_A, false), candidateRow(93L, REASON_A, false),
+                candidateRow(94L, REASON_A, false), candidateRow(95L, REASON_A, false),
+                candidateRow(96L, REASON_A, false)), List.of());
+
+        Map<String, Object> result = service.similarRequests(login(2L), 100L);
+
+        assertEquals(5, result.get("ownCount"));
+        assertEquals(5, itemsOf(result, "ownItems").size());
+    }
+
+    // ---------------- 个人 vs 班级请假对比 ----------------
+
+    /** 构造班级逐生聚合行（selectClassTermAggregates 的返回形态）。 */
+    private Map<String, Object> aggRow(long studentId, long cnt, long days, long periods) {
+        Map<String, Object> row = new java.util.HashMap<>();
+        row.put("studentId", studentId);
+        row.put("cnt", cnt);
+        row.put("totalDays", days);
+        row.put("totalPeriods", periods);
+        return row;
+    }
+
+    private void stubClassSize(long size) {
+        when(requestMapper.countClassStudents(anyLong(), any(LocalDateTime.class))).thenReturn(size);
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> meOf(Map<String, Object> result) {
+        return (Map<String, Object>) result.get("me");
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> avgOf(Map<String, Object> result) {
+        return (Map<String, Object>) result.get("avg");
+    }
+
+    @Test
+    @DisplayName("TC-01 我的值与班级均值计算正确（含没请过假的同学计入分母）")
+    void comparisonComputesAverages() {
+        // 班级 4 人：我(1L) 请 2 次共 4 天 4 节；同学甲 1 次 2 天；乙 3 次 6 天；丙 0 次（不在聚合行）
+        when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
+                .thenReturn(List.of(aggRow(1L, 2, 4, 4), aggRow(5L, 1, 2, 2), aggRow(6L, 3, 6, 6)));
+        stubClassSize(4L);
+
+        Map<String, Object> result = service.myComparison(login(1L));
+
+        assertEquals(4, result.get("studentCount"));
+        assertEquals(2L, meOf(result).get("count"));
+        assertEquals(4L, meOf(result).get("days"));
+        assertEquals(1.5, avgOf(result).get("count"));   // 6 次 / 4 人
+        assertEquals(3.0, avgOf(result).get("days"));    // 12 天 / 4 人
+        assertEquals(3.0, avgOf(result).get("periods")); // 12 节 / 4 人
+    }
+
+    @Test
+    @DisplayName("TC-02 高于我的同学占比按严格大于计算，0 请假同学计入分母")
+    void comparisonComputesMorePct() {
+        // 我 2 次最多，但丙 0 次与丁 0 次（不在行里）：严格 > 2 的有 0 人 → 0%
+        when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
+                .thenReturn(List.of(aggRow(1L, 2, 4, 4), aggRow(5L, 1, 2, 2)));
+        stubClassSize(4L);
+        Map<String, Object> result = service.myComparison(login(1L));
+        assertEquals(0, result.get("moreCountPct"));
+
+        // 改成我 1 次、同学 3 次：严格 > 1 的有 1 人 / 4 人 = 25%
+        when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
+                .thenReturn(List.of(aggRow(1L, 1, 2, 2), aggRow(5L, 3, 6, 6)));
+        result = service.myComparison(login(1L));
+        assertEquals(25, result.get("moreCountPct"));
+        assertEquals(25, result.get("moreDaysPct"));
+    }
+
+    @Test
+    @DisplayName("TC-03 非学生角色（无 classId 的管理员）被拒绝")
+    void comparisonRejectsUserWithoutClass() {
+        when(userMapper.selectById(9L)).thenReturn(user(9L, "admin1", "ADMIN", null));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.myComparison(login(9L)));
+        assertEquals(403, ex.getCode());
+        verify(requestMapper, never()).selectClassTermAggregates(anyLong(), any(LocalDate.class));
+    }
+
+    @Test
+    @DisplayName("TC-05 有带班范围的非学生（辅导员）同样被拒绝")
+    void comparisonRejectsNonStudentWithClass() {
+        when(userMapper.selectById(10L)).thenReturn(user(10L, "teacher2", "COUNSELOR", 1L));
+        BusinessException ex = assertThrows(BusinessException.class,
+                () -> service.myComparison(login(10L)));
+        assertEquals(403, ex.getCode());
+        verify(requestMapper, never()).selectClassTermAggregates(anyLong(), any(LocalDate.class));
+    }
+
+    @Test
+    @DisplayName("TC-04 班级无人请假时均值与占比均为 0")
+    void comparisonHandlesEmptyClass() {
+        when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
+                .thenReturn(List.of());
+        stubClassSize(3L);
+
+        Map<String, Object> result = service.myComparison(login(1L));
+
+        assertEquals(0L, meOf(result).get("count"));
+        assertEquals(0.0, avgOf(result).get("count"));
+        assertEquals(0, result.get("moreCountPct"));
+        assertEquals(false, result.get("hasRecord"));
     }
 }

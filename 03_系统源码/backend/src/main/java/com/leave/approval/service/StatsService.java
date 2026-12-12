@@ -181,6 +181,11 @@ public class StatsService {
         data.put("byType", statsMapper.countByType(start, end, collegeIds, classId, majorId, statusCode));
         data.put("byMajor", statsMapper.countByMajor(start, end, collegeIds, classId, majorId, leaveTypeName, statusCode));
         data.put("byClass", statsMapper.countByClass(start, end, collegeIds, classId, majorId, leaveTypeName, statusCode));
+        // 班级 × 假别交叉分布（热力图数据源）：假别是热力图自身的列维度，
+        // 按假别筛选时该维度被压平为单列，热力图失去意义，直接返回空由前端隐藏。
+        data.put("heatmap", leaveTypeName == null
+                ? statsMapper.countByClassAndType(start, end, collegeIds, classId, majorId, statusCode)
+                : List.of());
         data.put("trend", statsMapper.countByDay(start, end, collegeIds, classId, majorId, leaveTypeName, statusCode));
         data.put("kpi", buildKpi(collegeIds, start, end, total));
         return data;

@@ -47,6 +47,12 @@ public class LeaveRequestController {
         return Result.ok(leaveService.mySummary(userContext.current()));
     }
 
+    /** 个人 vs 班级请假对比（本学期，只聚合不出明细）。 */
+    @GetMapping("/mine/comparison")
+    public Result<Map<String, Object>> myComparison() {
+        return Result.ok(leaveService.myComparison(userContext.current()));
+    }
+
     /** 我的申请（有界分页，支持按状态、假别服务端筛选）。 */
     @GetMapping("/mine")
     public Result<Map<String, Object>> mine(@RequestParam(required = false) Integer page,
@@ -93,6 +99,15 @@ public class LeaveRequestController {
     @GetMapping("/{id}/steps")
     public Result<List<ApprovalStep>> steps(@PathVariable Long id) {
         return Result.ok(leaveService.steps(userContext.current(), id));
+    }
+
+    /**
+     * 相似申请提示（请假原因查重）：仅当前节点审批人可用。
+     * 返回相似度分值与脱敏元信息，不含原因明文与同学姓名；高分仅提示，不自动拒批。
+     */
+    @GetMapping("/{id}/similar")
+    public Result<Map<String, Object>> similar(@PathVariable Long id) {
+        return Result.ok(leaveService.similarRequests(userContext.current(), id));
     }
 
     /** 审批。 */

@@ -37,6 +37,7 @@ import com.leave.approval.mapper.SysRoleMapper;
 import com.leave.approval.mapper.SysUserMapper;
 import com.leave.approval.security.LoginUser;
 import com.leave.approval.security.ReasonCipherService;
+import com.leave.approval.security.ReasonSimilarityService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
@@ -86,6 +87,12 @@ public class LeaveService {
     private static final String OFF_CAMPUS_NO = "NO";
     /** 班次/时段：上午/下午/晚上；为空表示全天请假。仅支持单日单时段。 */
     private static final Set<String> PERIOD_SLOTS = Set.of("MORNING", "AFTERNOON", "EVENING");
+    /** 相似提示回看窗口（自然日）：只比对近半年的历史，太久远的原因没有提示价值。 */
+    private static final int SIMILAR_LOOKBACK_DAYS = 180;
+    /** 相似比对候选集上限：防止同班申请量异常时一次解密过多密文。 */
+    private static final int SIMILAR_CANDIDATE_LIMIT = 50;
+    /** 每组（本人/同班）最多返回的相似条数。 */
+    private static final int SIMILAR_TOP_N = 5;
 
     private final LeaveRequestMapper requestMapper;
     private final LeaveRequestRevisionMapper revisionMapper;
@@ -105,6 +112,7 @@ public class LeaveService {
     private final AuditLogMapper auditLogMapper;
     private final DataScopeService scopeService;
     private final ObjectProvider<ReasonCipherService> cipherProvider;
+    private final ReasonSimilarityService similarityService;
     private final AttachmentService attachmentService;
     private final NotificationService notificationService;
     private final HandledMapper handledMapper;
@@ -121,6 +129,7 @@ public class LeaveService {
                         OrgClassMapper orgClassMapper, OrgCollegeMapper orgCollegeMapper,
                         AuditLogMapper auditLogMapper, DataScopeService scopeService,
                         ObjectProvider<ReasonCipherService> cipherProvider,
+                        ReasonSimilarityService similarityService,
                         AttachmentService attachmentService,
                         NotificationService notificationService,
                         HandledMapper handledMapper,
@@ -143,6 +152,7 @@ public class LeaveService {
         this.auditLogMapper = auditLogMapper;
         this.scopeService = scopeService;
         this.cipherProvider = cipherProvider;
+        this.similarityService = similarityService;
         this.attachmentService = attachmentService;
         this.notificationService = notificationService;
         this.handledMapper = handledMapper;
@@ -378,6 +388,88 @@ public class LeaveService {
         return data;
     }
 
+    /**
+     * 个人 vs 班级请假对比（本学期）：次数、总天数、总节数三项，与班级均值和相对位置比较。
+     *
+     * <p>隐私口径（设计要点）：<b>只聚合、不出明细</b>——返回值里只有班级均值、
+     * 班级人数与"严格高于我的同学占比"，没有任何单个同学的记录，
+     * 学生无法从接口反推出"谁请了什么假"。
+     *
+     * <p>统计口径：有效请假（排除 REVOKED/REJECTED），当前版本起始时间在学期起点之后；
+     * 没请过假的同学按 0 计入分母（班级人数取 sys_user 在册学生）。
+     */
+    public Map<String, Object> myComparison(LoginUser login) {
+        SysUser me = requireCurrentUser(login);
+        // 对比是"我 vs 我的班级"，只有学生语义成立；辅导员有带班范围但自己不是被统计对象
+        if (!"STUDENT".equals(me.getRoleCode()) || me.getClassId() == null) {
+            throw new BusinessException(403, "仅学生可查看请假对比");
+        }
+        LocalDate termStart = termCalendar.getTermStart();
+        List<Map<String, Object>> rows =
+                requestMapper.selectClassTermAggregates(me.getClassId(), termStart);
+        long myCnt = 0, myDays = 0, myPeriods = 0;
+        long sumCnt = 0, sumDays = 0, sumPeriods = 0;
+        boolean found = false;
+        for (Map<String, Object> row : rows) {
+            long cnt = ((Number) row.get("cnt")).longValue();
+            long days = ((Number) row.get("totalDays")).longValue();
+            long periods = ((Number) row.get("totalPeriods")).longValue();
+            sumCnt += cnt;
+            sumDays += days;
+            sumPeriods += periods;
+            if (me.getId().equals(((Number) row.get("studentId")).longValue())) {
+                myCnt = cnt;
+                myDays = days;
+                myPeriods = periods;
+                found = true;
+            }
+        }
+        int studentCount = (int) requestMapper.countClassStudents(me.getClassId(), now());
+        // "严格高于我"的占比：分母用班级在册学生数（含没请过假的），说明"我处在班级什么位置"
+        long moreCnt = 0, moreDays = 0, morePeriods = 0;
+        for (Map<String, Object> row : rows) {
+            if (me.getId().equals(((Number) row.get("studentId")).longValue())) {
+                continue;
+            }
+            if (((Number) row.get("cnt")).longValue() > myCnt) {
+                moreCnt++;
+            }
+            if (((Number) row.get("totalDays")).longValue() > myDays) {
+                moreDays++;
+            }
+            if (((Number) row.get("totalPeriods")).longValue() > myPeriods) {
+                morePeriods++;
+            }
+        }
+        Map<String, Object> meMap = new LinkedHashMap<>();
+        meMap.put("count", myCnt);
+        meMap.put("days", myDays);
+        meMap.put("periods", myPeriods);
+        Map<String, Object> avgMap = new LinkedHashMap<>();
+        avgMap.put("count", studentCount == 0 ? 0.0 : round2((double) sumCnt / studentCount));
+        avgMap.put("days", studentCount == 0 ? 0.0 : round2((double) sumDays / studentCount));
+        avgMap.put("periods", studentCount == 0 ? 0.0 : round2((double) sumPeriods / studentCount));
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("termStart", termStart.toString());
+        data.put("studentCount", studentCount);
+        data.put("me", meMap);
+        data.put("avg", avgMap);
+        data.put("moreCountPct", pct(moreCnt, studentCount));
+        data.put("moreDaysPct", pct(moreDays, studentCount));
+        data.put("morePeriodsPct", pct(morePeriods, studentCount));
+        data.put("hasRecord", found);
+        return data;
+    }
+
+    private double round2(double v) {
+        return Math.round(v * 100.0) / 100.0;
+    }
+
+    /** 严格高于我的同学占比（百分数，四舍五入到整数）；分母为 0 时返回 0。 */
+    private int pct(long more, int total) {
+        return total == 0 ? 0 : (int) Math.round(more * 100.0 / total);
+    }
+
     /** 学生查看本人申请列表（有界分页，默认 20 条）。 */
     public Map<String, Object> myRequests(LoginUser login, Integer pageParam, Integer sizeParam) {
         return myRequests(login, pageParam, sizeParam, null, null);
@@ -518,6 +610,122 @@ public class LeaveService {
         LeaveRequest req = mustGet(requestId);
         assertCanView(me, req, revisionOf(req));
         return stepsOf(requestId);
+    }
+
+    // ===================== 审批相似申请提示 =====================
+
+    /**
+     * 审批端的请假原因查重提示：与该生本人近半年历史、同班同学近半年历史比对。
+     *
+     * <p>隐私边界（本功能的设计要点，也是对象级鉴权的延伸）：
+     * <ul>
+     *   <li>只有当前节点处理人能调用，其余一律 403 并写 DENIED 审计；</li>
+     *   <li>比对在服务端完成：解密当前申请与候选申请的原因后计算余弦相似度；</li>
+     *   <li>接口只返回相似度分值与脱敏元信息（假别/起止时间/状态/单号），
+     *       不返回原因明文，不返回同学姓名——判断"是否套模板/重复请假"
+     *       只需要分值与时间线，不需要看到别人怎么写的；</li>
+     *   <li>审计只写原因指纹（fingerprint），不落明文；</li>
+     *   <li>高分仅作提示，不自动拒批或降权，最终判断留给审批人。</li>
+     * </ul>
+     */
+    public Map<String, Object> similarRequests(LoginUser login, Long requestId) {
+        SysUser me = requireCurrentUser(login);
+        LeaveRequest req = mustGet(requestId);
+        LeaveRequestRevision rev = revisionOf(req);
+        ApprovalStep step = currentStepOf(req);
+        boolean allowed = step != null && rev != null && scopeService.canHandleStep(me.getId(),
+                step.getApproverRoleCodeSnapshot(), step.getAssignedUserId(),
+                rev.getClassIdSnapshot(), rev.getCollegeIdSnapshot());
+        if (!allowed) {
+            audit(me, "REASON_SIMILAR_VIEW", req.getId(), "DENIED", "非当前节点处理人");
+            throw new BusinessException(403, "仅当前节点审批人可查看相似申请提示");
+        }
+        String currentReason = decryptReason(rev);
+        if (currentReason == null) {
+            // 原因为空或密文解不开（如演示密钥更换过）：无法比对，如实返回空结果而非报错
+            audit(me, "REASON_SIMILAR_VIEW", req.getId(), "SUCCESS", "no-comparable-reason");
+            return emptySimilarResult();
+        }
+        LocalDateTime from = now().minusDays(SIMILAR_LOOKBACK_DAYS);
+        Long studentId = req.getStudentId();
+        List<Map<String, Object>> own = similarOf(
+                requestMapper.selectOwnRecentReasons(studentId, req.getId(), from, SIMILAR_CANDIDATE_LIMIT),
+                currentReason, "OWN");
+        List<Map<String, Object>> cls = rev.getClassIdSnapshot() == null ? List.of()
+                : similarOf(requestMapper.selectClassRecentReasons(rev.getClassIdSnapshot(), studentId,
+                        req.getId(), from, SIMILAR_CANDIDATE_LIMIT), currentReason, "CLASS");
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("threshold", ReasonSimilarityService.DEFAULT_THRESHOLD);
+        result.put("lookbackDays", SIMILAR_LOOKBACK_DAYS);
+        result.put("ownCount", own.size());
+        result.put("classCount", cls.size());
+        result.put("ownItems", own);
+        result.put("classItems", cls);
+        audit(me, "REASON_SIMILAR_VIEW", req.getId(), "SUCCESS",
+                "own=" + own.size() + ",class=" + cls.size()
+                        + ",fp=" + similarityService.fingerprint(currentReason));
+        return result;
+    }
+
+    private Map<String, Object> emptySimilarResult() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("threshold", ReasonSimilarityService.DEFAULT_THRESHOLD);
+        result.put("lookbackDays", SIMILAR_LOOKBACK_DAYS);
+        result.put("ownCount", 0);
+        result.put("classCount", 0);
+        result.put("ownItems", List.of());
+        result.put("classItems", List.of());
+        return result;
+    }
+
+    /** 解密候选原因、算相似度、按阈值过滤并按分值倒序取前 N 条；输出不含原因明文与姓名。 */
+    private List<Map<String, Object>> similarOf(List<Map<String, Object>> rows, String currentReason, String scope) {
+        List<Map<String, Object>> hits = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            String candidate = decryptReasonRow(row);
+            if (candidate == null) {
+                continue;
+            }
+            double score = similarityService.similarity(currentReason, candidate);
+            if (score < ReasonSimilarityService.DEFAULT_THRESHOLD) {
+                continue;
+            }
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("requestId", row.get("requestId"));
+            item.put("requestNo", row.get("requestNo"));
+            item.put("status", row.get("status"));
+            item.put("typeName", row.get("typeName"));
+            item.put("startTime", row.get("startTime"));
+            item.put("endTime", row.get("endTime"));
+            item.put("createdAt", row.get("createdAt"));
+            item.put("scope", scope);
+            item.put("similarity", Math.round(score * 10000.0) / 10000.0);
+            hits.add(item);
+        }
+        hits.sort(Comparator.comparingDouble(
+                (Map<String, Object> m) -> ((Number) m.get("similarity")).doubleValue()).reversed());
+        return hits.size() > SIMILAR_TOP_N ? new ArrayList<>(hits.subList(0, SIMILAR_TOP_N)) : hits;
+    }
+
+    /** 行内密文解密：单条失败只跳过该条，不拖垮整个提示接口（与 decryptReason 同一容错口径）。 */
+    private String decryptReasonRow(Map<String, Object> row) {
+        ReasonCipherService cipher = cipherProvider.getIfAvailable();
+        if (cipher == null || !(row.get("reasonCiphertext") instanceof byte[] bytes) || bytes.length == 0) {
+            return null;
+        }
+        if (!(row.get("reasonNonce") instanceof byte[] nonceBytes)
+                || !(row.get("requestId") instanceof Number reqNum)
+                || !(row.get("revisionNo") instanceof Number revNum)) {
+            return null;
+        }
+        try {
+            byte[] plain = cipher.decrypt(new ReasonCipherService.Ciphertext(bytes, nonceBytes),
+                    reqNum.longValue(), revNum.intValue());
+            return new String(plain, StandardCharsets.UTF_8);
+        } catch (RuntimeException e) {
+            return null;
+        }
     }
 
     // ===================== 退回后重新提交 =====================
