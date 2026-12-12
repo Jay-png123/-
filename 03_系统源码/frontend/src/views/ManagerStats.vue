@@ -1,17 +1,37 @@
 <template>
-  <el-card>
-    <div class="bar">
-      <div>
-        <h3 class="title">学院统计</h3>
-        <span class="sub">只统计授权学院范围内数据；导出与个人下钻均留痕</span>
-      </div>
-      <div class="filters">
-        <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
-                        range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
-                        style="width:260px" @change="load" />
-        <el-button :loading="loading" @click="load">查询</el-button>
+  <div class="page-enter">
+    <PageHeader title="学院统计" desc="只统计授权学院范围内数据；导出与个人下钻均留痕。">
+      <template #actions>
+        <el-button class="filters-toggle" @click="filtersOpen = !filtersOpen">筛选</el-button>
         <el-button :loading="exporting" @click="onExport">导出 CSV</el-button>
-      </div>
+      </template>
+    </PageHeader>
+
+    <!-- 筛选：一行平铺，不再包一层卡片 -->
+    <div class="filterbar filterbar--plain stats-filters" :class="{ open: filtersOpen }">
+      <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
+                      range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
+                      style="width:250px" @change="load" />
+      <el-select v-model="scope.collegeId" placeholder="全部学院" clearable style="width:140px"
+                 @change="onCollegeChange">
+        <el-option v-for="c in collegeOptions" :key="c.collegeId" :label="c.name" :value="c.collegeId" />
+      </el-select>
+      <el-select v-model="scope.majorId" placeholder="全部专业" clearable style="width:150px"
+                 :disabled="!majorOptions.length" @change="onMajorChange">
+        <el-option v-for="m in majorOptions" :key="m.majorId" :label="m.name" :value="m.majorId" />
+      </el-select>
+      <el-select v-model="scope.classId" placeholder="全部班级" clearable style="width:160px"
+                 :disabled="!classOptions.length">
+        <el-option v-for="cl in classOptions" :key="cl.classId" :label="cl.name" :value="cl.classId" />
+      </el-select>
+      <el-select v-model="scope.leaveType" placeholder="全部假别" clearable style="width:120px">
+        <el-option v-for="t in leaveTypeOptions" :key="t" :label="t" :value="t" />
+      </el-select>
+      <el-select v-model="scope.status" placeholder="全部状态" clearable style="width:120px">
+        <el-option v-for="s in statusOptions" :key="s" :label="requestStatusLabel(s)" :value="s" />
+      </el-select>
+      <el-button type="primary" plain :loading="loading" @click="load">查询</el-button>
+      <el-button v-if="hasFilter" link @click="resetFilters">清除筛选</el-button>
     </div>
 
     <el-result v-if="error" icon="error" title="统计数据加载失败" sub-title="网络或服务异常，请点击重试">
@@ -20,95 +40,150 @@
       </template>
     </el-result>
 
-    <div v-else class="cards">
-      <div class="stat"><div class="num">{{ stats.total }}</div><div class="label">申请总数（人次）</div></div>
-      <div class="stat"><div class="num">{{ formatTotalDays(stats.totalDays) }}</div><div class="label">总天数</div></div>
-      <div class="stat"><div class="num">{{ kpi.studentCount }}</div><div class="label">在册学生数</div></div>
-      <div class="stat"><div class="num">{{ kpi.onLeave }}</div><div class="label">当前在假</div></div>
-      <div class="stat">
-        <div class="num">{{ pctOf(kpi.leaveRate) }}</div>
-        <div class="label">请假率</div>
-        <div class="hint-s">人次 ÷ 在册学生</div>
-      </div>
-      <div class="stat">
-        <div class="num">{{ fmtHours(kpi.avgApproveHours) }}</div>
-        <div class="label">审批时效</div>
-        <div class="hint-s">提交 → 末级通过</div>
-      </div>
-      <div class="stat">
-        <div class="num">{{ pctOf(kpi.onTimeRate) }}</div>
-        <div class="label">销假及时率</div>
-        <div class="hint-s">{{ kpi.onTimeCount }} / {{ kpi.dueCount }} 条</div>
-      </div>
-      <div class="stat"><div class="num">{{ pendingCount }}</div><div class="label">审批中</div></div>
+    <div v-else v-loading="loading" class="stack">
+      <el-empty v-if="isEmptyResult" :description="hasFilter ? '当前筛选条件下暂无申请记录' : '当前区间暂无申请记录'"
+                :image-size="64">
+        <el-button type="primary" plain @click="resetFilters">查看全部</el-button>
+      </el-empty>
+
+      <template v-else>
+        <MetricStrip :items="mainKpis" :columns="4" class="rise" />
+
+        <!-- 次级指标：一行文字，替代第二排四张卡片 -->
+        <div class="facts">
+          <span class="fact"><b>{{ formatTotalDays(stats.totalDays) }}</b> 天累计请假</span>
+          <span class="fact-sep" />
+          <span class="fact"><b>{{ kpi.onLeave }}</b> 人当前在假</span>
+          <span class="fact-sep" />
+          <button type="button" class="fact fact-link" @click="toggleStatus('PENDING')">
+            <b>{{ pendingCount }}</b> 件审批中
+          </button>
+          <span class="fact-sep" />
+          <span class="fact">
+            销假及时率 <b>{{ pctOf(kpi.onTimeRate) }}</b>
+            <span class="fact-hint">{{ kpi.onTimeCount }} / {{ kpi.dueCount }} 条</span>
+          </span>
+        </div>
+
+        <section class="panel rise" style="--i: 1">
+          <header class="panel__head panel__head--plain">
+            <div>
+              <div class="panel__title">申请趋势</div>
+              <div class="panel__desc">每日人次与请假天数</div>
+            </div>
+          </header>
+          <div class="panel__body" style="padding-top: 0">
+            <TrendChart :rows="trendRows" height="270px" aria-label="申请趋势：每日人次与天数折线柱状图" />
+          </div>
+        </section>
+
+        <div class="chart-grid">
+          <section class="panel rise" style="--i: 2">
+            <header class="panel__head panel__head--plain">
+              <div>
+                <div class="panel__title">状态分布</div>
+                <div class="panel__desc">点击扇区按状态筛选</div>
+              </div>
+            </header>
+            <div class="panel__body" style="padding-top: 0">
+              <DonutChart :rows="byStatusRows" center-label="状态" height="250px"
+                          aria-label="请假状态分布环形图"
+                          @item-click="onStatusClick" />
+            </div>
+          </section>
+          <section class="panel rise" style="--i: 3">
+            <header class="panel__head panel__head--plain">
+              <div>
+                <div class="panel__title">假别分布</div>
+                <div class="panel__desc">点击扇区按假别筛选</div>
+              </div>
+            </header>
+            <div class="panel__body" style="padding-top: 0">
+              <DonutChart :rows="stats.byType || []" center-label="假别" height="250px"
+                          aria-label="请假假别分布环形图"
+                          @item-click="onTypeClick" />
+            </div>
+          </section>
+        </div>
+
+        <div class="chart-grid">
+          <section class="panel rise" style="--i: 4">
+            <header class="panel__head panel__head--plain">
+              <div>
+                <div class="panel__title">专业排名</div>
+                <div class="panel__desc">点击柱子进入专业明细</div>
+              </div>
+            </header>
+            <div class="panel__body" style="padding-top: 0">
+              <RankBarChart :rows="byMajorRows" id-field="majorId" :top-n="10" height="290px"
+                            aria-label="专业请假人次排名横向柱状图"
+                            @item-click="onMajorClick" />
+            </div>
+          </section>
+          <section class="panel rise" style="--i: 5">
+            <header class="panel__head panel__head--plain">
+              <div>
+                <div class="panel__title">班级排名</div>
+                <div class="panel__desc">点击柱子进入班级明细</div>
+              </div>
+            </header>
+            <div class="panel__body" style="padding-top: 0">
+              <RankBarChart :rows="byClassRows" id-field="classId" :top-n="10" height="290px"
+                            aria-label="班级请假人次排名横向柱状图"
+                            @item-click="onClassClick" />
+            </div>
+          </section>
+        </div>
+      </template>
     </div>
 
-    <el-card shadow="never" class="panel trend-panel">
-      <div class="panel-title">申请趋势（按日）</div>
-      <div v-if="trend.length" class="trend-chart">
-        <div v-for="t in trend" :key="t.day" class="trend-col" :title="`${t.day}：${t.count} 条`">
-          <div class="trend-bar" :style="{ height: barHeight(t.count) }"></div>
-          <div class="trend-day">{{ shortDay(t.day) }}</div>
-        </div>
+    <!-- 专业抽屉：专业 → 申请明细（履职字段） -->
+    <el-drawer v-model="majorDrawer" title="专业明细" size="560px">
+      <div class="crumb">
+        <button type="button" class="crumb-link" @click="majorDrawer = false">总览</button>
+        <span class="crumb-sep">/</span>
+        <b>{{ currentMajor?.name || '—' }}</b>
       </div>
-      <el-empty v-else description="所选区间内暂无申请记录" :image-size="60" />
-    </el-card>
+      <el-table :data="majorRequests" v-loading="majorLoading" size="small" @row-click="onRowOpenClass">
+        <template #empty><EmptyState icon="DocumentChecked" title="该专业暂无申请记录" /></template>
+        <el-table-column label="学生">
+          <template #default="{ row }">
+            <span :class="{ link: row.studentId != null }">{{ row.studentName }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="studentNo" label="学号" width="120" />
+        <el-table-column label="班级" min-width="130">
+          <template #default="{ row }">
+            <span :class="{ link: row.classId != null }">{{ row.className }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column prop="leaveTypeName" label="假别" width="80" />
+        <el-table-column label="时段" min-width="150">
+          <template #default="{ row }">{{ formatLeaveRange(row) }}</template>
+        </el-table-column>
+        <el-table-column label="状态" width="90">
+          <template #default="{ row }">
+            <StatusTag :status="row.status" size="small" />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="84" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="row.classId != null" type="primary" text size="small"
+                       @click="onRowOpenClass(row)">查看班级</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+    </el-drawer>
 
-    <el-row :gutter="16">
-      <el-col :span="8">
-        <el-card shadow="never" class="panel">
-          <div class="panel-title">状态分布</div>
-          <el-table :data="stats.byStatus || []" size="small">
-            <el-table-column label="状态">
-              <template #default="{ row }">{{ statusLabel(row.name) }}</template>
-            </el-table-column>
-            <el-table-column prop="count" label="数量" width="70" />
-            <el-table-column label="占比">
-              <template #default="{ row }">
-                <div class="bar-track"><div class="bar-fill" :style="{ width: pct(row.count, statusMax) }"></div></div>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-col>
-      <el-col :span="8">
-        <el-card shadow="never" class="panel">
-          <div class="panel-title">假别分布</div>
-          <el-table :data="stats.byType || []" size="small">
-            <el-table-column prop="name" label="假别" />
-            <el-table-column prop="count" label="数量" width="70" />
-            <el-table-column label="占比">
-              <template #default="{ row }">
-                <div class="bar-track"><div class="bar-fill" :style="{ width: pct(row.count, typeMax) }"></div></div>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-col>
-      <el-col :span="8">
-        <el-card shadow="never" class="panel">
-          <div class="panel-title">班级分布（点班级下钻）</div>
-          <el-table :data="stats.byClass || []" size="small" @row-click="openClass">
-            <el-table-column label="班级">
-              <template #default="{ row }">
-                <span :class="{ link: row.classId != null }">{{ row.name }}</span>
-              </template>
-            </el-table-column>
-            <el-table-column prop="count" label="数量" width="70" />
-            <el-table-column label="占比">
-              <template #default="{ row }">
-                <div class="bar-track"><div class="bar-fill" :style="{ width: pct(row.count, classMax) }"></div></div>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-col>
-    </el-row>
-
-    <!-- 班级明细抽屉：总览 → 班级 -->
+    <!-- 班级抽屉：班级 → 学生名单 -->
     <el-drawer v-model="classDrawer" title="班级明细" size="560px">
-      <div class="crumb">班级分布 / <b>{{ currentClass?.name || '—' }}</b></div>
+      <div class="crumb">
+        <button type="button" class="crumb-link" @click="classDrawer = false">{{ classBackName }}</button>
+        <span class="crumb-sep">/</span>
+        <b>{{ currentClass?.name || '—' }}</b>
+      </div>
       <el-table :data="classRequests" v-loading="requestsLoading" size="small" @row-click="openStudent">
+        <template #empty><EmptyState icon="DocumentChecked" title="该班级暂无申请记录" /></template>
         <el-table-column label="学生">
           <template #default="{ row }">
             <span :class="{ link: row.studentId != null }">{{ row.studentName }}</span>
@@ -117,18 +192,23 @@
         <el-table-column prop="studentNo" label="学号" width="120" />
         <el-table-column prop="leaveTypeName" label="假别" width="80" />
         <el-table-column label="时段" min-width="150">
-          <template #default="{ row }">{{ fmtMinute(row.startTime) }} ~ {{ fmtMinute(row.endTime) }}</template>
+          <template #default="{ row }">{{ formatLeaveRange(row) }}</template>
         </el-table-column>
         <el-table-column label="状态" width="90">
           <template #default="{ row }">
-            <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+            <StatusTag :status="row.status" size="small" />
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="84" fixed="right">
+          <template #default="{ row }">
+            <el-button v-if="row.studentId != null" type="primary" text size="small"
+                       @click="openStudent(row)">详情</el-button>
           </template>
         </el-table-column>
       </el-table>
-      <el-empty v-if="!requestsLoading && !classRequests.length" description="该班级暂无申请记录" :image-size="60" />
     </el-drawer>
 
-    <!-- 个人受限弹窗：班级 → 学生聚合 -->
+    <!-- 个人受限弹窗：班级/专业 → 学生聚合 -->
     <el-dialog v-model="studentDialog" title="学生请假聚合" width="420px">
       <div v-if="studentDetail" class="detail">
         <div class="detail-row"><span>申请次数</span><b>{{ studentDetail.times }}</b></div>
@@ -136,30 +216,130 @@
         <div class="detail-row"><span>最近一次</span><b>{{ fmtMinute(studentDetail.lastTime) }}</b></div>
         <el-table :data="studentDetail.byType || []" size="small" class="type-break">
           <el-table-column prop="name" label="假别" />
-          <el-table-column prop="count" label="次数" width="80" />
+          <el-table-column prop="count" label="次数" width="80" align="right" />
         </el-table>
         <div class="detail-tip">仅展示聚合信息，不含请假原因、去向与附件。</div>
       </div>
     </el-dialog>
-  </el-card>
+  </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
+import PageHeader from '../components/PageHeader.vue'
 import { ElMessage } from 'element-plus'
-import { getStats, fetchExport, statsRequests, statsStudent } from '../api/admin'
+import {
+  getStats, fetchExport, statsRequests, statsStudent, statsOrgTree
+} from '../api/admin'
+import { listTypes } from '../api/leave'
 import { saveBlob } from '../utils/download'
 import { fmtMinute } from '../utils/format'
-import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
+import { formatLeaveRange } from '../utils/periodSlots'
+import { REQUEST_STATUS, requestStatusLabel, requestStatusColor } from '../utils/leaveStatus'
+import TrendChart from '../components/charts/TrendChart.vue'
+import DonutChart from '../components/charts/DonutChart.vue'
+import RankBarChart from '../components/charts/RankBarChart.vue'
+import StatusTag from '../components/StatusTag.vue'
+import MetricStrip from '../components/MetricStrip.vue'
+import EmptyState from '../components/EmptyState.vue'
 
-const range = ref([])
+const dayKey = (d) => {
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
+}
+/** 默认趋势区间：近 30 天（含今天），避免演示数据集中在一天时 X 轴只剩一根柱。 */
+function defaultRange() {
+  const from = new Date()
+  from.setDate(from.getDate() - 29)
+  return [dayKey(from), dayKey(new Date())]
+}
+const range = ref(defaultRange())
 const loading = ref(false)
 const error = ref(false)
+/** 移动端筛选区折叠开关：大屏常显，小屏通过页头「筛选」按钮展开。 */
+const filtersOpen = ref(false)
 const exporting = ref(false)
-const stats = reactive({ total: 0, totalDays: 0, byStatus: [], byType: [], byClass: [], trend: [] })
+
+/** 全局层级筛选：学院 → 专业 → 班级，外加假别、状态。 */
+const scope = reactive({ collegeId: null, majorId: null, classId: null, leaveType: null, status: null })
+
+const tree = ref([])
+const leaveTypes = ref([])
+
+const stats = reactive({ total: 0, totalDays: 0, byStatus: [], byType: [], byMajor: [], byClass: [], trend: [] })
 const kpi = reactive({ studentCount: 0, onLeave: 0, leaveRate: null, avgApproveHours: null, onTimeRate: null, onTimeCount: 0, dueCount: 0 })
-/** 比率按两位小数百分比展示；无分母时显示占位符，不显示 0%。 */
-/** 不足 1 小时按分钟展示，避免 0.0 小时看起来像没算出来。 */
+
+/** 无申请结果：非加载、非报错且申请总数为 0，用于空区间兜底提示。 */
+const isEmptyResult = computed(() => !error.value && !loading.value && Number(stats.total || 0) === 0)
+/** 当前是否带层级/假别/状态筛选（日期区间不算附加筛选）。 */
+const hasFilter = computed(() => !!(scope.collegeId || scope.majorId || scope.classId || scope.leaveType || scope.status))
+
+/** 趋势按当前日期区间补全无数据日期（0 人次 / 0 天），避免 X 轴只显示有单的一天。 */
+const trendRows = computed(() => {
+  const raw = stats.trend || []
+  const [from, to] = range.value || []
+  if (!from || !to) return raw
+  const cur = new Date(`${from}T00:00:00`)
+  const end = new Date(`${to}T00:00:00`)
+  if (Number.isNaN(cur) || Number.isNaN(end)) return raw
+  // 区间超过 366 天不逐日补骨架，避免超长区间生成上千个刻度；回退为后端聚合结果。
+  const spanDays = Math.round((end.getTime() - cur.getTime()) / 86400000)
+  if (spanDays > 366) return raw
+  const byDay = {}
+  raw.forEach((r) => { if (r.day) byDay[String(r.day).slice(0, 10)] = r })
+  const rows = []
+  while (cur <= end) {
+    const key = dayKey(cur)
+    const hit = byDay[key]
+    rows.push({ day: key, count: Number(hit?.count || 0), days: Number(hit?.days || 0) })
+    cur.setDate(cur.getDate() + 1)
+  }
+  return rows
+})
+
+const statusOptions = Object.keys(REQUEST_STATUS)
+const leaveTypeOptions = computed(() => leaveTypes.value.map((t) => t.name).filter(Boolean))
+
+// ---------- 组织级联选项 ----------
+const collegeOptions = computed(() => tree.value || [])
+const majorOptions = computed(() => {
+  const college = collegeOptions.value.find((c) => c.collegeId === scope.collegeId)
+  return college?.children || []
+})
+const classOptions = computed(() => {
+  const major = majorOptions.value.find((m) => m.majorId === scope.majorId)
+  return major?.children || []
+})
+
+function onCollegeChange() {
+  scope.majorId = null
+  scope.classId = null
+}
+function onMajorChange() {
+  scope.classId = null
+}
+
+// ---------- 图表数据适配 ----------
+const byMajorRows = computed(() =>
+  (stats.byMajor || []).map((r) => ({ majorId: r.majorId, name: r.name, count: r.count })))
+const byClassRows = computed(() =>
+  (stats.byClass || []).map((r) => ({
+    classId: r.classId,
+    name: r.className || r.name,
+    count: r.count
+  })))
+
+/** 状态环图：name 出中文文案，color 取语义色，status 保留原始状态码供点击筛选。 */
+const byStatusRows = computed(() => (stats.byStatus || []).map((r) => ({
+  status: r.name,
+  name: requestStatusLabel(r.name),
+  count: r.count,
+  itemStyle: { color: requestStatusColor(r.name) }
+})))
+
+const pendingCount = computed(() => (stats.byStatus || [])
+  .filter((i) => i.name === 'PENDING').reduce((s, i) => s + (i.count || 0), 0))
+
 function fmtHours(h) {
   if (h == null) return '—'
   return h < 1 ? Math.max(1, Math.round(h * 60)) + ' 分钟' : h.toFixed(1) + ' 小时'
@@ -167,46 +347,35 @@ function fmtHours(h) {
 function pctOf(v) {
   return v == null ? '—' : (v * 100).toFixed(1) + '%'
 }
-
-// 班级下钻
-const classDrawer = ref(false)
-const currentClass = ref(null)
-const classRequests = ref([])
-const requestsLoading = ref(false)
-
-// 个人下钻
-const studentDialog = ref(false)
-const studentDetail = ref(null)
-const studentLoading = ref(false)
-
-const maxOf = (list) => Math.max(1, ...(list || []).map((i) => i.count || 0))
-const statusMax = computed(() => maxOf(stats.byStatus))
-const typeMax = computed(() => maxOf(stats.byType))
-const classMax = computed(() => maxOf(stats.byClass))
-const pct = (count, max) => `${Math.round(((count || 0) / max) * 100)}%`
-
-const pendingCount = computed(() => (stats.byStatus || [])
-  .filter((i) => i.name === 'PENDING').reduce((s, i) => s + (i.count || 0), 0))
-const onLeaveCount = computed(() => (stats.byStatus || [])
-  .filter((i) => ['APPROVED', 'ON_LEAVE'].includes(i.name)).reduce((s, i) => s + (i.count || 0), 0))
-
-// ---------- 按日趋势（纯 CSS 柱状，不引入图表库） ----------
-const trend = computed(() => stats.trend || [])
-const trendMax = computed(() => Math.max(1, ...trend.value.map((i) => i.count || 0)))
-const barHeight = (count) => `${Math.max(4, Math.round(((count || 0) / trendMax.value) * 100))}%`
-const shortDay = (d) => (d ? String(d).slice(5) : '')
-
 /** 总天数：全天显示整数，半天折算后显示一位小数（如 0.5、1.5）。 */
 function formatTotalDays(v) {
   if (v == null) return '—'
   return Number.isInteger(v) ? String(v) : v.toFixed(1)
 }
 
+/** 主 KPI：4 项核心指标，横向一条；其余指标在下方文字带里。 */
+const mainKpis = computed(() => [
+  { key: 'total', label: '申请总数', value: stats.total, unit: '人次', hint: '所选区间内提交', tone: 'brand' },
+  { key: 'students', label: '在册学生', value: kpi.studentCount, unit: '人', hint: '授权范围内', tone: 'brand' },
+  { key: 'leaveRate', label: '请假率', value: pctOf(kpi.leaveRate), hint: '人次 ÷ 在册学生', tone: 'violet' },
+  { key: 'approveHours', label: '审批时效', value: fmtHours(kpi.avgApproveHours), hint: '提交 → 末级通过', tone: 'warning' }
+])
+
+// ---------- 请求参数 ----------
 function params() {
   return {
     from: range.value?.[0] || undefined,
-    to: range.value?.[1] || undefined
+    to: range.value?.[1] || undefined,
+    collegeId: scope.collegeId || undefined,
+    majorId: scope.majorId || undefined,
+    classId: scope.classId || undefined,
+    leaveType: scope.leaveType || undefined,
+    status: scope.status || undefined
   }
+}
+/** 抽屉明细只带日期区间，层级身份由抽屉入参决定，避免与总览筛选互相污染。 */
+function baseRange() {
+  return { from: range.value?.[0] || undefined, to: range.value?.[1] || undefined }
 }
 
 async function load() {
@@ -215,7 +384,7 @@ async function load() {
   try {
     const res = await getStats(params())
     Object.assign(stats, res.data || {})
-      Object.assign(kpi, res.data?.kpi || {})
+    Object.assign(kpi, res.data?.kpi || {})
   } catch (e) {
     error.value = true
   } finally {
@@ -223,29 +392,107 @@ async function load() {
   }
 }
 
-async function openClass(row) {
-  if (row.classId == null) return
+async function loadTree() {
+  try {
+    const res = await statsOrgTree()
+    tree.value = res.data?.tree || []
+  } catch (e) {
+    tree.value = []
+  }
+}
+
+async function loadTypes() {
+  try {
+    // 公共假别字典接口，MANAGER/ADMIN 均可访问；不使用 /admin/leave-types（仅管理员）。
+    const res = await listTypes()
+    leaveTypes.value = res.data || []
+  } catch (e) {
+    leaveTypes.value = []
+  }
+}
+
+function resetFilters() {
+  scope.collegeId = null
+  scope.majorId = null
+  scope.classId = null
+  scope.leaveType = null
+  scope.status = null
+  range.value = defaultRange()
+  load()
+}
+
+// ---------- 图表点击：筛选 / 下钻 ----------
+function toggleStatus(status) {
+  scope.status = scope.status === status ? null : status
+  load()
+}
+function onStatusClick({ status }) {
+  if (status) toggleStatus(status)
+}
+function onTypeClick({ name }) {
+  scope.leaveType = scope.leaveType === name ? null : name
+  load()
+}
+
+// ---------- 专业抽屉 ----------
+const majorDrawer = ref(false)
+const currentMajor = ref(null)
+const majorRequests = ref([])
+const majorLoading = ref(false)
+
+async function onMajorClick({ row }) {
+  currentMajor.value = row
+  majorDrawer.value = true
+  majorLoading.value = true
+  try {
+    const res = await statsRequests({ majorId: row.majorId, ...baseRange(), size: 100 })
+    majorRequests.value = res.data?.items || []
+  } finally {
+    majorLoading.value = false
+  }
+}
+
+// ---------- 班级抽屉 ----------
+const classDrawer = ref(false)
+const currentClass = ref(null)
+const classRequests = ref([])
+const requestsLoading = ref(false)
+const classBackName = ref('总览')
+
+async function openClass(row, backName = '总览') {
   currentClass.value = row
+  classBackName.value = backName
   classDrawer.value = true
   requestsLoading.value = true
   try {
-    const res = await statsRequests({ classId: row.classId, ...params(), size: 100 })
+    const res = await statsRequests({ classId: row.classId, ...baseRange(), size: 100 })
     classRequests.value = res.data?.items || []
   } finally {
     requestsLoading.value = false
   }
 }
+function onClassClick({ row }) {
+  openClass(row, '总览')
+}
+/** 专业抽屉内点班级行：进入班级抽屉，面包屑回退到该专业。 */
+function onRowOpenClass(row) {
+  if (row.classId == null) return
+  openClass({ classId: row.classId, name: row.className }, currentMajor.value?.name || '总览')
+}
+
+// ---------- 个人下钻 ----------
+const studentDialog = ref(false)
+const studentDetail = ref(null)
 
 async function openStudent(row) {
   if (row.studentId == null) return
   studentDialog.value = true
   studentDetail.value = null
-  studentLoading.value = true
   try {
-    const res = await statsStudent(row.studentId, params())
+    const res = await statsStudent(row.studentId, baseRange())
     studentDetail.value = res.data || {}
   } finally {
-    studentLoading.value = false
+    // 个人聚合加载态沿用弹窗内占位，不额外加 loading 遮罩
   }
 }
 
@@ -260,32 +507,61 @@ async function onExport() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  loadTree()
+  loadTypes()
+  load()
+})
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 16px; }
-.title { margin: 0; font-size: 18px; }
-.sub { color: var(--app-text-3); font-size: 12px; }
-.filters { display: flex; gap: 8px; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.stat { flex: 1; background: var(--app-surface); border: 1px solid var(--app-border-light); border-radius: 8px; padding: 16px; }
-.num { font-size: 24px; font-weight: 700; }
-.label { color: var(--app-text-3); font-size: 12px; margin-top: 4px; }
-.hint-s { color: var(--app-text-3); font-size: 11px; margin-top: 2px; }
-.panel-title { font-weight: 600; margin-bottom: 8px; }
-.bar-track { width: 100%; height: 8px; background: #f5f7fa; border-radius: 4px; overflow: hidden; }
-.bar-fill { height: 100%; background: var(--app-primary); border-radius: 4px; }
-.link { color: var(--app-primary); cursor: pointer; }
-.crumb { margin-bottom: 12px; color: var(--app-text-3); font-size: 13px; }
+.stats-filters { margin-bottom: 16px; }
+
+/* 次级指标：一行文字，弱于指标条但比卡片轻 */
+.facts {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: -6px;
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+.fact b { color: var(--ink-800); font-weight: 650; font-variant-numeric: tabular-nums; }
+.fact-sep { width: 1px; height: 11px; background: var(--line); }
+.fact-hint { color: var(--ink-400); font-size: 11.5px; }
+.fact-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--ink-500);
+  cursor: pointer;
+  border-bottom: 1px dashed var(--ink-300);
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.fact-link:hover { color: var(--brand-600); border-color: var(--brand-500); }
+
+.chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+
+.filters-toggle { display: none; }
+.link { color: var(--brand-600); cursor: pointer; }
+.crumb { margin-bottom: 12px; color: var(--ink-500); font-size: 13px; }
+.crumb-link { cursor: pointer; color: var(--brand-600); background: none; border: none; padding: 0; font: inherit; }
+.crumb-link:focus-visible { outline: 2px solid var(--brand-500); outline-offset: 2px; border-radius: 4px; }
+.crumb-sep { margin: 0 6px; }
 .detail-row { display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; }
 .type-break { margin-top: 12px; }
-.detail-tip { margin-top: 12px; color: var(--app-text-3); font-size: 12px; }
+.detail-tip { margin-top: 12px; color: var(--ink-500); font-size: 12px; }
 
-/* ---------- 按日趋势柱状 ---------- */
-.trend-panel { margin-bottom: 16px; }
-.trend-chart { display: flex; align-items: flex-end; gap: 6px; overflow-x: auto; height: 160px; padding-top: 12px; }
-.trend-col { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; flex: 0 0 28px; height: 100%; gap: 4px; }
-.trend-bar { width: 100%; max-width: 22px; min-height: 4px; background: var(--app-primary); border-radius: 4px 4px 0 0; }
-.trend-day { font-size: 11px; color: var(--app-text-3); white-space: nowrap; }
+@media (max-width: 1100px) {
+  .chart-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 768px) {
+  .stats-filters { display: none; }
+  .stats-filters.open { display: flex; }
+  .filters-toggle { display: inline-flex; }
+  .stats-filters :deep(.el-date-editor),
+  .stats-filters :deep(.el-select) { width: 100% !important; }
+}
 </style>

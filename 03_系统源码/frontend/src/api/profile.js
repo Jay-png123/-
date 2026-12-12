@@ -7,5 +7,5 @@ export const getProfile = () => request.get('/profile')
 export const changePassword = (oldPassword, newPassword) =>
   request.post('/profile/password', { oldPassword, newPassword })
 
-/** 侧边菜单红点计数 */
-export const getBadges = () => request.get('/badges')
+/** 侧边菜单红点计数；后台轮询/刷新取数失败不弹全局提示，静默降级为 0。 */
+export const getBadges = () => request.get('/badges', { silent: true })

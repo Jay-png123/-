@@ -3,7 +3,7 @@
 </template>
 
 <style>
-body { margin: 0; font-family: 'Helvetica Neue', Arial, 'Microsoft YaHei', sans-serif; background: #f5f7fa; }
+/* body 的字体/底色统一由 theme.css 的令牌控制，这里不再硬编码覆盖。 */
 
 /*
  * Chrome / Edge 的自动填充会给 input 强行加浅蓝底（-webkit-autofill），

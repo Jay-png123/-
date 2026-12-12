@@ -1,143 +1,224 @@
 <template>
-  <el-card>
+  <div class="page-enter">
+    <PageHeader
+      title="新建请假"
+      :back="true"
+    >
+      <template #actions>
+        <el-button @click="router.back()">取消</el-button>
+        <el-button type="primary" :loading="loading" @click="onSubmit">提交申请</el-button>
+      </template>
+    </PageHeader>
+
     <el-alert
       v-if="isResubmit"
       type="warning"
       :closable="false"
       show-icon
-      title="该申请被退回补充：修改后重新提交，审批将从第 1 级重新开始"
-      style="margin-bottom:12px"
+      title="该申请被退回补充"
+      description="修改后可重新提交，审批将从第 1 级重新开始。"
+      class="resubmit-tip"
     />
 
-    <el-descriptions :column="3" border class="header-info">
-      <el-descriptions-item label="申请人">{{ user?.realName || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="学号">{{ user?.studentNo || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="学院">{{ user?.collegeName || '未分配学院' }}</el-descriptions-item>
-      <el-descriptions-item label="年级班级" :span="3">
-        {{ [user?.grade, user?.className].filter(Boolean).join(' · ') || '未分配班级' }}
-      </el-descriptions-item>
-    </el-descriptions>
+    <el-form ref="formRef" :model="form" :rules="rules" label-position="top" class="sheet" @submit.prevent>
+      <!-- ① 请假信息 -->
+      <section class="panel">
+        <div class="section__head">
+          <h3 class="section__title"><span class="section__index">1</span>请假信息</h3>
+        </div>
+        <div class="section__body">
+          <el-form-item label="请假类别" prop="leaveTypeId">
+            <div class="type-grid" role="radiogroup" aria-label="请假类别">
+              <button
+                v-for="t in types"
+                :key="t.id"
+                type="button"
+                class="type-option"
+                :class="{ active: form.leaveTypeId === t.id }"
+                role="radio"
+                :aria-checked="form.leaveTypeId === t.id"
+                @click="selectType(t.id)"
+              >
+                <span class="type-icon"><el-icon><component :is="typeIcon(t.name)" /></el-icon></span>
+                <span class="type-name">{{ t.name }}</span>
+                <span v-if="t.needAttachment" class="type-req">需材料</span>
+                <el-icon v-if="form.leaveTypeId === t.id" class="type-check"><Check /></el-icon>
+              </button>
+            </div>
+            <div v-if="needAttachment" class="field-tip">
+              <el-icon><Warning /></el-icon>病假须上传校医疗所认可的县（区）级以上医院诊断证明
+            </div>
+          </el-form-item>
 
-    <div v-if="dayCount > 0" class="route-preview">
-      <template v-if="preview.tiers.length">
-        <span class="route-label">本次 {{ dayCountText }} → 审批层级：</span>
-        <el-tag v-for="(t, i) in preview.tiers" :key="i" size="small" class="route-tag">
-          {{ t.roleName || t.roleCode }}
-        </el-tag>
-        <span v-if="preview.referral" class="hint">；末级通过后转休学办理</span>
-      </template>
-      <span v-else class="hint">选定假别与时间后显示审批层级</span>
-    </div>
+          <!-- 起止时间用三列网格：左右各占一整列，输入框宽度必然一致、标签基线必然对齐 -->
+          <div class="time-row">
+            <el-form-item label="开始时间" prop="startTime" class="time-cell">
+              <el-date-picker
+                v-model="form.startTime"
+                type="datetime"
+                placeholder="选择开始日期时间"
+                value-format="YYYY-MM-DDTHH:mm:ss"
+                format="YYYY-MM-DD HH:mm"
+              />
+            </el-form-item>
+            <span class="time-arrow" aria-hidden="true">→</span>
+            <el-form-item label="结束时间" prop="endTime" class="time-cell">
+              <el-date-picker
+                v-model="form.endTime"
+                type="datetime"
+                placeholder="选择结束日期时间"
+                value-format="YYYY-MM-DDTHH:mm:ss"
+                format="YYYY-MM-DD HH:mm"
+              />
+            </el-form-item>
+          </div>
 
-    <el-form :model="form" :rules="rules" ref="formRef" label-width="110px" style="max-width: 640px; margin-top: 20px" @submit.prevent>
-      <el-form-item label="请假类别">
-        <el-radio-group v-model="form.leaveTypeId">
-          <el-radio v-for="t in types" :key="t.id" :value="t.id">{{ t.name }}</el-radio>
-        </el-radio-group>
-        <div v-if="needAttachment" class="tip">病假需提供校医疗所认可的县（区）级以上医院诊断证明</div>
-      </el-form-item>
+          <div class="meta-row">
+            <el-tooltip v-if="dayCountText" placement="top" content="不满 24 小时计 0.5 天；满 24 小时按自然日（含首尾）计算。">
+              <span class="days-badge">
+                <el-icon><Clock /></el-icon>{{ dayCountText }}
+              </span>
+            </el-tooltip>
+          </div>
 
-      <el-form-item v-if="!isResubmit" label="是否续假">
-        <el-switch v-model="isRenew" />
-      </el-form-item>
+          <!-- 审批链：只在这里预览一次，提交弹窗里不再重复 -->
+          <div class="chain" :class="{ 'is-empty': !preview.tiers.length }">
+            <span class="chain-label">审批流程</span>
+            <template v-if="preview.tiers.length">
+              <span v-for="(t, i) in preview.tiers" :key="i" class="chain-step">
+                <span class="chain-idx">{{ i + 1 }}</span>{{ t.roleName || t.roleCode }}
+              </span>
+              <span v-if="preview.referral" class="chain-note">末级通过后转休学办理</span>
+            </template>
+            <span v-else class="chain-empty">选定假别与请假时间后显示审批层级</span>
+          </div>
 
-      <el-form-item v-if="!isResubmit && isRenew" label="原请假单">
-        <el-select v-model="form.parentId" placeholder="选择要续期的请假单" style="width:100%">
-          <el-option
-            v-for="r in renewable"
-            :key="r.id"
-            :label="`${r.requestNo}（${r.typeName} ${slotText(r)}）`"
-            :value="r.id"
-          />
-        </el-select>
-        <div v-if="isRenew && !renewable.length" class="tip">暂无可续期的已批准请假单</div>
-      </el-form-item>
+          <div class="renew-row">
+            <el-switch v-model="isRenew" active-text="这是一次续假" :disabled="isResubmit" />
+            <el-select
+              v-if="isRenew && !isResubmit"
+              v-model="form.parentId"
+              placeholder="选择要续期的请假单"
+              class="renew-select"
+            >
+              <el-option
+                v-for="r in renewable"
+                :key="r.id"
+                :label="`${r.requestNo}（${r.typeName} ${slotText(r)}）`"
+                :value="r.id"
+              />
+            </el-select>
+            <span v-if="isRenew && !isResubmit && !renewable.length" class="field-tip-inline">
+              暂无可续期的已批准请假单
+            </span>
+          </div>
+        </div>
+      </section>
 
-      <el-form-item label="请假时间">
-        <el-date-picker
-          v-model="form.timeRange"
-          type="daterange"
-          range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          value-format="YYYY-MM-DD"
-          format="YYYY-MM-DD"
-          :default-time="defaultTime"
-          style="width:100%"
-          @change="onRangeChange"
-        />
-        <el-radio-group v-model="form.periodSlot" class="slot-group" @change="onSlotChange">
-          <el-radio value="">全天</el-radio>
-          <el-radio value="MORNING">上午</el-radio>
-          <el-radio value="AFTERNOON">下午</el-radio>
-          <el-radio value="EVENING">晚上</el-radio>
-        </el-radio-group>
-        <div v-if="dayCount > 0" class="tip">{{ dayCountText }}</div>
-      </el-form-item>
+      <!-- ② 离校信息 -->
+      <section class="panel">
+        <div class="section__head">
+          <h3 class="section__title"><span class="section__index">2</span>离校信息</h3>
+        </div>
+        <div class="section__body">
+          <el-form-item label="是否离校" prop="offCampus">
+            <div class="segmented" role="radiogroup" aria-label="是否离校">
+              <button type="button" class="segmented__item" :class="{ 'is-active': form.offCampus === 'NO' }"
+                      role="radio" :aria-checked="form.offCampus === 'NO'" @click="form.offCampus = 'NO'">
+                <el-icon><HomeFilled /></el-icon>不离校
+              </button>
+              <button type="button" class="segmented__item" :class="{ 'is-active': form.offCampus === 'YES' }"
+                      role="radio" :aria-checked="form.offCampus === 'YES'" @click="form.offCampus = 'YES'">
+                <el-icon><Van /></el-icon>离校
+              </button>
+            </div>
+          </el-form-item>
 
-      <el-form-item label="是否离校">
-        <el-radio-group v-model="form.offCampus">
-          <el-radio value="NO">不离校</el-radio>
-          <el-radio value="YES">离校</el-radio>
-        </el-radio-group>
-      </el-form-item>
+          <transition name="view-fade">
+            <el-form-item v-if="form.offCampus === 'YES'" label="外出地点" prop="destination">
+              <el-input v-model="form.destination" maxlength="200" show-word-limit
+                        placeholder="请填写外出地点 / 去向" />
+            </el-form-item>
+          </transition>
+        </div>
+      </section>
 
-      <template v-if="form.offCampus === 'YES'">
-        <el-form-item label="离校时间">
-          <el-date-picker
-            v-model="form.departureTime"
-            type="datetime"
-            placeholder="选择离校时间"
-            value-format="YYYY-MM-DDTHH:mm:ss"
-            style="width:100%"
-          />
-        </el-form-item>
+      <!-- ③ 事由与材料 -->
+      <section class="panel">
+        <div class="section__head">
+          <h3 class="section__title"><span class="section__index">3</span>事由与材料</h3>
+        </div>
+        <div class="section__body">
+          <el-form-item label="请假理由" prop="reason">
+            <el-input
+              v-model="form.reason"
+              type="textarea"
+              :rows="5"
+              maxlength="500"
+              show-word-limit
+              resize="none"
+              placeholder="请填写请假事由，例如：身体不适需就医、家中有事需回家等（演示数据请勿使用真实信息）"
+            />
+          </el-form-item>
 
-        <el-form-item label="返校时间">
-          <el-date-picker
-            v-model="form.plannedReturnTime"
-            type="datetime"
-            placeholder="选择计划返校时间"
-            value-format="YYYY-MM-DDTHH:mm:ss"
-            style="width:100%"
-          />
-        </el-form-item>
+          <el-form-item label="证明材料">
+            <el-upload
+              v-model:file-list="files"
+              class="uploader"
+              drag
+              :auto-upload="false"
+              :limit="5"
+              accept=".pdf,.jpg,.jpeg,.png"
+              multiple
+              :on-change="onFileChange"
+            >
+              <div class="upload-inner">
+                <el-icon class="upload-icon"><UploadFilled /></el-icon>
+                <div class="upload-text">拖拽文件到此处，或 <em>点击选择</em></div>
+                <div class="upload-hint">支持 PDF / JPG / PNG，单个不超过 10MB，最多 5 个</div>
+              </div>
+            </el-upload>
+          </el-form-item>
+        </div>
+      </section>
 
-        <el-form-item label="外出地点">
-          <el-input v-model="form.destination" maxlength="200" show-word-limit
-                    placeholder="请填写外出地点/去向" />
-        </el-form-item>
-      </template>
-
-      <el-form-item label="请假理由">
-        <el-input v-model="form.reason" type="textarea" :rows="4" maxlength="500" show-word-limit
-                  placeholder="请如实填写请假事由（虚构数据仅用于演示）" />
-      </el-form-item>
-
-      <el-form-item label="证明材料">
-        <el-upload
-          v-model:file-list="files"
-          :auto-upload="false"
-          :limit="5"
-          accept=".pdf,.jpg,.jpeg,.png"
-          multiple
-          :on-change="onFileChange"
-        >
-          <el-button>选择文件</el-button>
-          <template #tip>
-            <div class="tip">支持 PDF / JPG / PNG，单个不超过 10MB，最多 5 个；病假须上传诊断证明</div>
-          </template>
-        </el-upload>
-      </el-form-item>
-
-      <el-form-item>
-        <el-button type="primary" :loading="loading" @click="onSubmit">
-          {{ isResubmit ? '重新提交' : '提交申请' }}
-        </el-button>
-        <el-button @click="router.back()">取消</el-button>
-      </el-form-item>
+      <!-- 唯一提交区：进度 + 操作，页头按钮与这里共用同一动作 -->
+      <footer class="sheet-foot">
+        <div class="foot-meta">
+          <span class="progress-text">已填 <b>{{ progress.filled }}/{{ progress.total }}</b></span>
+          <span class="foot-dot">·</span>
+          <span>{{ dayCountText || '时长待选' }}</span>
+        </div>
+        <div class="foot-actions">
+          <el-button @click="router.back()">取消</el-button>
+          <el-button type="primary" :loading="loading" @click="onSubmit">提交申请</el-button>
+        </div>
+      </footer>
     </el-form>
-  </el-card>
+
+    <!-- 提交前复核：全流程唯一一次信息汇总 -->
+    <el-dialog v-model="confirmVisible" title="确认提交请假申请" width="520px">
+      <el-alert type="info" :closable="false" show-icon class="confirm-alert"
+                title="请确认以下信息无误，提交后将进入审批流程。" />
+      <div class="ui-info-grid confirm-grid">
+        <div class="ui-kv"><label>申请人</label><div>{{ user?.realName || '—' }}<span class="muted"> · {{ user?.studentNo || '—' }}</span></div></div>
+        <div class="ui-kv"><label>假别</label><div>{{ confirmTypeName }}</div></div>
+        <div class="ui-kv span-2"><label>请假时间</label><div>{{ confirmRangeText }}</div></div>
+        <div class="ui-kv"><label>时长</label><div>{{ dayCountText || '—' }}</div></div>
+        <div class="ui-kv"><label>是否离校</label><div>{{ form.offCampus === 'YES' ? (form.destination || '离校') : '不离校' }}</div></div>
+        <div class="ui-kv"><label>证明材料</label><div>{{ files.length }} 个</div></div>
+        <div class="ui-kv">
+          <label>审批层级</label>
+          <div>{{ preview.tiers.length ? preview.tiers.map((t) => t.roleName || t.roleCode).join(' → ') : '提交后自动匹配' }}</div>
+        </div>
+        <div class="ui-kv span-2"><label>请假理由</label><div class="reason-text">{{ form.reason || '—' }}</div></div>
+      </div>
+      <template #footer>
+        <el-button @click="confirmVisible = false">返回修改</el-button>
+        <el-button type="primary" :loading="loading" @click="doSubmit">确认提交</el-button>
+      </template>
+    </el-dialog>
+  </div>
 </template>
 
 <script setup>
@@ -148,7 +229,8 @@ import { listTypes, myRequests, submitRequest, resubmitRequest, requestDetail, u
 import { getProfile } from '../api/profile'
 import { useUserStore } from '../store/user'
 import { fmtMinute } from '../utils/format'
-import { PERIOD_SLOTS, ALL_DAY_TIME as ALL_DAY_TIME_SLOT } from '../utils/periodSlots'
+import { formatLeaveRange } from '../utils/periodSlots'
+import PageHeader from '../components/PageHeader.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -168,11 +250,9 @@ const isRenew = ref(false)
 const loading = ref(false)
 const form = reactive({
   leaveTypeId: null,
-  timeRange: [],
-  periodSlot: '',
+  startTime: '',
+  endTime: '',
   offCampus: 'NO',
-  departureTime: '',
-  plannedReturnTime: '',
   destination: '',
   reason: '',
   parentId: null
@@ -184,41 +264,69 @@ const formRef = ref(null)
 /** 表单校验规则：必填项由 Element Plus 渲染红星并做字段级高亮。 */
 const rules = {
   leaveTypeId: [{ required: true, message: '请选择请假类别', trigger: 'change' }],
-  timeRange: [{ required: true, message: '请选择请假起止时间', trigger: 'change' }],
-  periodSlot: [{ required: false, trigger: 'change' }],
+  startTime: [{ required: true, message: '请选择开始时间', trigger: 'change' }],
+  endTime: [{ required: true, message: '请选择结束时间', trigger: 'change' }],
   offCampus: [{ required: true, message: '请选择是否离校', trigger: 'change' }],
   destination: [{ required: true, message: '请填写外出地点', trigger: 'blur' }],
   reason: [{ required: true, message: '请填写请假理由', trigger: 'blur' }]
 }
 
-/** 各时段对应的起止时刻与标签，统一引用公共时段模块。 */
-const SLOT_TIME = Object.fromEntries(Object.entries(PERIOD_SLOTS).map(([k, v]) => [k, v.time]))
-const SLOT_LABEL = Object.fromEntries(Object.entries(PERIOD_SLOTS).map(([k, v]) => [k, v.label]))
-const ALL_DAY_TIME = [...ALL_DAY_TIME_SLOT]
+/** 假别图标：按名称匹配，未知假别回落到通用图标。 */
+function typeIcon(name) {
+  const n = String(name || '')
+  if (n.includes('病')) return 'FirstAidKit'
+  if (n.includes('事')) return 'ChatLineSquare'
+  if (n.includes('公')) return 'OfficeBuilding'
+  if (n.includes('丧')) return 'Umbrella'
+  return 'MoreFilled'
+}
 
-/** 时间选择器的默认时刻：上午 08:20 到下午 18:10，和作息表对齐。 */
-const defaultTime = [new Date(2000, 0, 1, 8, 20, 0), new Date(2000, 0, 1, 18, 10, 0)]
+/** 一天的分钟数：跨度满 24:00:00 按自然日，否则计半天（与后端口径一致）。 */
+const MINUTES_PER_DAY = 24 * 60
 
-/** 是否为单日单时段（半天）。 */
-const isHalfDay = computed(() => !!form.periodSlot)
-
-/** 天数：半天按 0.5 天；全天按自然日含首尾计算，与后端 naturalDays 口径一致。 */
+/** 天数：<24h 计 0.5 天；≥24h 按自然日含首尾计算。 */
 const dayCount = computed(() => {
-  if (isHalfDay.value) return 0.5
-  const range = form.timeRange
-  if (!range || range.length !== 2 || !range[0] || !range[1]) return 0
-  const start = new Date(`${range[0]}T00:00:00`)
-  const end = new Date(`${range[1]}T00:00:00`)
-  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0
+  const start = form.startTime ? new Date(form.startTime) : null
+  const end = form.endTime ? new Date(form.endTime) : null
+  if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0
+  if (end.getTime() < start.getTime()) return 0
+  const minutes = Math.round((end.getTime() - start.getTime()) / 60000)
+  if (minutes < MINUTES_PER_DAY) return 0.5
   const days = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1
   return days > 0 ? days : 0
 })
 
-/** 时段提示文案：未选日期不显示天数；半天显示 0.5 天与时段名，全天显示自然日天数。 */
+/** 时长提示文案：未选时间不显示；半天标注不满 24 小时，全天显示自然日天数。 */
 const dayCountText = computed(() => {
-  if (!form.timeRange?.length || !form.timeRange[0]) return ''
-  if (isHalfDay.value) return `0.5 天（${SLOT_LABEL[form.periodSlot]}）`
-  return `共 ${dayCount.value} 天（含首尾自然日）`
+  if (!form.startTime || !form.endTime) return ''
+  if (dayCount.value === 0.5) return '0.5 天（不满 24 小时）'
+  return `共 ${dayCount.value} 天`
+})
+
+/** 提交前复核弹窗：汇总已填内容，二次确认后才真正提交。 */
+const confirmVisible = ref(false)
+/** 必填项完成度：离校地点仅在选择离校时计入，用于页脚「已填 X/Y」提示。 */
+const progress = computed(() => {
+  const items = [
+    !!form.leaveTypeId,
+    !!(form.startTime && form.endTime),
+    !!form.offCampus,
+    form.offCampus === 'YES' ? !!form.destination.trim() : true,
+    !!form.reason.trim()
+  ]
+  return { filled: items.filter(Boolean).length, total: items.length }
+})
+
+/** 复核通过后真正提交所需的起止时刻，避免在提交时重复推导。 */
+const submitDraft = reactive({ startTime: '', endTime: '' })
+
+const confirmTypeName = computed(() => types.value.find((t) => t.id === form.leaveTypeId)?.name || '—')
+
+const confirmRangeText = computed(() => {
+  if (!form.startTime) return '—'
+  const s = fmtMinute(form.startTime)
+  const e = form.endTime ? fmtMinute(form.endTime) : ''
+  return e ? `${s} 至 ${e}` : s
 })
 
 /** 审批链预览：按假别与天数返回将经过的层级（只读，不写库）。 */
@@ -240,30 +348,10 @@ async function loadPreview() {
 }
 watch(() => [form.leaveTypeId, dayCount.value], loadPreview)
 
-/** 单日单时段：选定上午/下午/晚上时，结束日期必须对齐开始日期。 */
-function clampToSingleDay() {
-  if (form.periodSlot && form.timeRange?.length === 2 && form.timeRange[0] !== form.timeRange[1]) {
-    form.timeRange = [form.timeRange[0], form.timeRange[0]]
-  }
-}
-function onRangeChange() { clampToSingleDay() }
-async function onSlotChange() {
-  // 跨日选择时段时不静默压缩日期范围，先询问用户是否确认改为单日。
-  if (form.periodSlot && form.timeRange?.length === 2 && form.timeRange[0] !== form.timeRange[1]) {
-    try {
-      await ElMessageBox.confirm('上午/下午/晚上仅支持同一天，是否将结束日期改为与开始日期同一天？', '时段调整', {
-        type: 'warning',
-        confirmButtonText: '调整为单日',
-        cancelButtonText: '取消'
-      })
-      clampToSingleDay()
-    } catch (e) {
-      // 用户取消：回退时段选择为全天
-      form.periodSlot = ''
-    }
-    return
-  }
-  clampToSingleDay()
+/** 选择假别：点击卡片即写入，并立即触发字段校验。 */
+function selectType(id) {
+  form.leaveTypeId = id
+  formRef.value?.validateField('leaveTypeId').catch(() => {})
 }
 
 /** 附件大小前置校验：单个文件不得超过 10MB，超限直接拦截并提示。 */
@@ -284,9 +372,7 @@ const needAttachment = computed(() => {
 /** 只有本人已批准/休假中的单可以续假。 */
 const renewable = computed(() => mine.value.filter((r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)))
 
-function slotText(row) {
-  return `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
-}
+function slotText(row) { return formatLeaveRange(row) }
 
 /** 表单是否被改动：用于路由离开前提醒，避免理由与附件被静默丢弃。 */
 const dirty = ref(false)
@@ -320,11 +406,9 @@ onMounted(async () => {
     // 用当前版本内容回填，学生在此基础上修改
     const detail = (await requestDetail(resubmitId)).data
     form.leaveTypeId = detail.leaveTypeId
-    form.timeRange = detail.startTime && detail.endTime ? [detail.startTime.slice(0, 10), detail.endTime.slice(0, 10)] : []
-    form.periodSlot = detail.periodSlot || ''
+    form.startTime = detail.startTime || ''
+    form.endTime = detail.endTime || ''
     form.offCampus = detail.offCampus || 'NO'
-    form.departureTime = detail.departureTime || ''
-    form.plannedReturnTime = detail.plannedReturnTime || ''
     form.destination = detail.destination || ''
     form.reason = detail.reason || ''
   }
@@ -349,28 +433,17 @@ async function onSubmit() {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
 
-  const [startDate, endDate] = form.timeRange
-  if (endDate < startDate) {
+  if (!form.startTime || !form.endTime) {
+    ElMessage.warning('请选择请假起止时间')
+    return
+  }
+  if (new Date(form.endTime) < new Date(form.startTime)) {
     ElMessage.warning('结束时间不能早于开始时间')
     return
   }
-  const slot = form.periodSlot || null
-  if (slot && startDate !== endDate) {
-    ElMessage.warning('上午/下午/晚上只能选择同一天')
-    return
-  }
-  const [sT, eT] = slot ? SLOT_TIME[slot] : ALL_DAY_TIME
-  const startTime = `${startDate}T${sT}`
-  const endTime = `${endDate}T${eT}`
+  const startTime = form.startTime
+  const endTime = form.endTime
   if (form.offCampus === 'YES') {
-    if (!form.departureTime || !form.plannedReturnTime) {
-      ElMessage.warning('请填写离校时间和返校时间')
-      return
-    }
-    if (form.plannedReturnTime < form.departureTime) {
-      ElMessage.warning('返校时间不能早于离校时间')
-      return
-    }
     if (!form.destination.trim()) {
       ElMessage.warning('请填写外出地点')
       return
@@ -390,16 +463,22 @@ async function onSubmit() {
     return
   }
 
+  // 前置校验全部通过后，先进入复核弹窗，确认无误再真正提交。
+  submitDraft.startTime = startTime
+  submitDraft.endTime = endTime
+  confirmVisible.value = true
+}
+
+async function doSubmit() {
+  const { startTime, endTime } = submitDraft
   loading.value = true
   try {
     const payload = {
       leaveTypeId: form.leaveTypeId,
       startTime,
       endTime,
-      periodSlot: slot,
+      periodSlot: null,
       offCampus: form.offCampus,
-      departureTime: form.offCampus === 'YES' ? form.departureTime : null,
-      plannedReturnTime: form.offCampus === 'YES' ? form.plannedReturnTime : null,
       destination: form.offCampus === 'YES' ? form.destination.trim() : null,
       reason: form.reason,
       parentId: !isResubmit.value && isRenew.value ? form.parentId : null
@@ -413,20 +492,21 @@ async function onSubmit() {
       const res = await submitRequest(payload)
       requestId = res.data
     }
-    const failed = []
+    const failedFiles = []
     for (const item of files.value) {
       try {
         await uploadAttachment(requestId, item.raw)
       } catch (e) {
-        failed.push(item.name)
+        failedFiles.push(item.name)
       }
     }
-    if (failed.length) {
-      ElMessage.warning(`申请已提交，但附件上传失败：${failed.join('、')}；可在“我的请假”详情里重新上传`)
+    if (failedFiles.length) {
+      ElMessage.warning(`申请已提交，但附件上传失败：${failedFiles.join('、')}；可在“我的请假”详情里重新上传`)
     } else if (!isResubmit.value) {
       ElMessage.success('提交成功，等待审批')
     }
     dirty.value = false
+    confirmVisible.value = false
     router.push('/my')
   } finally {
     loading.value = false
@@ -435,10 +515,203 @@ async function onSubmit() {
 </script>
 
 <style scoped>
-.header-info { margin-bottom: 4px; }
-.route-preview { margin: 12px 0 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.route-label { font-size: var(--app-fs-sm); color: var(--app-text-2); }
-.route-tag { margin-right: 4px; }
-.slot-group { margin: 8px 0 0; }
-.tip { font-size: 12px; color: #6b7789; line-height: 1.6; }
+.resubmit-tip { margin-bottom: 16px; border-radius: var(--radius); }
+
+/* 单栏聚焦：表单宽度上限 860，右侧不再挂摘要栏 */
+.sheet { max-width: 860px; display: flex; flex-direction: column; gap: 16px; }
+
+:deep(.el-form-item) { margin-bottom: 20px; }
+:deep(.el-form-item:last-child) { margin-bottom: 0; }
+:deep(.el-form-item__label) { font-size: 12.5px; font-weight: 500; color: var(--ink-600); padding-bottom: 6px; }
+:deep(.el-input__wrapper), :deep(.el-textarea__inner) { background: var(--surface); }
+:deep(.el-textarea__inner) { padding: 10px 12px; line-height: 1.7; }
+
+/* 假别选择 */
+.type-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(124px, 1fr));
+  gap: 10px;
+  width: 100%;
+}
+.type-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease), box-shadow var(--dur) var(--ease);
+}
+.type-option:hover { border-color: var(--brand-200); background: var(--bg-subtle); }
+.type-option.active {
+  border-color: var(--brand-500);
+  background: var(--brand-50);
+  box-shadow: 0 0 0 1px var(--brand-500) inset;
+}
+.type-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  color: var(--ink-500);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  flex: none;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.type-option.active .type-icon { background: var(--brand-600); color: #fff; }
+.type-name { font-size: 13px; font-weight: 600; color: var(--ink-800); }
+.type-option.active .type-name { color: var(--brand-700); }
+.type-req {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  font-size: 10px;
+  color: var(--warning);
+  background: var(--warning-soft);
+  border-radius: 999px;
+  padding: 0 5px;
+}
+.type-check { position: absolute; right: 7px; bottom: 6px; color: var(--brand-600); font-size: 12px; }
+
+/* 起止时间：三列网格保证左右输入框等宽、标签基线对齐 */
+.time-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
+  align-items: end;
+  gap: 10px;
+}
+/*
+ * 两个时间项必须用同一套外边距：align-items 对齐的是「外边距盒」，
+ * 通用规则里的 :last-child{margin-bottom:0} 只会命中「结束时间」，
+ * 导致两项错位 20px。这里显式统一为 0，间距交给下面的 .meta-row 承担。
+ */
+:deep(.el-form-item.time-cell) { margin-bottom: 0; min-width: 0; }
+.time-cell :deep(.el-date-editor) { width: 100%; }
+.time-arrow {
+  padding-bottom: 13px;
+  color: var(--ink-300);
+  font-size: 14px;
+  text-align: center;
+  line-height: 1;
+}
+
+.meta-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 12px 0 16px; }
+.days-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand-700);
+  background: var(--brand-50);
+  border-radius: 999px;
+  padding: 3px 9px;
+  cursor: help;
+}
+.field-tip-inline { font-size: 12px; color: var(--ink-400); }
+.field-tip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ink-500);
+  line-height: 1.6;
+}
+.field-tip .el-icon { color: var(--warning); }
+
+/* 审批链：一行 chips，替代原来的卡片式预览 */
+.chain {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  margin-bottom: 16px;
+}
+.chain-label { font-size: 12px; font-weight: 600; color: var(--ink-600); }
+.chain-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--ink-700);
+  background: var(--surface);
+  border: 1px solid var(--line-light);
+  border-radius: 999px;
+  padding: 2px 9px 2px 4px;
+}
+.chain-idx {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: var(--brand-50);
+  color: var(--brand-600);
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.chain-note { font-size: 11.5px; color: var(--violet); }
+.chain-empty { font-size: 12px; color: var(--ink-400); }
+
+.renew-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.renew-select { width: 320px; max-width: 100%; }
+
+/* 底部提交区：sticky 但不悬浮遮挡内容 */
+.sheet-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  background: rgba(255, 255, 255, .92);
+  backdrop-filter: blur(8px);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: 0 -2px 12px rgba(26, 34, 48, .05);
+}
+.foot-meta { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-600); }
+.progress-text b { color: var(--ink-900); font-weight: 650; }
+.foot-dot { color: var(--ink-300); }
+.foot-actions { display: flex; gap: 8px; }
+
+/* 上传 */
+.uploader { width: 100%; }
+.uploader :deep(.el-upload) { width: 100%; }
+.uploader :deep(.el-upload-dragger) { padding: 20px 16px; }
+.upload-inner { display: flex; flex-direction: column; align-items: center; }
+.upload-icon { font-size: 26px; color: var(--brand-500); margin-bottom: 6px; }
+.upload-text { font-size: 13px; color: var(--ink-600); }
+.upload-text em { font-style: normal; color: var(--brand-600); font-weight: 600; }
+.upload-hint { font-size: 11px; color: var(--ink-400); margin-top: 3px; }
+
+/* 确认弹窗 */
+.confirm-alert { margin-bottom: 14px; border-radius: 8px; }
+.confirm-grid { gap: 14px 20px; }
+.reason-text { white-space: pre-wrap; line-height: 1.65; }
+.muted { color: var(--ink-500); font-weight: 400; }
+
+@media (max-width: 640px) {
+  .time-row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .time-arrow { display: none; }
+  .type-grid { grid-template-columns: 1fr 1fr; }
+  .foot-actions { width: 100%; }
+  .foot-actions .el-button { flex: 1; }
+}
 </style>

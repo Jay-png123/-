@@ -1,14 +1,17 @@
 <template>
   <el-container class="layout">
-    <el-aside class="sider">
+    <el-aside class="sider" :class="{ collapsed, 'mobile-open': mobileOpen }">
       <div class="brand">
-        <div class="brand-mark"><el-icon><School /></el-icon></div>
-        <span class="brand-text">请假管理系统</span>
+        <div class="brand-mark"><AppLogo /></div>
+        <div v-show="!collapsed" class="brand-copy">
+          <span class="brand-text">请假管理</span>
+          <span class="brand-sub">Leave Approval</span>
+        </div>
       </div>
 
-      <el-menu :default-active="active" router class="menu">
+      <el-menu :default-active="active" router :collapse="collapsed" class="menu">
         <el-menu-item index="/dashboard">
-          <el-icon><HomeFilled /></el-icon><span>首页</span>
+          <el-icon><HomeFilled /></el-icon><span>工作台</span>
         </el-menu-item>
 
         <template v-if="isStudent">
@@ -25,11 +28,8 @@
           <div class="menu-group">审批办理</div>
           <el-menu-item index="/pending">
             <el-icon><Checked /></el-icon>
-            <span>审批待办</span>
+            <span>审批中心</span>
             <span v-if="badges.pending" class="dot">{{ badges.pending }}</span>
-          </el-menu-item>
-          <el-menu-item index="/handled">
-            <el-icon><DocumentChecked /></el-icon><span>已办</span>
           </el-menu-item>
         </template>
 
@@ -38,14 +38,6 @@
             <el-icon><Clock /></el-icon>
             <span>销假待办</span>
             <span v-if="checkInBadge" class="dot">{{ checkInBadge }}</span>
-          </el-menu-item>
-        </template>
-
-        <template v-if="isAdmin">
-          <div class="menu-group">系统管理</div>
-          <el-menu-item index="/admin">
-            <el-icon><Setting /></el-icon><span>管理后台</span>
-            <span v-if="badges.archivable" class="dot">{{ badges.archivable }}</span>
           </el-menu-item>
         </template>
 
@@ -83,49 +75,92 @@
             <el-icon><DataAnalysis /></el-icon><span>学院统计</span>
           </el-menu-item>
         </template>
+
+        <template v-if="isAdmin">
+          <div class="menu-group">系统管理</div>
+          <el-menu-item index="/admin">
+            <el-icon><Setting /></el-icon><span>管理后台</span>
+            <span v-if="badges.archivable" class="dot">{{ badges.archivable }}</span>
+          </el-menu-item>
+        </template>
       </el-menu>
+
+      <div class="sider-foot">
+        <span v-if="!collapsed" class="env-badge">演示环境</span>
+        <el-tooltip v-if="collapsed" content="演示环境，数据均为虚构" placement="right">
+          <el-icon class="env-dot"><InfoFilled /></el-icon>
+        </el-tooltip>
+      </div>
     </el-aside>
+
+    <div v-if="mobileOpen" class="sider-mask" @click="mobileOpen = false" />
 
     <el-container class="main">
       <el-header class="header">
         <div class="header-left">
-          <span class="header-title">{{ pageTitle }}</span>
-          <span class="header-sub">{{ roleLabel(store.role) }}</span>
+          <span class="mobile-brand"><AppLogo /></span>
+          <el-icon class="icon-btn" role="button" tabindex="0" aria-label="折叠侧栏"
+                   @click="toggleCollapse" @keydown.enter="toggleCollapse" @keydown.space.prevent="toggleCollapse">
+            <Expand v-if="collapsed" /><Fold v-else />
+          </el-icon>
+          <div class="title-block">
+            <span v-if="!isHome && crumbGroup" class="title-group">{{ crumbGroup }}</span>
+            <h1 class="title">{{ pageTitle }}</h1>
+          </div>
         </div>
         <div class="header-right">
-          <el-badge :value="badges.notifications" :hidden="!badges.notifications" class="bell">
-            <el-icon class="bell-icon" role="button" tabindex="0" aria-label="通知" @click="router.push('/notifications')"
-              @keydown.enter="router.push('/notifications')"><Bell /></el-icon>
-          </el-badge>
+          <el-tooltip content="站内通知" placement="bottom">
+            <el-badge :value="badges.notifications" :hidden="!badges.notifications" :max="99" :offset="[0, 2]" class="bell">
+              <el-icon class="icon-btn" role="button" tabindex="0" aria-label="通知"
+                       @click="router.push('/notifications')"
+                       @keydown.enter="router.push('/notifications')"
+                       @keydown.space.prevent="router.push('/notifications')"><Bell /></el-icon>
+            </el-badge>
+          </el-tooltip>
+          <span class="header-divider" />
           <el-dropdown trigger="click" @command="onCommand">
-            <span class="user-entry">
-              <el-avatar :size="30" class="avatar">{{ initial }}</el-avatar>
-              <span class="user-name">{{ user?.realName }}</span>
+            <span class="user-entry" role="button" tabindex="0" aria-haspopup="menu" aria-label="用户菜单">
+              <el-avatar :size="28" class="avatar">{{ initial }}</el-avatar>
+              <span class="user-copy">
+                <span class="user-name">{{ user?.realName }}</span>
+                <span class="user-role">{{ roleLabel(store.role) }}</span>
+              </span>
               <el-icon class="arrow"><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="profile">个人中心</el-dropdown-item>
-                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+                <el-dropdown-item command="profile">
+                  <el-icon><User /></el-icon>个人中心
+                </el-dropdown-item>
+                <el-dropdown-item command="logout" divided>
+                  <el-icon><SwitchButton /></el-icon>退出登录
+                </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
         </div>
       </el-header>
 
-      <el-main class="content">
-        <div class="page"><router-view /></div>
+      <el-main ref="contentRef" class="content">
+        <div class="page">
+          <router-view v-slot="{ Component, route: current }">
+            <Transition name="view-fade" mode="out-in">
+              <component :is="Component" :key="current.path" />
+            </Transition>
+          </router-view>
+        </div>
       </el-main>
     </el-container>
   </el-container>
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch, nextTick } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useUserStore } from '../store/user'
 import { getBadges } from '../api/profile'
 import { roleLabel } from '../utils/format'
+import AppLogo from '../components/AppLogo.vue'
 
 const store = useUserStore()
 const router = useRouter()
@@ -142,7 +177,38 @@ const isScopeBoard = computed(() => ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER'
 const isManager = computed(() => store.role === 'MANAGER')
 const active = computed(() => route.path)
 const initial = computed(() => (user.value?.realName || '?').slice(0, 1))
-const pageTitle = computed(() => route.meta?.title || '首页')
+const pageTitle = computed(() => route.meta?.title || '工作台')
+const isHome = computed(() => route.path === '/dashboard')
+/** 分组名与页面标题相同时不再重复（如“审批办理 / 审批办理”）。 */
+const crumbGroup = computed(() => {
+  const g = route.meta?.group || ''
+  return g && g !== pageTitle.value ? g : ''
+})
+
+/** 侧栏折叠状态。 */
+const collapsed = ref(false)
+const mobileOpen = ref(false)
+const isMobile = ref(false)
+const contentRef = ref(null)
+let mediaQuery = null
+
+function onMediaChange(e) {
+  isMobile.value = e.matches
+  if (!e.matches) mobileOpen.value = false
+  else collapsed.value = false
+}
+
+function toggleCollapse() {
+  if (isMobile.value) mobileOpen.value = !mobileOpen.value
+  else collapsed.value = !collapsed.value
+}
+
+/** 切页时收起移动端抽屉，并把内容区滚回顶部（否则长列表跳转会停在中间）。 */
+watch(() => route.fullPath, async () => {
+  mobileOpen.value = false
+  await nextTick()
+  if (contentRef.value?.$el) contentRef.value.$el.scrollTop = 0
+}, { immediate: true })
 
 /** 红点计数：一次请求拿到全部数字，60 秒刷新，页面不可见时暂停。 */
 const badges = reactive({ pending: 0, checkIn: 0, overdue: 0, archivable: 0, notifications: 0 })
@@ -166,11 +232,16 @@ onMounted(() => {
   loadBadges()
   window.addEventListener('badge:refresh', loadBadges)
   timer = setInterval(loadBadges, 60000)
+  // 窄屏改为抽屉式侧栏，避免 236px 侧栏挤占手机内容区。
+  mediaQuery = window.matchMedia('(max-width: 900px)')
+  isMobile.value = mediaQuery.matches
+  mediaQuery.addEventListener('change', onMediaChange)
 })
 
 onBeforeUnmount(() => {
   window.removeEventListener('badge:refresh', loadBadges)
   if (timer) clearInterval(timer)
+  mediaQuery?.removeEventListener('change', onMediaChange)
 })
 
 function onCommand(command) {
@@ -184,195 +255,217 @@ function onCommand(command) {
 </script>
 
 <style scoped>
-.layout {
-  height: 100vh;
-  background: var(--app-bg);
-}
+.layout { height: 100vh; background: var(--bg-app); }
 
-/* ---------- 侧栏 ---------- */
+/* ---------- 侧栏：深色但不抢戏，分组弱化 ---------- */
 .sider {
-  width: var(--app-sider-w);
-  background: var(--app-surface);
-  border-right: 1px solid var(--app-border);
+  width: var(--sider-w);
+  background: #1d232c;
+  border-right: 0;
   display: flex;
   flex-direction: column;
+  transition: width 220ms var(--ease), transform 220ms var(--ease);
+  z-index: 10;
 }
+.sider.collapsed { width: var(--sider-w-collapsed); }
 
 .brand {
-  height: var(--app-header-h);
+  height: var(--header-h);
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--app-border-light);
+  padding: 0 16px;
   flex: none;
+  overflow: hidden;
 }
-
+.sider.collapsed .brand { justify-content: center; padding: 0; }
 .brand-mark {
   width: 30px;
   height: 30px;
   border-radius: 9px;
-  background: var(--app-primary-soft);
-  color: var(--app-primary);
+  background: var(--brand-gradient);
+  color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  flex: none;
 }
+.brand-mark :deep(.app-logo) { width: 17px; height: 17px; }
+.brand-copy { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
+.brand-text { color: #f3f4f6; font-size: 13.5px; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
+.brand-sub { color: rgba(255,255,255,.38); font-size: 9.5px; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; margin-top: 3px; }
 
-.brand-text {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--app-text);
-  letter-spacing: .2px;
-}
-
-.menu {
-  border-right: none;
-  padding: 12px 12px;
-  flex: 1;
-  overflow-y: auto;
-}
-
+.menu { border-right: none; padding: 10px 10px 16px; flex: 1; overflow-y: auto; overflow-x: hidden; background: transparent; }
 .menu :deep(.el-menu-item) {
   position: relative;
-  height: 42px;
-  line-height: 42px;
-  border-radius: var(--app-radius-sm);
-  margin-bottom: 4px;
-  color: var(--app-text-2);
-  font-size: var(--app-fs-md);
+  height: 40px;
+  line-height: 40px;
+  border-radius: 9px;
+  margin: 2px 0;
+  color: rgba(226, 231, 238, .66);
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 150ms var(--ease), color 150ms var(--ease);
 }
-
-.menu :deep(.el-menu-item:hover) {
-  background: #f4f6fa;
-  color: var(--app-text);
-}
-
-.menu :deep(.el-menu-item:focus-visible) {
-  outline: 2px solid var(--app-primary-2);
-  outline-offset: -2px;
-}
-
-.menu :deep(.el-menu-item.is-active) {
-  background: var(--app-primary-soft);
-  color: var(--app-primary);
-  font-weight: 600;
-}
-
+.menu :deep(.el-menu-item:hover) { background: rgba(255,255,255,.06); color: #fff; }
+.menu :deep(.el-menu-item.is-active) { background: rgba(255,255,255,.10); color: #fff; font-weight: 600; }
 .menu :deep(.el-menu-item.is-active)::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 11px;
-  bottom: 11px;
+  left: -10px;
+  top: 9px;
+  bottom: 9px;
   width: 3px;
-  border-radius: 3px;
-  background: var(--app-primary);
+  border-radius: 0 3px 3px 0;
+  background: var(--brand-500);
 }
-
-.menu :deep(.el-menu-item .el-icon) {
-  margin-right: 10px;
-  font-size: 17px;
-}
-
+.menu :deep(.el-menu-item .el-icon) { margin-right: 10px; font-size: 16px; color: currentColor; }
 .menu-group {
-  margin: 14px 12px 6px;
-  font-size: var(--app-fs-xs);
-  color: var(--app-text-3);
-  letter-spacing: .6px;
+  margin: 16px 10px 5px;
+  color: rgba(214, 224, 236, .34);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .12em;
 }
-
-.menu-group:first-of-type {
-  margin-top: 6px;
-}
+.menu-group:first-of-type { margin-top: 4px; }
+.sider.collapsed .menu-group { display: none; }
+.sider.collapsed .menu :deep(.el-menu-item) { justify-content: center; padding: 0; }
+.sider.collapsed .menu :deep(.el-menu-item .el-icon) { margin-right: 0; font-size: 17px; }
 
 .dot {
   position: absolute;
-  right: 12px;
+  right: 8px;
   top: 50%;
   transform: translateY(-50%);
   min-width: 18px;
   height: 18px;
   padding: 0 5px;
   border-radius: 9px;
-  background: var(--app-danger);
+  background: var(--brand-500);
   color: #fff;
-  font-size: 11px;
+  font-size: 10px;
+  font-weight: 700;
   line-height: 18px;
   text-align: center;
 }
+.sider.collapsed .dot { display: none; }
 
-/* ---------- 顶栏 ---------- */
+.sider-foot { flex: none; padding: 12px 14px; display: flex; align-items: center; }
+.sider.collapsed .sider-foot { justify-content: center; padding: 12px 0; }
+.env-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10.5px;
+  color: rgba(235,240,248,.52);
+  background: rgba(255,255,255,.05);
+  border-radius: 999px;
+  padding: 4px 9px;
+}
+.env-badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: #5fd0a4; }
+.env-dot { font-size: 15px; color: rgba(255,255,255,.42); }
+
+/* ---------- 顶栏：只放页面标题与全局入口，不再重复面包屑层级 ---------- */
 .header {
-  height: var(--app-header-h);
-  background: var(--app-surface);
-  border-bottom: 1px solid var(--app-border);
+  height: var(--header-h);
+  background: rgba(255,255,255,.86);
+  backdrop-filter: saturate(150%) blur(10px);
+  border-bottom: 1px solid var(--line);
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 16px;
   padding: 0 24px;
+  flex: none;
+  position: relative;
+  z-index: 5;
 }
+.header-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mobile-brand {
+  display: none;
+  width: 28px; height: 28px; border-radius: 8px;
+  background: var(--brand-gradient); color: #fff;
+  align-items: center; justify-content: center; flex: none;
+}
+.mobile-brand :deep(.app-logo) { width: 15px; height: 15px; }
 
-.header-left {
-  display: flex;
+.icon-btn {
+  font-size: 17px;
+  color: var(--ink-500);
+  cursor: pointer;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
+  justify-content: center;
+  border-radius: 8px;
+  transition: background 150ms var(--ease), color 150ms var(--ease);
 }
+.icon-btn:hover { background: var(--bg-hover); color: var(--ink-900); }
 
-.header-right {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-}
-
-.bell { cursor: pointer; }
-.bell-icon { font-size: 20px; color: var(--app-text-2); }
-
-.header-title {
+.title-block { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.title-group { font-size: 12px; color: var(--ink-400); white-space: nowrap; }
+.title-group::after { content: '/'; margin-left: 8px; color: var(--ink-300); }
+.title {
+  margin: 0;
   font-size: 15px;
-  font-weight: 600;
-  color: var(--app-text);
+  font-weight: 650;
+  color: var(--ink-900);
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.header-sub {
-  font-size: var(--app-fs-xs);
-  color: var(--app-text-3);
-  padding-left: 10px;
-  border-left: 1px solid var(--app-border-light);
-}
-
+.header-right { display: flex; align-items: center; gap: 6px; flex: none; }
+.header-divider { width: 1px; height: 16px; background: var(--line); margin: 0 4px; }
+.bell { cursor: pointer; display: inline-flex; }
 .user-entry {
   display: flex;
   align-items: center;
   gap: 8px;
   cursor: pointer;
-  padding: 6px 10px;
-  border-radius: var(--app-radius-sm);
+  padding: 3px 8px 3px 3px;
+  border-radius: 999px;
+  transition: background 150ms var(--ease);
+  outline: none;
 }
+.user-entry:hover { background: var(--bg-hover); }
+.avatar { background: var(--brand-gradient); font-size: 12px; font-weight: 650; flex: none; }
+.user-copy { display: flex; flex-direction: column; line-height: 1.2; }
+.user-name { font-size: 12.5px; font-weight: 650; color: var(--ink-800); }
+.user-role { font-size: 10.5px; color: var(--ink-500); margin-top: 1px; }
+.arrow { color: var(--ink-300); font-size: 11px; margin-left: 1px; }
 
-.user-entry:hover {
-  background: #f4f6fa;
-}
-
-.avatar {
-  background: var(--app-primary);
-  font-size: 13px;
-}
-
-.user-name {
-  font-size: var(--app-fs-md);
-  color: var(--app-text);
-}
-
-.arrow {
-  color: var(--app-text-3);
-  font-size: 12px;
-}
-
-/* ---------- 内容 ---------- */
+/* ---------- 内容区 ---------- */
 .content {
-  padding: 20px 24px;
+  padding: 24px 28px 40px;
   overflow-y: auto;
+  background: var(--bg-app);
+}
+.page { width: 100%; max-width: var(--page-max); margin: 0 auto; }
+
+@media (max-width: 900px) {
+  .sider {
+    position: fixed; left: 0; top: 0; bottom: 0;
+    width: var(--sider-w);
+    transform: translateX(-100%);
+    transition: transform 220ms var(--ease);
+    z-index: 70;
+    box-shadow: 0 0 40px rgba(15,23,42,.28);
+  }
+  .sider.mobile-open { transform: none; }
+  .sider.collapsed { width: var(--sider-w); }
+  .sider-mask { position: fixed; inset: 0; background: rgba(15,23,42,.40); z-index: 65; animation: fade 160ms var(--ease); }
+  .main { width: 100%; min-width: 0; }
+  .mobile-brand { display: inline-flex; }
+  .content { padding: 18px 16px 32px; }
+  .header { padding: 0 14px; }
+  .title-group { display: none; }
+}
+@media (max-width: 720px) {
+  .user-copy { display: none; }
+  .title { font-size: 14px; }
 }
 </style>

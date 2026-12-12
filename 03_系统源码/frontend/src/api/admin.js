@@ -30,7 +30,10 @@ export const updateApprovalRule = (id, data) => request.post(`/admin/approval-ru
 export const getStats = (params) => request.get('/admin/stats', { params })
 export const fetchExport = (params) => request.get('/admin/export', { params, responseType: 'blob' })
 
-/** 统计明细：按班级/学生下钻的申请记录（履职字段） */
+/** 组织树：学院 → 专业 → 班级（含在册学生数），供看板层级筛选与下钻 */
+export const statsOrgTree = () => request.get('/admin/stats/org-tree')
+
+/** 统计明细：按专业/班级/学生下钻的申请记录（履职字段） */
 export const statsRequests = (params) => request.get('/admin/stats/requests', { params })
 
 /** 个人受限视图：次数/天数/假别构成/最近时间 */

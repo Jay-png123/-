@@ -1,63 +1,120 @@
 <template>
-  <el-card>
-    <div class="bar">
-      <div class="filters">
-        <el-select v-model="typeFilter" placeholder="全部假别" clearable style="width: 160px">
-          <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
-        </el-select>
-        <el-select v-model="classFilter" placeholder="全部班级" clearable style="width: 170px">
-          <el-option v-for="c in classOptions" :key="c" :label="c" :value="c" />
-        </el-select>
-        <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
-                        range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
-                        style="width: 240px" />
-      </div>
-      <el-button :loading="loading" @click="load">刷新</el-button>
+  <div class="handled">
+    <div class="filterbar">
+      <el-select v-model="typeFilter" placeholder="全部假别" clearable class="filter">
+        <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
+      </el-select>
+      <el-select v-model="classFilter" placeholder="全部班级" clearable class="filter is-wide">
+        <el-option v-for="c in classOptions" :key="c" :label="c" :value="c" />
+      </el-select>
+      <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
+                      range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
+                      class="date-filter" />
+      <el-button v-if="typeFilter || classFilter || dateRange?.length" link @click="resetFilters">
+        <el-icon><RefreshLeft /></el-icon>清除筛选
+      </el-button>
+      <div class="filterbar__spacer" />
+      <span class="filterbar__count">共 <b>{{ filteredItems.length }}</b> 条</span>
     </div>
-    <el-table :data="filteredItems" stripe v-loading="loading" size="small">
-      <el-table-column label="类型" width="100">
+
+    <el-table :data="filteredItems" v-loading="loading" @row-dblclick="openDetail">
+      <template #empty>
+        <div v-if="error" class="ui-empty">
+          <div class="ui-empty__icon"><el-icon><WarningFilled /></el-icon></div>
+          <div class="ui-empty__title">列表加载失败</div>
+          <p class="ui-empty__desc">网络或服务异常，请稍后重试。</p>
+          <el-button type="primary" plain @click="load">重新加载</el-button>
+        </div>
+        <EmptyState v-else icon="DocumentChecked" title="还没有已办记录"
+                    desc="你审批或核验过的申请会在这里留档，便于追溯。" />
+      </template>
+
+      <el-table-column label="类型" width="94">
         <template #default="{ row }">
-          <el-tag size="small" :type="row.kind === 'CHECKIN' ? 'success' : 'primary'">
-            {{ row.kind === 'CHECKIN' ? '销假核验' : '审批' }}
-          </el-tag>
+          <span class="kind" :class="row.kind === 'CHECKIN' ? 'is-checkin' : 'is-approve'">
+            <i />{{ row.kind === 'CHECKIN' ? '销假核验' : '审批' }}
+          </span>
         </template>
       </el-table-column>
-      <el-table-column prop="requestNo" label="单号" width="190" show-overflow-tooltip />
-      <el-table-column label="学生" width="140">
-        <template #default="{ row }">{{ row.studentName }}<span class="no">{{ row.studentNo }}</span></template>
+      <el-table-column label="单号" min-width="130">
+        <template #default="{ row }"><RequestNo :value="row.requestNo" /></template>
       </el-table-column>
-      <el-table-column prop="className" label="班级" width="140" />
-      <el-table-column prop="typeName" label="假别" width="80" />
-      <el-table-column prop="days" label="天数" width="70" />
-      <el-table-column label="结果" width="110">
+      <el-table-column label="学生" width="112">
         <template #default="{ row }">
-          <el-tag size="small" :type="resultType(row)">{{ resultLabel(row) }}</el-tag>
+          <div class="stu-name">{{ row.studentName }}</div>
+          <div class="stu-no">{{ row.studentNo }}</div>
         </template>
       </el-table-column>
-      <el-table-column prop="comment" label="意见" min-width="160" show-overflow-tooltip />
-      <el-table-column label="处理时间" width="150">
-        <template #default="{ row }">{{ fmtTime(row.actedAt) }}</template>
+      <el-table-column prop="className" label="班级" min-width="120" show-overflow-tooltip />
+      <el-table-column prop="typeName" label="假别" width="70" />
+      <el-table-column label="天数" width="76" align="right">
+        <template #default="{ row }">{{ row.days == null ? '—' : `${row.days} 天` }}</template>
       </el-table-column>
-      <el-table-column label="申请状态" width="100">
+      <el-table-column label="结果" width="88">
         <template #default="{ row }">
-          <el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+          <span class="result" :class="resultTone(row)">{{ resultLabel(row) }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column prop="comment" label="审批意见" min-width="120" show-overflow-tooltip>
+        <template #default="{ row }">
+          <span :class="row.comment ? '' : 'ui-meta'">{{ row.comment || '—' }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column label="处理时间" width="140">
+        <template #default="{ row }"><span class="ui-meta tabular">{{ fmtTime(row.actedAt) }}</span></template>
+      </el-table-column>
+      <el-table-column label="申请状态" width="96">
+        <template #default="{ row }"><StatusTag :status="row.status" size="small" /></template>
+      </el-table-column>
+      <el-table-column label="操作" width="88" align="right">
+        <template #default="{ row }">
+          <el-button link type="primary" @click="openDetail(row)">详情</el-button>
         </template>
       </el-table-column>
     </el-table>
-    <el-empty v-if="!loading && error" description="加载失败，请点击重试" :image-size="70">
-      <el-button type="primary" plain @click="load">重新加载</el-button>
-    </el-empty>
-    <el-pagination class="pager" layout="total, prev, pager, next" :total="data.total"
-                   :page-size="data.pageSize" :current-page="data.page"
+
+    <el-pagination v-if="data.total > data.pageSize" layout="total, prev, pager, next"
+                   :total="data.total" :page-size="data.pageSize" :current-page="data.page"
                    @current-change="onPage" />
-  </el-card>
+
+    <el-drawer v-model="drawer" title="申请详情" size="620px">
+      <el-skeleton v-if="!detail" :rows="8" animated />
+      <template v-else>
+        <div class="ui-info-grid">
+          <div class="ui-kv"><label>单号</label><div class="ui-code">{{ detail.requestNo }}</div></div>
+          <div class="ui-kv"><label>学生</label><div>{{ detail.studentName }}（{{ detail.studentNo }}）</div></div>
+          <div class="ui-kv"><label>班级</label><div>{{ detail.className }}</div></div>
+          <div class="ui-kv"><label>假别</label><div>{{ detail.typeName }}</div></div>
+          <div class="ui-kv span-2"><label>请假时间</label><div>{{ formatLeaveRange(detail) }}</div></div>
+          <div class="ui-kv"><label>请假时长</label><div>{{ formatDays(detail) }}</div></div>
+          <div class="ui-kv"><label>是否离校</label><div>{{ detail.offCampus === 'YES' ? '离校' : '不离校' }}</div></div>
+          <div v-if="detail.offCampus === 'YES'" class="ui-kv span-2"><label>外出地点</label><div>{{ detail.destination || '—' }}</div></div>
+        </div>
+
+        <div class="handled-note">
+          <div class="note-row"><span>本次办理</span><b>{{ resultLabel(currentRow) }}</b></div>
+          <div class="note-row"><span>审批意见</span><span>{{ currentRow.comment || '—' }}</span></div>
+          <div class="note-row"><span>处理时间</span><span>{{ fmtTime(currentRow.actedAt) }}</span></div>
+        </div>
+
+        <h4 class="drawer-title">审批流程</h4>
+        <StepTimeline v-if="steps.length" :steps="steps" :current-round="detail.roundNo" />
+        <p v-else class="empty-line">暂无流程记录</p>
+      </template>
+    </el-drawer>
+  </div>
 </template>
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { handledRequests } from '../api/leave'
+import { handledRequests, requestDetail, requestSteps } from '../api/leave'
 import { fmtTime } from '../utils/format'
-import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
+import { formatLeaveRange } from '../utils/periodSlots'
+import { formatDays } from '../utils/leaveDays'
+import RequestNo from '../components/RequestNo.vue'
+import StatusTag from '../components/StatusTag.vue'
+import EmptyState from '../components/EmptyState.vue'
+import StepTimeline from '../components/StepTimeline.vue'
 
 const loading = ref(false)
 const error = ref(false)
@@ -80,15 +137,22 @@ const filteredItems = computed(() => data.items.filter((r) => {
   return true
 }))
 
+/** 清空全部本地筛选条件（纯前端过滤，无需重新拉取）。 */
+function resetFilters() {
+  typeFilter.value = ''
+  classFilter.value = ''
+  dateRange.value = []
+}
+
 const labels = {
   APPROVE: '通过', REJECT: '驳回', RETURN: '退回补充',
   RETURNED: '已返校', NOT_RETURNED: '未返校',
   UNABLE_TO_VERIFY: '无法核实', DATE_DISCREPANCY: '日期不符'
 }
-const resultLabel = (row) => labels[row.action] || row.action || '—'
-const resultType = (row) => {
-  if (row.kind === 'CHECKIN') return row.action === 'RETURNED' ? 'success' : 'warning'
-  return row.action === 'APPROVE' ? 'success' : (row.action === 'REJECT' ? 'danger' : 'warning')
+const resultLabel = (row) => labels[row?.action] || row?.action || '—'
+const resultTone = (row) => {
+  if (row.kind === 'CHECKIN') return row.action === 'RETURNED' ? 'is-success' : 'is-warning'
+  return row.action === 'APPROVE' ? 'is-success' : (row.action === 'REJECT' ? 'is-danger' : 'is-warning')
 }
 
 async function load() {
@@ -109,12 +173,57 @@ function onPage(p) {
   load()
 }
 
+const drawer = ref(false)
+const detail = ref(null)
+const steps = ref([])
+const currentRow = ref(null)
+
+async function openDetail(row) {
+  currentRow.value = row
+  drawer.value = true
+  detail.value = null
+  steps.value = []
+  try {
+    const [d, s] = await Promise.all([requestDetail(row.id), requestSteps(row.id)])
+    detail.value = d.data
+    steps.value = s.data || []
+  } catch (e) {
+    detail.value = null
+  }
+}
+
 onMounted(load)
+
+// 供 ApprovalBoard 页头的“刷新”调用
+defineExpose({ reload: load })
 </script>
 
 <style scoped>
-.bar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-.filters { display: flex; gap: 8px; flex-wrap: wrap; }
-.pager { margin-top: 16px; justify-content: flex-end; }
-.no { color: #6b7789; margin-left: 6px; font-size: 12px; }
+.handled { display: flex; flex-direction: column; }
+.filter { width: 140px; }
+.filter.is-wide { width: 168px; }
+.date-filter { width: 250px; }
+
+.kind { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-600); }
+.kind i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand-500); }
+.kind.is-checkin i { background: var(--success); }
+
+.stu-name { font-size: 13px; font-weight: 600; color: var(--ink-800); line-height: 1.35; }
+.stu-no { font-size: 11.5px; color: var(--ink-400); line-height: 1.35; }
+
+.result { font-size: 12px; font-weight: 500; }
+.result.is-success { color: var(--success); }
+.result.is-danger { color: var(--danger); }
+.result.is-warning { color: var(--warning); }
+
+.handled-note { margin: 16px 0; display: flex; flex-direction: column; gap: 8px; }
+.note-row { display: flex; gap: 12px; font-size: 13px; color: var(--ink-600); }
+.note-row > span:first-child { width: 72px; flex: none; color: var(--ink-400); }
+.drawer-title { margin: 20px 0 12px; font-size: 14px; color: var(--ink-800); }
+.empty-line { font-size: 13px; color: var(--ink-400); }
+
+@media (max-width: 900px) {
+  .date-filter { width: 100%; }
+  .total-text { display: none; }
+}
 </style>

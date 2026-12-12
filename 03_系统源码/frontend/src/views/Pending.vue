@@ -1,124 +1,176 @@
 <template>
-  <el-card>
-    <div class="filters">
-      <el-select v-model="typeFilter" placeholder="全部假别" clearable style="width: 160px">
+  <div class="board">
+    <div class="filterbar">
+      <el-select v-model="typeFilter" placeholder="全部假别" clearable class="filter">
         <el-option v-for="t in typeOptions" :key="t" :label="t" :value="t" />
       </el-select>
-      <el-select v-model="classFilter" placeholder="全部班级" clearable style="width: 170px">
+      <el-select v-model="classFilter" placeholder="全部班级" clearable class="filter is-wide">
         <el-option v-for="c in classOptions" :key="c" :label="c" :value="c" />
       </el-select>
+      <!-- 日期筛的是"请假落在哪几天"，不是提交时间；标签写明口径，避免误读 -->
+      <el-tooltip placement="top" content="按请假的起止日期过滤，不是提交时间">
+        <span class="filter-label is-tip">请假日期</span>
+      </el-tooltip>
       <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
-                      range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
-                      style="width: 240px" />
+                      range-separator="至" start-placeholder="不限" end-placeholder="不限"
+                      class="date-filter" />
+      <el-button v-if="typeFilter || classFilter || dateRange?.length" link @click="resetFilters">
+        <el-icon><RefreshLeft /></el-icon>清除筛选
+      </el-button>
+      <div class="filterbar__spacer" />
+      <span class="filterbar__count">待处理 <b>{{ filteredList.length }}</b> 件</span>
     </div>
-    <el-table :data="filteredList" stripe v-loading="loading">
+
+    <el-table :data="pagedList" v-loading="loading" @row-dblclick="openDetail">
       <template #empty>
-        <el-result v-if="error" icon="error" title="加载失败" sub-title="网络或服务异常，请稍后重试">
-          <template #extra>
-            <el-button type="primary" plain @click="load">重新加载</el-button>
-          </template>
-        </el-result>
-        <el-empty v-else description="暂无待办事项" :image-size="70" />
+        <div v-if="error" class="ui-empty">
+          <div class="ui-empty__icon"><el-icon><WarningFilled /></el-icon></div>
+          <div class="ui-empty__title">列表加载失败</div>
+          <p class="ui-empty__desc">网络或服务异常，请稍后重试。</p>
+          <el-button type="primary" plain @click="load">重新加载</el-button>
+        </div>
+        <EmptyState v-else icon="CircleCheck" title="待办已清空"
+                    desc="当前没有需要你审批的申请，新的待办会通过站内通知提醒。" />
       </template>
-      <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
-      <el-table-column prop="typeName" label="假别" width="90" />
-      <el-table-column label="请假时段" min-width="170">
+
+      <el-table-column label="申请人" min-width="170">
+        <template #default="{ row }">
+          <div class="applicant-cell">
+            <el-avatar :size="30" class="mini-avatar">{{ (row.studentName || '?').slice(0, 1) }}</el-avatar>
+            <div>
+              <div class="applicant-name">{{ row.studentName || '—' }}</div>
+              <div class="applicant-class">{{ row.className || '—' }}</div>
+            </div>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column prop="typeName" label="假别" width="84" />
+      <el-table-column label="请假时间" min-width="230">
         <template #default="{ row }">{{ slotText(row) }}</template>
       </el-table-column>
       <el-table-column label="时长" width="80">
-        <template #default="{ row }">{{ formatDays(row) }}</template>
+        <template #default="{ row }"><span class="tabular">{{ formatDays(row) }}</span></template>
       </el-table-column>
-      <el-table-column prop="className" label="申请班级" width="150" />
-      <el-table-column label="状态" width="110">
-        <template #default="{ row }">
-          <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
-        </template>
+      <el-table-column label="状态" width="108">
+        <template #default="{ row }"><StatusTag :status="row.status" /></template>
       </el-table-column>
-      <el-table-column label="操作" width="120">
+      <el-table-column label="操作" width="120" align="right">
         <template #default="{ row }">
-          <el-button link type="primary" @click="openDetail(row)">处理</el-button>
+          <el-button type="primary" plain size="small" @click="openDetail(row)">去审批</el-button>
         </template>
       </el-table-column>
     </el-table>
-  </el-card>
 
-  <el-dialog v-model="dialog" title="审批处理" width="580px">
-    <el-descriptions :column="1" border v-if="detail">
-      <el-descriptions-item label="单号">{{ detail.requestNo }}</el-descriptions-item>
-      <el-descriptions-item label="申请学生">{{ detail.studentName }}（{{ detail.className }}）</el-descriptions-item>
-      <el-descriptions-item label="假别">{{ detail.typeName }}</el-descriptions-item>
-      <el-descriptions-item label="请假时间" :span="2">{{ slotText(detail) }}</el-descriptions-item>
-      <el-descriptions-item label="时长">{{ formatDays(detail) }}</el-descriptions-item>
-      <el-descriptions-item label="是否离校">{{ detail.offCampus === 'YES' ? '离校' : '不离校' }}</el-descriptions-item>
-      <el-descriptions-item v-if="detail.offCampus === 'YES'" label="离校时间">{{ fmtTime(detail.departureTime) }}</el-descriptions-item>
-      <el-descriptions-item v-if="detail.offCampus === 'YES'" label="计划返校时间">{{ fmtTime(detail.plannedReturnTime) }}</el-descriptions-item>
-      <el-descriptions-item v-if="detail.offCampus === 'YES'" label="外出地点">{{ detail.destination || '—' }}</el-descriptions-item>
-      <el-descriptions-item label="节数">
-          {{ detail.periodCount == null ? '—' : detail.periodCount }}
-          <el-tag v-if="detail.scheduleMissing === 1" type="warning" size="small" style="margin-left:6px">
-            课表未导入
-          </el-tag>
-        </el-descriptions-item>
-      <el-descriptions-item label="原因">{{ detail.reason || '—' }}</el-descriptions-item>
-    </el-descriptions>
+    <el-pagination v-if="filteredList.length > pageSize" layout="total, prev, pager, next"
+                   :total="filteredList.length" :page-size="pageSize" :current-page="page"
+                   @current-change="onPage" />
+  </div>
 
-    <template v-if="steps.length">
-      <el-divider content-position="left">
-        审批流程（第 {{ detail?.roundNo }} 轮，当前第 {{ currentIndex }} 级 / 共 {{ currentRoundSteps.length }} 级）
-      </el-divider>
-      <el-timeline class="chain">
-        <el-timeline-item
-          v-for="s in steps"
-          :key="s.id"
-          :type="stepType(s)"
-          :hollow="!s.action"
-        >
-          <span class="step-title">{{ s.roundNo }} 轮 · 第 {{ s.stepNo }} 级 · {{ roleLabel(s.approverRoleCodeSnapshot) }}</span>
-          <span class="step-state" :class="{ active: !s.action && s.stepNo === currentIndex }">
-            {{ stepState(s) }}
-          </span>
-          <div v-if="s.comment" class="step-comment">意见：{{ s.comment }}</div>
-        </el-timeline-item>
-      </el-timeline>
-    </template>
+  <!-- 审批抽屉：左内容 + 右流程，底部固定审批区 -->
+  <el-drawer v-model="drawer" :with-header="false" size="720px" class="approval-drawer">
+    <template v-if="detail">
+      <header class="approval-head">
+        <el-avatar :size="42" class="head-avatar">{{ (detail.studentName || '?').slice(0, 1) }}</el-avatar>
+        <div class="head-main">
+          <div class="head-name">
+            {{ detail.studentName }}
+            <span class="head-class">{{ detail.className }}</span>
+          </div>
+          <div class="head-meta">
+            {{ detail.typeName }} · {{ formatDays(detail) }} · <RequestNo :value="detail.requestNo" />
+          </div>
+        </div>
+        <button class="head-close" type="button" aria-label="关闭" @click="drawer = false">
+          <el-icon><Close /></el-icon>
+        </button>
+      </header>
 
-    <template v-if="attachments.length">
-      <el-divider content-position="left">证明材料</el-divider>
-      <div v-for="a in attachments" :key="a.id" class="att-row">
-        <span class="att-name">{{ a.fileName }}</span>
-        <el-tag v-if="a.isMedical" size="small" type="danger">医疗</el-tag>
-        <el-button link type="primary" @click="onPreview(a)">预览</el-button>
-        <el-button link type="primary" @click="onDownload(a)">下载</el-button>
+      <div class="approval-body">
+        <div class="stage-banner">
+          <span class="stage-icon"><el-icon><Clock /></el-icon></span>
+          <div>
+            <b>待你审批 · 第 {{ currentIndex }} 级 / 共 {{ currentRoundSteps.length }} 级</b>
+            <p>通过后自动流转至下一级；驳回会结束流程，退回补充可由学生修改后重提。</p>
+          </div>
+        </div>
+
+        <section class="block">
+          <h4 class="block-title">申请信息</h4>
+          <div class="ui-info-grid">
+            <div class="ui-kv span-2"><label>请假时间</label><div>{{ slotText(detail) }}</div></div>
+            <div class="ui-kv"><label>请假时长</label><div>{{ formatDays(detail) }}</div></div>
+            <div class="ui-kv"><label>是否离校</label><div>{{ detail.offCampus === 'YES' ? '离校' : '不离校' }}</div></div>
+            <template v-if="detail.offCampus === 'YES'">
+              <div v-if="detail.departureTime && detail.departureTime !== detail.startTime" class="ui-kv"><label>离校时间</label><div>{{ fmtTime(detail.departureTime) }}</div></div>
+              <div v-if="detail.plannedReturnTime && detail.plannedReturnTime !== detail.endTime" class="ui-kv"><label>计划返校</label><div>{{ fmtTime(detail.plannedReturnTime) }}</div></div>
+              <div class="ui-kv span-2"><label>外出地点</label><div>{{ detail.destination || '—' }}</div></div>
+            </template>
+            <div class="ui-kv">
+              <label>涉及节数</label>
+              <div>
+                {{ detail.periodCount == null ? '—' : detail.periodCount }}
+                <el-tag v-if="detail.scheduleMissing === 1" type="warning" size="small" style="margin-left:6px">课表未导入</el-tag>
+              </div>
+            </div>
+            <div class="ui-kv"><label>申请轮次</label><div>第 {{ detail.roundNo }} 轮</div></div>
+          </div>
+        </section>
+
+        <section class="block">
+          <h4 class="block-title">请假理由</h4>
+          <p class="reason-block">{{ detail.reason || '本级不可见' }}</p>
+          <el-alert v-if="!detail.reason" type="info" :closable="false" show-icon class="reason-tip"
+                    title="按岗位可见范围配置，本级不展示请假原因" />
+        </section>
+
+        <section class="block">
+          <h4 class="block-title">证明材料</h4>
+          <div v-if="attachments.length" class="att-list">
+            <div v-for="a in attachments" :key="a.id" class="att-item">
+              <span class="att-icon"><el-icon><Document /></el-icon></span>
+              <span class="att-name">{{ a.fileName }}</span>
+              <el-tag v-if="a.isMedical" size="small" type="danger">医疗</el-tag>
+              <el-button link type="primary" @click="onPreview(a)">预览</el-button>
+              <el-button link type="primary" @click="onDownload(a)">下载</el-button>
+            </div>
+          </div>
+          <p v-else class="empty-line">该申请未上传证明材料</p>
+        </section>
+
+        <section class="block">
+          <h4 class="block-title">审批流程</h4>
+          <StepTimeline v-if="steps.length" :steps="steps" :current-round="detail.roundNo" />
+          <p v-else class="empty-line">暂无审批流程记录</p>
+        </section>
       </div>
     </template>
 
-    <el-alert
-      v-if="detail && !detail.reason"
-      type="info"
-      :closable="false"
-      class="reason-tip"
-      title="按岗位可见范围配置，本级不展示请假原因"
-      show-icon
-    />
+    <div v-else class="drawer-loading">
+      <el-skeleton :rows="8" animated />
+    </div>
 
-    <el-form style="margin-top:16px" label-width="80px">
-      <el-form-item label="审批意见">
-        <el-input
-          v-model="comment"
-          type="textarea"
-          :rows="3"
-          maxlength="500"
-          show-word-limit
-          placeholder="通过可留空；驳回或退回补充请写明理由"
-        />
-      </el-form-item>
-    </el-form>
     <template #footer>
-      <el-button type="success" :loading="actingAction === 'APPROVE'" @click="onApprove('APPROVE')">通过本级</el-button>
-      <el-button type="danger" :loading="actingAction === 'REJECT'" @click="onApprove('REJECT')">驳回</el-button>
-      <el-button type="warning" :loading="actingAction === 'RETURN'" @click="onApprove('RETURN')">退回补充</el-button>
+      <footer v-if="detail" class="approval-foot">
+        <div class="comment-row">
+          <span class="comment-label">审批意见</span>
+          <el-input
+            v-model="comment"
+            type="textarea"
+            :rows="2"
+            maxlength="500"
+            resize="none"
+            placeholder="通过可留空；驳回或退回补充请写明理由（必填）"
+          />
+        </div>
+        <div class="foot-actions">
+          <span class="foot-hint">审批结果会立即通知申请人</span>
+          <el-button type="danger" plain :loading="actingAction === 'REJECT'" @click="onApprove('REJECT')">驳回</el-button>
+          <el-button type="warning" plain :loading="actingAction === 'RETURN'" @click="onApprove('RETURN')">退回补充</el-button>
+          <el-button type="primary" :loading="actingAction === 'APPROVE'" @click="onApprove('APPROVE')">通过本级</el-button>
+        </div>
+      </footer>
     </template>
-  </el-dialog>
+  </el-drawer>
 
   <el-dialog v-model="preview.visible" :title="preview.name" width="820px" @closed="closePreview">
     <iframe v-if="preview.mime === 'application/pdf'" :src="preview.url" class="preview-frame" title="附件预览" />
@@ -131,14 +183,18 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, reactive } from 'vue'
+import { ref, computed, onMounted, reactive, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { pendingRequests, requestDetail, requestSteps, approveRequest,
   listAttachments, fetchAttachmentBlob, previewAttachmentBlob } from '../api/leave'
-import { fmtTime, fmtMinute, roleLabel } from '../utils/format'
-import { requestStatusLabel as statusLabel, requestStatusType as statusType } from '../utils/leaveStatus'
-import { PERIOD_SLOTS } from '../utils/periodSlots'
+import { fmtTime, roleLabel } from '../utils/format'
+import { formatLeaveRange } from '../utils/periodSlots'
+import { formatDays } from '../utils/leaveDays'
 import { saveBlob } from '../utils/download'
+import StatusTag from '../components/StatusTag.vue'
+import RequestNo from '../components/RequestNo.vue'
+import EmptyState from '../components/EmptyState.vue'
+import StepTimeline from '../components/StepTimeline.vue'
 
 const list = ref([])
 const loading = ref(false)
@@ -146,6 +202,8 @@ const error = ref(false)
 const typeFilter = ref('')
 const classFilter = ref('')
 const dateRange = ref([])
+const page = ref(1)
+const pageSize = ref(15)
 
 const typeOptions = computed(() => [...new Set(list.value.map((r) => r.typeName).filter(Boolean))])
 const classOptions = computed(() => [...new Set(list.value.map((r) => r.className).filter(Boolean))])
@@ -160,9 +218,29 @@ const filteredList = computed(() => list.value.filter((r) => {
   }
   return true
 }))
+/** 清空全部本地筛选条件（纯前端过滤，无需重新拉取）。 */
+function resetFilters() {
+  typeFilter.value = ''
+  classFilter.value = ''
+  dateRange.value = []
+  page.value = 1
+}
+
+/** 待办为全量返回后在前端切片分页；筛选结果变化时回到第 1 页。 */
+const pagedList = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return filteredList.value.slice(start, start + pageSize.value)
+})
+
+function onPage(p) {
+  page.value = p
+}
+
+watch([typeFilter, classFilter, dateRange], () => { page.value = 1 })
+
 const steps = ref([])
 const attachments = ref([])
-const dialog = ref(false)
+const drawer = ref(false)
 const detail = ref(null)
 const comment = ref('')
 const currentId = ref(null)
@@ -182,29 +260,7 @@ const currentIndex = computed(() => {
   return i >= 0 ? i + 1 : currentRoundSteps.value.length
 })
 
-const actionLabels = { APPROVE: '已通过', REJECT: '已驳回', RETURN: '退回补充' }
-
-function slotText(row) {
-  const slot = PERIOD_SLOTS[row.periodSlot]
-  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
-}
-
-function formatDays(row) {
-  if (!row.periodSlot) return row.days == null ? '—' : `${row.days} 天`
-  return '0.5 天'
-}
-function stepState(s) {
-  if (s.roundNo !== detail.value?.roundNo) {
-    return s.action ? `上一轮：${actionLabels[s.action] || s.action}` : '上一轮未处理'
-  }
-  if (s.action) return actionLabels[s.action] || s.action
-  return s.stepNo === currentIndex.value ? '待本级处理' : '未开始'
-}
-function stepType(s) {
-  if (!s.action) return 'primary'
-  return s.action === 'APPROVE' ? 'success' : 'danger'
-}
+function slotText(row) { return formatLeaveRange(row) }
 
 async function load() {
   loading.value = true
@@ -220,13 +276,29 @@ async function load() {
 }
 onMounted(load)
 
+// 供 ApprovalBoard 页头的“刷新”调用
+defineExpose({ reload: load })
+
 async function openDetail(row) {
-  detail.value = (await requestDetail(row.id)).data
-  steps.value = (await requestSteps(row.id)).data || []
-  attachments.value = (await listAttachments(row.id)).data || []
+  drawer.value = true
+  detail.value = null
+  steps.value = []
+  attachments.value = []
   currentId.value = row.id
   comment.value = ''
-  dialog.value = true
+  try {
+    const [d, s, a] = await Promise.all([
+      requestDetail(row.id),
+      requestSteps(row.id),
+      listAttachments(row.id)
+    ])
+    detail.value = d.data
+    steps.value = s.data || []
+    attachments.value = a.data || []
+  } catch (e) {
+    ElMessage.error('申请详情加载失败，请稍后重试')
+    drawer.value = false
+  }
 }
 
 async function onDownload(a) {
@@ -288,7 +360,7 @@ async function onApprove(action) {
       RETURN: '已退回补充'
     }
     ElMessage.success(tips[action])
-    dialog.value = false
+    drawer.value = false
     load()
     window.dispatchEvent(new Event('badge:refresh'))
   } finally {
@@ -299,15 +371,107 @@ async function onApprove(action) {
 </script>
 
 <style scoped>
-.filters { display: flex; gap: 8px; margin-bottom: 16px; flex-wrap: wrap; }
-.chain { padding-left: 4px; margin: 8px 0 0; }
-.step-title { font-weight: 600; }
-.step-state { margin-left: 8px; font-size: 12px; color: #6b7789; }
-.step-state.active { color: var(--app-primary); font-weight: 600; }
-.step-comment { font-size: 12px; color: #606266; margin-top: 2px; }
-.reason-tip { margin-top: 12px; }
-.att-row { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
-.att-name { flex: 1; word-break: break-all; }
+.board { display: flex; flex-direction: column; }
+
+.filter { width: 140px; }
+.filter.is-wide { width: 168px; }
+.date-filter { width: 250px; }
+
+.applicant-cell { display: flex; align-items: center; gap: 10px; }
+.mini-avatar { background: var(--brand-50); color: var(--brand-600); font-size: 12px; font-weight: 600; flex: none; }
+.applicant-name { font-size: 13px; font-weight: 600; color: var(--ink-800); line-height: 1.35; }
+.applicant-class { font-size: 11.5px; color: var(--ink-400); line-height: 1.35; }
+
+/* ---------- 审批抽屉 ---------- */
+.approval-drawer :deep(.el-drawer__body) { padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--line-light);
+  background: var(--surface);
+  flex: none;
+}
+.head-avatar { background: var(--brand-gradient); color: #fff; font-weight: 600; font-size: 16px; flex: none; }
+.head-main { flex: 1; min-width: 0; }
+.head-name { display: flex; align-items: baseline; gap: 8px; font-size: 16px; font-weight: 650; color: var(--ink-900); }
+.head-class { font-size: 12px; font-weight: 400; color: var(--ink-500); }
+.head-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--ink-500); margin-top: 3px; }
+.head-close {
+  width: 30px; height: 30px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
+  color: var(--ink-500); cursor: pointer; display: flex; align-items: center; justify-content: center; flex: none;
+}
+.head-close:hover { background: var(--bg-hover); color: var(--ink-900); }
+
+.approval-body { flex: 1; overflow-y: auto; padding: 20px 24px 28px; }
+.drawer-loading { padding: 24px; }
+
+.stage-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 10px;
+  background: var(--brand-50);
+  color: var(--brand-700);
+  margin-bottom: 22px;
+}
+.stage-icon {
+  width: 30px; height: 30px; border-radius: 8px; background: var(--surface);
+  display: flex; align-items: center; justify-content: center; flex: none; color: var(--brand-600);
+}
+.stage-banner b { font-size: 13px; font-weight: 600; }
+.stage-banner p { margin: 3px 0 0; font-size: 12px; line-height: 1.6; color: var(--ink-500); }
+
+.block { margin-bottom: 24px; }
+.block:last-child { margin-bottom: 0; }
+.block-title { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--ink-900); }
+
+.reason-block {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--bg-subtle);
+  border-radius: 8px;
+  font-size: 13px;
+  color: var(--ink-700);
+  line-height: 1.75;
+  white-space: pre-wrap;
+}
+.reason-tip { margin-top: 8px; border-radius: 8px; }
+
+.att-list { display: flex; flex-direction: column; gap: 6px; }
+.att-item {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 12px; border: 1px solid var(--line-light); border-radius: 8px; font-size: 13px;
+}
+.att-icon { color: var(--brand-500); font-size: 15px; }
+.att-name { flex: 1; min-width: 0; word-break: break-all; color: var(--ink-700); }
+
+.empty-line { margin: 0; font-size: 12px; color: var(--ink-400); }
+
+.approval-foot {
+  padding: 0;
+  background: var(--surface);
+}
+.comment-row { display: flex; gap: 10px; align-items: flex-start; }
+.comment-label { font-size: 12px; color: var(--ink-600); font-weight: 500; padding-top: 8px; flex: none; }
+.comment-row :deep(.el-textarea__inner) { background: var(--bg-subtle); }
+.foot-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+.foot-hint { margin-right: auto; font-size: 11px; color: var(--ink-400); }
+
 .preview-frame { width: 100%; height: 60vh; border: 0; }
 .preview-image { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; }
+
+@media (max-width: 900px) {
+  .date-filter { width: 100%; }
+  .filter, .filter.is-wide { width: 140px; }
+  .count-text { display: none; }
+  .comment-row { flex-direction: column; gap: 4px; }
+  .comment-label { padding-top: 0; }
+  .foot-hint { display: none; }
+  .foot-actions .el-button { flex: 1; }
+}
 </style>

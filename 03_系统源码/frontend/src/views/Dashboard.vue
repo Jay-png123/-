@@ -1,79 +1,190 @@
 <template>
-  <!-- 学生：待办工作台。首页只回答一个问题——“现在我该做什么”，浏览历史交给“我的请假”。 -->
-  <div v-if="isStudent" class="dash">
-    <section class="hero">
-      <div class="hero-text">
-        <p class="hello">{{ greeting }}</p>
-        <h2 class="headline">{{ headline }}</h2>
-        <p class="sub">{{ subline }}</p>
+  <div class="page-enter">
+    <PageHeader
+      :eyebrow="isStudent ? '学生工作台' : '工作台'"
+      :title="greeting + '，' + (user?.realName || '同学')"
+      :desc="subline"
+    >
+      <template #actions>
+        <el-button v-if="isStudent" @click="router.push('/my')">我的请假</el-button>
+        <el-button v-if="isStudent" type="primary" @click="router.push('/apply')">
+          <el-icon><Plus /></el-icon>新建请假
+        </el-button>
+        <el-button v-else-if="isApprover" type="primary" @click="router.push('/pending')">
+          进入审批中心<el-icon class="btn-arrow"><ArrowRight /></el-icon>
+        </el-button>
+      </template>
+    </PageHeader>
+
+    <!-- ===================== 学生工作台 ===================== -->
+    <template v-if="isStudent">
+      <div v-if="loading" class="stack">
+        <div class="skeleton" style="height: 92px" />
+        <div class="skeleton" style="height: 168px" />
       </div>
-      <el-button class="cta" type="primary" size="large" @click="router.push('/apply')">
-        <el-icon><Plus /></el-icon>
-        <span>新建请假</span>
-      </el-button>
-    </section>
 
-    <el-skeleton v-if="loading" class="panel" :rows="4" animated />
+      <div v-else-if="failed" class="panel">
+        <EmptyState icon="WarningFilled" title="请假数据加载失败" desc="网络或服务异常，请稍后重试。">
+          <el-button type="primary" plain @click="load">重新加载</el-button>
+        </EmptyState>
+      </div>
 
-    <section v-else-if="failed" class="panel empty">
-      <p>请假数据加载失败，请检查网络后重试。</p>
-      <el-button type="primary" plain @click="load">重新加载</el-button>
-    </section>
-
-    <template v-else>
-      <section v-if="todos.length" class="panel">
-        <header class="panel-head">
-          <h3>需要你处理</h3>
-          <span class="count">{{ todos.length }}</span>
-        </header>
-        <div class="todo-grid">
-          <article
-            v-for="r in todos"
-            :key="r.id"
-            class="todo"
-            :class="r.status === 'RETURNED' ? 'is-returned' : 'is-checkin'"
-          >
-            <div class="todo-top">
-              <el-tag :type="r.status === 'RETURNED' ? 'warning' : 'danger'" effect="plain" size="small">
-                {{ r.status === 'RETURNED' ? '退回补充' : '待销假' }}
-              </el-tag>
-              <span class="type">{{ r.typeName || '请假' }}</span>
-              <span class="no">{{ r.requestNo }}</span>
+      <div v-else class="stack">
+        <!-- 待办：只在真的有事情要做时出现，占据首屏第一顺位 -->
+        <section v-if="todos.length" class="panel todo-panel rise" style="--i: 0">
+          <header class="panel__head">
+            <span class="ui-icon-badge is-warning"><el-icon><BellFilled /></el-icon></span>
+            <div>
+              <div class="panel__title">需要你处理</div>
             </div>
-            <p class="when">{{ slotText(r) }}</p>
-            <p class="hint" :title="hintOf(r)">{{ hintOf(r) }}</p>
-            <div class="ops">
-              <el-button v-if="r.status === 'RETURNED'" type="primary" size="small" @click="onResubmit(r)">
-                修改并重新提交
-              </el-button>
-              <el-button v-else-if="r.offCampus === 'YES'" type="primary" size="small" @click="openCheckIn(r)">确认返校</el-button>
-              <el-button link size="small" @click="router.push('/my')">查看详情</el-button>
-            </div>
-          </article>
-        </div>
-      </section>
+            <span class="count-pill">{{ todos.length }}</span>
+          </header>
 
-      <section class="panel">
-        <header class="panel-head">
-          <h3>进行中</h3>
-          <el-button v-if="stats.length" link type="primary" class="more" @click="router.push('/my')">
-            全部记录<el-icon><ArrowRight /></el-icon>
-          </el-button>
-        </header>
-        <div v-if="stats.length" class="stats">
-          <div v-for="s in stats" :key="s.key" class="stat" :class="`s-${s.key}`"
-               role="button" tabindex="0" :aria-label="`查看${s.label}记录`"
-               @click="router.push('/my')" @keydown.enter="router.push('/my')">
-            <span class="num">{{ s.value }}</span>
-            <span class="label">{{ s.label }}</span>
+          <div class="rows">
+            <article
+              v-for="r in todos"
+              :key="r.id"
+              class="row-item"
+              :class="r.status === 'RETURNED' ? 'is-warning' : 'is-danger'"
+            >
+              <span class="row-icon" :class="r.status === 'RETURNED' ? 'is-warning' : 'is-danger'">
+                <el-icon><component :is="r.status === 'RETURNED' ? 'DocumentDelete' : 'AlarmClock'" /></el-icon>
+              </span>
+              <div class="row-item__main">
+                <div class="row-item__title">
+                  {{ r.status === 'RETURNED' ? '申请被退回，需补充后重新提交' : '假期已结束，请确认返校' }}
+                </div>
+                <div class="row-item__meta">
+                  <span>{{ r.typeName || '请假' }}</span>
+                  <span class="sep">·</span>
+                  <span>{{ slotText(r) }}</span>
+                </div>
+                <div class="todo-hint">{{ hintOf(r) }}</div>
+              </div>
+              <div class="row-item__side">
+                <el-button v-if="r.status === 'RETURNED'" type="primary" size="small" @click="onResubmit(r)">
+                  修改并重提
+                </el-button>
+                <el-button v-else type="primary" size="small" @click="openCheckIn(r)">确认返校</el-button>
+                <el-button link size="small" @click="router.push('/my')">详情</el-button>
+              </div>
+            </article>
           </div>
-        </div>
-        <p v-else class="empty-line">{{ emptyLine }}</p>
-      </section>
+        </section>
+
+        <MetricStrip :items="kpis" class="rise" style="--i: 1" />
+
+        <section class="panel rise" style="--i: 2">
+          <header class="panel__head">
+            <div>
+              <div class="panel__title">进行中的请假</div>
+            </div>
+            <div class="panel__actions">
+              <el-button link type="primary" @click="router.push('/my')">
+                全部记录<el-icon class="btn-arrow"><ArrowRight /></el-icon>
+              </el-button>
+            </div>
+          </header>
+
+          <div v-if="currentList.length" class="rows">
+            <article
+              v-for="r in currentList"
+              :key="r.id"
+              class="row-item is-hoverable"
+              @click="router.push('/my')"
+            >
+              <div class="date-chip">
+                <b>{{ dayOf(r.startTime) }}</b>
+                <span>{{ monthOf(r.startTime) }} 月</span>
+              </div>
+              <div class="row-item__main">
+                <div class="row-item__title">
+                  {{ r.typeName || '请假' }}
+                  <StatusTag :status="r.status" size="small" />
+                </div>
+                <div class="row-item__meta">
+                  <span>{{ slotText(r) }}</span>
+                  <span class="sep">·</span>
+                  <span>{{ formatDays(r) }}</span>
+                </div>
+              </div>
+              <div class="row-item__side">
+                <span class="leave-stage">
+                  {{ r.status === 'PENDING' ? `当前：${roleLabel(r.currentApproverRoleCode) || '—'}` : leaveHint(r) }}
+                </span>
+                <el-icon class="row-item__go"><ArrowRight /></el-icon>
+              </div>
+            </article>
+          </div>
+
+          <EmptyState
+            v-else
+            icon="Sunny"
+            title="还没有进行中的请假"
+            desc="需要离校或不能上课时，提交申请后可以在这里跟踪审批进度。"
+          >
+            <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
+          </EmptyState>
+
+          <footer class="flow-line">
+            <span class="flow-label">流程</span>
+            <span v-for="(step, i) in flowSteps" :key="step" class="flow-node">
+              <span class="flow-step" :class="{ 'is-current': i === flowStep, 'is-done': i < flowStep }">{{ step }}</span>
+              <span v-if="i < flowSteps.length - 1" class="flow-sep">→</span>
+            </span>
+            <span class="flow-status">{{ flowStatus }}</span>
+          </footer>
+        </section>
+      </div>
     </template>
 
-    <el-dialog v-model="checkInDialog" title="确认返校" width="460px">
-      <el-form label-width="96px">
+    <!-- ===================== 教职工 / 管理端工作台 ===================== -->
+    <template v-else>
+      <div class="stack">
+        <MetricStrip v-if="overviewCards.length" :items="overviewCards" :columns="Math.min(overviewCards.length, 4)" class="rise" />
+
+        <section class="panel rise" style="--i: 1">
+          <header class="panel__head">
+            <div>
+              <div class="panel__title">最近办理</div>
+            </div>
+            <div class="panel__actions">
+              <el-button v-if="isApprover" link type="primary" @click="router.push('/pending?tab=handled')">
+                全部<el-icon class="btn-arrow"><ArrowRight /></el-icon>
+              </el-button>
+            </div>
+          </header>
+
+          <el-table v-if="recentList.length" :data="recentList">
+            <el-table-column label="单号" min-width="150">
+              <template #default="{ row }"><RequestNo :value="row.requestNo" /></template>
+            </el-table-column>
+            <el-table-column prop="studentName" label="学生" width="110" />
+            <el-table-column prop="typeName" label="假别" width="90" />
+            <el-table-column label="结果" width="100">
+              <template #default="{ row }">
+                <span class="result" :class="resultTone(row.action)">{{ resultLabel(row) }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="处理时间" width="150">
+              <template #default="{ row }">
+                <span class="ui-meta">{{ row.actedAt ? fmtTime(row.actedAt) : '—' }}</span>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <EmptyState
+            v-else
+            icon="DocumentChecked"
+            title="暂无办理记录"
+            :desc="isApprover ? '审批完成后，记录会出现在这里。' : '当前角色没有审批类记录，可从左侧菜单进入对应业务页。'"
+          />
+        </section>
+      </div>
+    </template>
+
+    <el-dialog v-model="checkInDialog" title="确认返校" width="440px">
+      <el-form label-position="top">
         <el-form-item label="返校时间">
           <el-date-picker
             v-model="checkInForm.actualReturnTime"
@@ -94,50 +205,6 @@
       </template>
     </el-dialog>
   </div>
-
-  <!-- 其他角色：工作台概览（统计卡 + 入口卡片） -->
-  <div v-else class="dash">
-    <section class="hero">
-      <div class="hero-text">
-        <p class="hello">{{ greeting }}</p>
-        <h2 class="headline">{{ headline }}</h2>
-        <p class="sub">{{ subline }}</p>
-      </div>
-    </section>
-
-    <section v-if="overviewCards.length" class="overview-grid">
-      <article
-        v-for="c in overviewCards"
-        :key="c.key"
-        class="overview-card"
-        :class="`oc-${c.tone}`"
-        role="button"
-        tabindex="0"
-        :aria-label="c.label"
-        @click="router.push(c.to)"
-        @keydown.enter="router.push(c.to)"
-      >
-        <div class="oc-icon"><el-icon><component :is="c.icon" /></el-icon></div>
-        <div class="oc-body">
-          <div class="oc-num">{{ c.value }}</div>
-          <div class="oc-label">{{ c.label }}</div>
-        </div>
-      </article>
-    </section>
-
-    <section class="panel">
-      <header class="panel-head"><h3>常用入口</h3></header>
-      <div class="entry-grid">
-        <el-button v-if="isApprover" type="primary" plain @click="router.push('/pending')">审批待办</el-button>
-        <el-button v-if="isCounselor" plain @click="router.push('/check-in-pending')">销假待办</el-button>
-        <el-button v-if="isLecturer" type="primary" plain @click="router.push('/teacher-schedule')">我的课程</el-button>
-        <el-button v-if="isDorm" type="primary" plain @click="router.push('/dorm')">查寝名单</el-button>
-        <el-button v-if="isAttendance" type="primary" plain @click="router.push('/attendance')">考勤查询</el-button>
-        <el-button v-if="isManager" type="primary" plain @click="router.push('/manager-stats')">学院统计</el-button>
-        <el-button v-if="isAdmin" plain @click="router.push('/admin')">管理后台</el-button>
-      </div>
-    </section>
-  </div>
 </template>
 
 <script setup>
@@ -145,13 +212,20 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../store/user'
-import { checkInRequest, myRequests } from '../api/leave'
+import { checkInRequest, myRequests, mySummary, handledRequests } from '../api/leave'
 import { getBadges } from '../api/profile'
-import { fmtMinute, nowInput, roleLabel } from '../utils/format'
-import { PERIOD_SLOTS } from '../utils/periodSlots'
+import { fmtTime, nowInput, roleLabel } from '../utils/format'
+import { formatLeaveRange } from '../utils/periodSlots'
+import { formatDays } from '../utils/leaveDays'
+import PageHeader from '../components/PageHeader.vue'
+import MetricStrip from '../components/MetricStrip.vue'
+import StatusTag from '../components/StatusTag.vue'
+import EmptyState from '../components/EmptyState.vue'
+import RequestNo from '../components/RequestNo.vue'
 
 const store = useUserStore()
 const router = useRouter()
+const user = computed(() => store.user)
 
 const isStudent = computed(() => store.role === 'STUDENT')
 const isCounselor = computed(() => store.role === 'COUNSELOR')
@@ -163,16 +237,29 @@ const isManager = computed(() => store.role === 'MANAGER')
 const isAdmin = computed(() => store.role === 'ADMIN')
 
 const list = ref([])
+const summary = ref({ pending: 0, upcoming: 0, onLeave: 0, verifying: 0 })
 const loading = ref(true)
 const failed = ref(false)
 const badges = ref({ pending: 0, checkIn: 0, overdue: 0, archivable: 0, teacherCourses: 0, teacherTodayLeaving: 0 })
+/** 审批角色首页最近办理记录（已办前 5 条）。 */
+const recentList = ref([])
+
+const RESULT_LABELS = {
+  APPROVE: '通过', REJECT: '驳回', RETURN: '退回补充',
+  RETURNED: '已返校', NOT_RETURNED: '未返校',
+  UNABLE_TO_VERIFY: '无法核实', DATE_DISCREPANCY: '日期不符'
+}
+const resultLabel = (row) => RESULT_LABELS[row.action] || row.action || '—'
+const resultTone = (action) => (action === 'APPROVE' || action === 'RETURNED' ? 'is-success'
+  : action === 'REJECT' ? 'is-danger' : 'is-warning')
 
 async function load() {
   loading.value = true
   failed.value = false
   try {
-    const res = await myRequests()
-    list.value = res.data?.items || []
+    const [listRes, summaryRes] = await Promise.all([myRequests(), mySummary()])
+    list.value = listRes.data?.items || []
+    summary.value = { ...summary.value, ...(summaryRes.data || {}) }
   } catch (e) {
     // 具体错误信息由 axios 拦截器统一提示，这里只需要让页面能重试
     failed.value = true
@@ -190,27 +277,40 @@ async function loadBadges() {
   }
 }
 
+async function loadRecent() {
+  try {
+    const res = await handledRequests({ page: 1, pageSize: 5 })
+    recentList.value = res.data?.items || []
+  } catch (e) {
+    recentList.value = []
+  }
+}
+
 onMounted(() => {
   if (isStudent.value) load()
-  else { loading.value = false; loadBadges() }
+  else {
+    loading.value = false
+    loadBadges()
+    if (isApprover.value) loadRecent()
+  }
 })
 
 /** 其他角色首页统计卡：按角色取对应待办数量。 */
 const overviewCards = computed(() => {
   const cards = []
   if (isApprover.value) {
-    cards.push({ key: 'pending', label: '审批待办', value: badges.value.pending, to: '/pending', icon: 'Checked', tone: 'primary' })
+    cards.push({ key: 'pending', label: '待审批', value: badges.value.pending, to: '/pending', tone: 'warning' })
   }
   if (isCounselor.value) {
-    cards.push({ key: 'checkin', label: '待核验', value: badges.value.checkIn, to: '/check-in-pending', icon: 'Clock', tone: 'warning' })
-    cards.push({ key: 'overdue', label: '逾期未销假', value: badges.value.overdue, to: '/check-in-pending', icon: 'AlarmClock', tone: 'danger' })
+    cards.push({ key: 'checkin', label: '待核验', value: badges.value.checkIn, to: '/check-in-pending', tone: 'brand' })
+    cards.push({ key: 'overdue', label: '逾期未销假', value: badges.value.overdue, to: '/check-in-pending', tone: 'danger' })
   }
   if (isLecturer.value) {
-    cards.push({ key: 'courses', label: '承担课程', value: badges.value.teacherCourses, to: '/teacher-schedule', icon: 'Reading', tone: 'primary' })
-    cards.push({ key: 'todayLeaving', label: '当天请假学生', value: badges.value.teacherTodayLeaving, to: '/teacher-schedule', icon: 'UserFilled', tone: 'warning' })
+    cards.push({ key: 'courses', label: '承担课程', value: badges.value.teacherCourses, to: '/teacher-schedule', tone: 'brand' })
+    cards.push({ key: 'todayLeaving', label: '当天请假学生', value: badges.value.teacherTodayLeaving, to: '/teacher-schedule', tone: 'warning' })
   }
   if (isAdmin.value) {
-    cards.push({ key: 'archivable', label: '待归档', value: badges.value.archivable, to: '/admin', icon: 'FolderOpened', tone: 'success' })
+    cards.push({ key: 'archivable', label: '待归档', value: badges.value.archivable, to: '/admin', tone: 'success' })
   }
   return cards
 })
@@ -223,12 +323,14 @@ function parseTime(value) {
   return Number.isNaN(ts) ? null : ts
 }
 
-function slotText(row) {
-  const slot = PERIOD_SLOTS[row.periodSlot]
-  const date = row.leaveDate || row.startTime?.slice(0, 10) || '—'
-  return slot ? `${date} ${slot.label}（${slot.range}）` : `${fmtMinute(row.startTime)} ~ ${fmtMinute(row.endTime)}`
-}
+function slotText(row) { return formatLeaveRange(row) }
 
+function dayOf(value) {
+  return String(value || '').slice(8, 10) || '--'
+}
+function monthOf(value) {
+  return String(value || '').slice(5, 7) || '--'
+}
 const ended = (r) => {
   const end = parseTime(r.endTime)
   return end !== null && end < Date.now()
@@ -273,25 +375,58 @@ function hintOf(r) {
   return '假期已结束，请确认是否已返校'
 }
 
-// ---------- 进行中统计 ----------
-const stats = computed(() => {
-  const pending = list.value.filter((r) => r.status === 'PENDING')
-  const upcoming = list.value.filter((r) => r.status === 'APPROVED' && !started(r) && !ended(r))
-  const onLeave = list.value.filter(
-    (r) => (r.status === 'ON_LEAVE' || (r.status === 'APPROVED' && started(r))) && !ended(r)
-  )
-  const waiting = list.value.filter(verifying)
-  return [
-    { key: 'pending', label: '审批中', value: pending.length },
-    { key: 'upcoming', label: '待开始', value: upcoming.length },
-    { key: 'onleave', label: '休假中', value: onLeave.length },
-    { key: 'verifying', label: '待核验', value: waiting.length }
-  ].filter((s) => s.value > 0)
-})
+// ---------- KPI ----------
+/** 指标取服务端全量统计，避免列表只取前 20 条造成数字失真。 */
+const stats = computed(() => ({
+  pending: summary.value.pending || 0,
+  upcoming: summary.value.upcoming || 0,
+  onLeave: summary.value.onLeave || 0,
+  verifying: summary.value.verifying || 0
+}))
+
+const kpis = computed(() => [
+  { key: 'pending', label: '审批中', value: stats.value.pending, tone: 'warning', to: '/my?status=PENDING' },
+  { key: 'upcoming', label: '待开始', value: stats.value.upcoming, tone: 'brand', to: '/my?status=APPROVED' },
+  { key: 'onleave', label: '休假中', value: stats.value.onLeave, tone: 'success', to: '/my?status=ON_LEAVE' },
+  { key: 'verifying', label: '待核验', value: stats.value.verifying, tone: 'violet', to: '/my' }
+])
+
+/** 进行中的申请：审批中 / 待开始 / 休假中，最多 4 条。 */
+const currentList = computed(() => list.value
+  .filter((r) => ['PENDING', 'APPROVED', 'ON_LEAVE'].includes(r.status))
+  .filter((r) => !ended(r) || r.status === 'PENDING')
+  .sort((a, b) => (parseTime(a.startTime) || 0) - (parseTime(b.startTime) || 0))
+  .slice(0, 4)
+)
+
+function leaveHint(r) {
+  if (r.status === 'APPROVED') return started(r) ? '休假中' : '已批准，等待开始'
+  if (r.status === 'ON_LEAVE') return '休假中'
+  return ''
+}
 
 const pendingReviewer = computed(() => {
   const first = list.value.find((r) => r.status === 'PENDING')
   return first?.currentApproverRoleCode ? roleLabel(first.currentApproverRoleCode) : ''
+})
+
+/** 工作台流程提示：把学生当前真正要做的事固定在视线范围内。 */
+const flowSteps = ['提交申请', '分级审批', '离校与返校', '销假归档']
+
+const flowStep = computed(() => {
+  if (todos.value.some((r) => r.status === 'RETURNED')) return 0
+  if (stats.value.pending) return 1
+  if (stats.value.onLeave || stats.value.verifying || stats.value.upcoming) return 2
+  return list.value.length ? 3 : 0
+})
+
+const flowStatus = computed(() => {
+  if (todos.value.some((r) => r.status === 'RETURNED')) return '请根据退回意见修改后重新提交'
+  if (todos.value.some((r) => needsCheckIn(r))) return '假期已结束，请确认返校'
+  if (stats.value.pending) return pendingReviewer.value ? `申请正在${pendingReviewer.value}审批` : '申请正在审批流转'
+  if (stats.value.onLeave) return '当前处于假期中，返校后记得确认'
+  if (stats.value.upcoming) return '申请已批准，按计划出行即可'
+  return '提交申请后，系统会自动推进流程'
 })
 
 // ---------- 文案 ----------
@@ -305,45 +440,25 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
-const headline = computed(() => {
-  if (!isStudent.value) return roleHeadline.value
+const subline = computed(() => {
+  if (!isStudent.value) return roleSubline.value
   if (loading.value) return '正在读取你的请假状态…'
-  if (failed.value) return '暂时读不到请假数据'
-  if (todos.value.length) return `你有 ${todos.value.length} 件事需要处理`
-  if (list.value.some(verifying)) return '返校已确认，正在等辅导员核验'
-  if (stats.value.length) return '当前没有待办'
-  return list.value.length ? '当前没有进行中的请假' : '还没有提交过请假'
+  if (failed.value) return '请假数据加载失败，请刷新页面重试。'
+  if (todos.value.length) return `你有 ${todos.value.length} 件事需要处理，处理完成后会自动从首页消失。`
+  if (stats.value.verifying) return '返校已确认，正在等待辅导员核验。'
+  if (stats.value.pending) return pendingReviewer.value ? `审批中的申请当前在${pendingReviewer.value}环节。` : '申请正在审批中。'
+  if (stats.value.onLeave) return '你当前处于假期中，返校后请记得确认返校。'
+  if (list.value.length) return '当前没有进行中的请假，需要时从右上角新建。'
+  return '需要离校或不能上课时，从这里发起请假申请。'
 })
 
 /** 其他角色首页标题：按待办数量给出提示。 */
-const roleHeadline = computed(() => {
-  const total = overviewCards.value.reduce((n, c) => n + c.value, 0)
-  if (isLecturer.value) return '我的课程与当天请假学生'
-  if (isDorm.value) return '我的楼栋与在寝情况'
-  return total > 0 ? `你有 ${total} 项待办需要处理` : '当前没有待办事项'
-})
-
-const subline = computed(() => {
-  if (!isStudent.value) return roleSubline.value
-  if (loading.value || failed.value) return ''
-  if (todos.value.length) return '处理完成后会自动从首页消失。'
-  if (list.value.some(verifying)) return '核验通过后状态会变成「已销假」，不用重复提交。'
-  if (stats.value.length) {
-    return pendingReviewer.value ? `审批中的单子当前在${pendingReviewer.value}环节。` : '需要离开学校时，从右上角新建请假。'
-  }
-  return list.value.length ? '需要销假、续假或看审批记录，去「我的请假」。' : '需要离校时，从右上角「新建请假」开始。'
-})
-
 const roleSubline = computed(() => {
   if (isLecturer.value) return '按课表查看当天请假学生与节次。'
   if (isDorm.value) return '按楼栋房间查看当天在寝与请假情况。'
-  return '待办会显示在下方统计卡中，点击即可进入处理。'
-})
-
-const emptyLine = computed(() => {
-  if (!list.value.length) return '提交申请后，这里会显示审批进度和剩余天数。'
-  if (list.value.some(verifying)) return '已确认返校的申请正在等待辅导员核验。'
-  return '当前没有进行中的请假，历史记录在「我的请假」里。'
+  if (isStudent.value) return ''
+  const total = overviewCards.value.reduce((n, c) => n + Number(c.value || 0), 0)
+  return total > 0 ? `今天有 ${total} 项待办，建议优先处理逾期与待核验事项。` : '当前没有待办事项，可以从左侧菜单查看业务数据。'
 })
 
 // ---------- 操作 ----------
@@ -384,205 +499,69 @@ async function submitCheckIn() {
 </script>
 
 <style scoped>
-.dash {
-  max-width: none;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  --ink: var(--app-text);
-  --muted: #6b7789;
-  --line: #e9eef5;
-}
+.btn-arrow { margin-left: 4px; }
+.sep { color: var(--ink-300); }
 
-/* ---------- 顶部状态条 ---------- */
-.hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 20px;
-  flex-wrap: wrap;
-  padding: 22px 24px;
-  border: 1px solid #e3ecf8;
-  border-radius: 14px;
-  background: linear-gradient(115deg, #eef4ff 0%, #f6f9ff 52%, #eefaf3 100%);
-}
-.hero-text { min-width: 0; }
-.hello {
-  margin: 0;
-  font-size: 13px;
-  color: var(--muted);
-  letter-spacing: .5px;
-}
-.headline {
-  margin: 6px 0 6px;
-  font-size: 22px;
-  line-height: 1.35;
-  font-weight: 600;
-  color: var(--ink);
-}
-.sub { margin: 0; font-size: 13px; color: var(--muted); }
-.cta { flex: none; box-shadow: 0 6px 16px rgba(64, 158, 255, .25); }
-.cta .el-icon { margin-right: 6px; }
-
-/* ---------- 面板 ---------- */
-.panel {
-  padding: 18px 20px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: #fff;
-}
-.panel.empty { text-align: center; padding: 36px 20px; color: var(--muted); }
-.panel.empty p { margin: 0 0 14px; }
-.panel-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-.panel-head h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--ink); }
-.count {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
-  border-radius: 10px;
-  background: var(--app-primary-soft);
-  color: var(--app-primary);
+.count-pill {
+  margin-left: auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: var(--warning-soft);
+  color: var(--warning);
   font-size: 12px;
-  line-height: 20px;
+  font-weight: 650;
+  line-height: 22px;
   text-align: center;
 }
-.more { margin-left: auto; }
-.more .el-icon { margin-left: 2px; }
 
-/* ---------- 待办卡 ---------- */
-.todo-grid {
-  display: grid;
-  gap: 12px;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-}
-.todo {
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--app-warning);
-  border-radius: 10px;
-  background: #fffdf8;
-}
-.todo.is-checkin { border-left-color: var(--app-danger); background: #fff8f8; }
-.todo-top {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.todo-top .type { font-size: 14px; font-weight: 600; color: var(--ink); }
-.todo-top .no {
-  margin-left: auto;
+.todo-panel { border-color: #f0dcc0; }
+.todo-hint {
+  margin-top: 4px;
   font-size: 12px;
-  color: #6b7789;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  max-width: 45%;
-}
-.when { margin: 0 0 6px; font-size: 13px; color: #5b6b82; }
-.hint {
-  margin: 0 0 12px;
-  font-size: 12px;
-  color: var(--muted);
+  color: var(--ink-500);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ops { display: flex; align-items: center; gap: 4px; }
 
-/* ---------- 统计 ---------- */
-.stats { display: flex; align-items: stretch; gap: 12px; flex-wrap: wrap; }
-.stat {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 92px;
-  padding: 10px 16px;
-  border-radius: 10px;
-  background: #f6f8fb;
-  cursor: pointer;
-  transition: box-shadow .15s ease, transform .15s ease;
-}
-.stat:hover {
-  box-shadow: var(--app-shadow-hover);
-  transform: translateY(-1px);
-}
-.stat:focus-visible {
-  outline: 2px solid var(--app-primary-2);
-  outline-offset: 2px;
-}
-.stat .num { font-size: 22px; font-weight: 600; color: var(--ink); line-height: 1.2; }
-.stat .label { font-size: 12px; color: var(--muted); }
-.s-pending { background: var(--app-warning-soft); }
-.s-pending .num { color: var(--app-warning); }
-.s-upcoming { background: #f4f4f5; }
-.s-upcoming .num { color: #6b7789; }
-.s-onleave { background: var(--app-primary-soft); }
-.s-onleave .num { color: var(--app-primary); }
-.s-verifying { background: var(--app-success-soft); }
-.s-verifying .num { color: var(--app-success); }
-.empty-line { margin: 0; font-size: 13px; color: var(--muted); }
+.leave-stage { font-size: 12px; color: var(--ink-500); }
 
-.dialog-tip { margin: 0; font-size: 12px; color: var(--muted, #6b7789); }
+.result { font-size: 12px; font-weight: 500; }
+.result.is-success { color: var(--success); }
+.result.is-danger { color: var(--danger); }
+.result.is-warning { color: var(--warning); }
 
-/* ---------- 其他角色：统计卡与入口 ---------- */
-.overview-grid {
-  display: grid;
-  gap: 16px;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-}
-.overview-card {
+.dialog-tip { margin: 0; font-size: 12px; color: var(--ink-500); }
+
+/* 流程：一行文字状态，替代原来的「请假流程」卡片 */
+.flow-line {
   display: flex;
   align-items: center;
-  gap: 16px;
-  padding: 20px;
-  border: 1px solid var(--line);
-  border-radius: var(--app-radius);
-  background: var(--app-surface);
-  box-shadow: var(--app-shadow);
-  cursor: pointer;
-  transition: box-shadow .15s ease, transform .15s ease;
-}
-.overview-card:hover {
-  box-shadow: var(--app-shadow-hover);
-  transform: translateY(-1px);
-}
-.oc-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 22px;
-}
-.oc-body { min-width: 0; }
-.oc-num { font-size: 24px; font-weight: 600; line-height: 1.2; }
-.oc-label { font-size: 13px; color: var(--muted); margin-top: 2px; }
-.oc-primary .oc-icon { background: var(--app-primary-soft); color: var(--app-primary); }
-.oc-primary .oc-num { color: var(--app-primary); }
-.oc-warning .oc-icon { background: var(--app-warning-soft); color: var(--app-warning); }
-.oc-warning .oc-num { color: var(--app-warning); }
-.oc-danger .oc-icon { background: var(--app-danger-soft); color: var(--app-danger); }
-.oc-danger .oc-num { color: var(--app-danger); }
-.oc-success .oc-icon { background: var(--app-success-soft); color: var(--app-success); }
-.oc-success .oc-num { color: var(--app-success); }
-
-.entry-grid {
-  display: flex;
+  gap: 6px;
   flex-wrap: wrap;
-  gap: 12px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line-light);
+  background: var(--bg-subtle);
+  font-size: 11.5px;
+  color: var(--ink-500);
 }
+.flow-label { font-weight: 600; color: var(--ink-600); margin-right: 2px; }
+/* 每一步与它后面的箭头绑成一个不可断行单元，窄屏换行时不会留下孤零零的箭头 */
+.flow-node { display: inline-flex; align-items: center; gap: 6px; }
+.flow-step { padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
+.flow-step.is-done { color: var(--ink-400); }
+.flow-step.is-current { background: var(--brand-50); color: var(--brand-700); font-weight: 650; }
+.flow-sep { color: var(--ink-300); }
+.flow-status { margin-left: auto; color: var(--ink-600); }
 
 @media (max-width: 720px) {
-  .hero { padding: 18px; }
-  .headline { font-size: 19px; }
-  .cta { width: 100%; }
-  .todo-grid { grid-template-columns: 1fr; }
+  .row-item__side .leave-stage { display: none; }
+  .flow-status { margin-left: 0; width: 100%; }
+  /* 窄屏换行后箭头容易落在行尾，改为纯 chip 序列，靠间距表达并列关系 */
+  .flow-line { gap: 4px 8px; }
+  .flow-sep { display: none; }
+  .flow-node { gap: 0; }
 }
 </style>
