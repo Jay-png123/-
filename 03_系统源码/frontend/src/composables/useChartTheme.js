@@ -16,6 +16,10 @@ export function useChartTheme() {
     split: v('--line-light', '#f0f3f8'),
     /* 卡片底色（环图扇区描边与底色分离用） */
     surface: v('--surface', '#ffffff'),
+    /* 斑马纹/奇偶底色（热力图分块背景） */
+    surfaceAlt: v('--bg-subtle', '#f7f8fa'),
+    /* 品牌浅色（热力图低值端） */
+    brandLight: v('--brand-100', '#fbe2da'),
     /* 语义与品牌 */
     brand: v('--brand-500', '#3b62ea'),
     brandDeep: v('--brand-700', '#2544c4'),

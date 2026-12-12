@@ -124,6 +124,35 @@
         </section>
 
         <section class="block">
+          <h4 class="block-title">相似申请提示</h4>
+          <template v-if="similarLoading">
+            <el-skeleton :rows="2" animated />
+          </template>
+          <template v-else-if="similar">
+            <el-alert v-if="similar.total === 0" type="success" :closable="false" show-icon
+                      title="未发现高度相似的历史申请"
+                      description="与该生本人及同班同学近半年请假原因比对，相似度均低于阈值。" />
+            <template v-else>
+              <el-alert type="warning" :closable="false" show-icon class="similar-warn"
+                        :title="`发现 ${similar.total} 条高度相似的历史申请（阈值 ${Math.round(similar.threshold * 100)}%）`"
+                        description="相似不等于抄袭判定，可能是复用上次的真实理由，请结合请假频次与材料综合判断。" />
+              <div class="similar-list">
+                <div v-for="s in similar.items" :key="s.requestId" class="similar-item">
+                  <el-tag :type="s.scope === 'OWN' ? 'warning' : 'danger'" size="small" class="similar-scope">
+                    {{ s.scope === 'OWN' ? '本人历史' : '同班同学' }}
+                  </el-tag>
+                  <RequestNo :value="s.requestNo" />
+                  <span class="similar-type">{{ s.typeName }}</span>
+                  <span class="similar-time">{{ fmtTime(s.startTime) }} ~ {{ fmtTime(s.endTime) }}</span>
+                  <span class="similar-score">{{ Math.round(s.similarity * 100) }}%</span>
+                </div>
+              </div>
+              <p class="similar-note">为保护隐私，提示仅显示相似度与时间线，不展示他人原因内容与姓名。</p>
+            </template>
+          </template>
+        </section>
+
+        <section class="block">
           <h4 class="block-title">证明材料</h4>
           <div v-if="attachments.length" class="att-list">
             <div v-for="a in attachments" :key="a.id" class="att-item">
@@ -197,7 +226,7 @@
 import { ref, computed, onMounted, reactive, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { pendingRequests, requestDetail, requestSteps, approveRequest,
-  listAttachments, fetchAttachmentBlob, previewAttachmentBlob } from '../api/leave'
+  listAttachments, fetchAttachmentBlob, previewAttachmentBlob, similarRequests } from '../api/leave'
 import { fmtTime, roleLabel } from '../utils/format'
 import { formatLeaveRange } from '../utils/periodSlots'
 import { formatDays } from '../utils/leaveDays'
@@ -256,6 +285,9 @@ const detail = ref(null)
 const comment = ref('')
 const currentId = ref(null)
 const submitting = ref(false)
+// 相似申请提示：null = 未加载；loading 中显示骨架；接口 403（非当前处理人）时保持隐藏
+const similar = ref(null)
+const similarLoading = ref(false)
 // 分动作记录当前提交的操作，避免三个按钮共用一个 loading 互相连带禁用。
 const actingAction = ref('')
 // 退回并指定节点：0 = 退回发起人（全链重审）；N = 退回第 N 级（该级之前沿用上一轮）
@@ -311,6 +343,7 @@ async function openDetail(row) {
   currentId.value = row.id
   comment.value = ''
   returnTarget.value = 0
+  loadSimilar(row.id)
   try {
     const [d, s, a] = await Promise.all([
       requestDetail(row.id),
@@ -323,6 +356,26 @@ async function openDetail(row) {
   } catch (e) {
     ElMessage.error('申请详情加载失败，请稍后重试')
     drawer.value = false
+  }
+}
+
+/**
+ * 相似申请提示（请假原因查重）：与审批主流程并行加载、失败静默隐藏，
+ * 不因查重接口异常打断审批操作。本人历史与同班同学两组结果合并后按相似度倒序。
+ */
+async function loadSimilar(id) {
+  similar.value = null
+  similarLoading.value = true
+  try {
+    const res = await similarRequests(id)
+    const d = res.data || {}
+    const merged = [...(d.ownItems || []), ...(d.classItems || [])]
+      .sort((a, b) => (b.similarity || 0) - (a.similarity || 0))
+    similar.value = { threshold: d.threshold || 0.7, items: merged, total: merged.length }
+  } catch (e) {
+    similar.value = null
+  } finally {
+    similarLoading.value = false
   }
 }
 
@@ -486,6 +539,19 @@ async function onApprove(action) {
   white-space: pre-wrap;
 }
 .reason-tip { margin-top: 8px; border-radius: 8px; }
+
+/* ---------- 相似申请提示 ---------- */
+.similar-warn { margin-bottom: 10px; border-radius: 8px; }
+.similar-list { display: flex; flex-direction: column; gap: 6px; }
+.similar-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 9px 12px; border: 1px solid var(--line-light); border-radius: 8px; font-size: 12.5px;
+}
+.similar-scope { flex: none; }
+.similar-type { color: var(--ink-700); flex: none; }
+.similar-time { color: var(--ink-500); flex: 1; min-width: 0; }
+.similar-score { color: var(--ink-900); font-weight: 650; flex: none; }
+.similar-note { margin: 8px 0 0; font-size: 11.5px; color: var(--ink-400); }
 
 .att-list { display: flex; flex-direction: column; gap: 6px; }
 .att-item {

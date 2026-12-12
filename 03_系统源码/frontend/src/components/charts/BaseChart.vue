@@ -14,27 +14,30 @@
 <script setup>
 import { computed } from 'vue'
 import { use } from 'echarts/core'
-import { BarChart, LineChart, PieChart } from 'echarts/charts'
+import { BarChart, LineChart, PieChart, HeatmapChart } from 'echarts/charts'
 import {
   GridComponent,
   TooltipComponent,
   LegendComponent,
   TitleComponent,
-  DataZoomComponent
+  DataZoomComponent,
+  VisualMapComponent
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import VChart from 'vue-echarts'
 
-// 按需注册：一期仅用到柱/线/饼与网格、提示框、图例、标题、缩放组件；层级图（Treemap/Sunburst）随二期再引入。
+// 按需注册：柱/线/饼/热力图与网格、提示框、图例、标题、缩放、视觉映射（热力图颜色条）组件。
 use([
   BarChart,
   LineChart,
   PieChart,
+  HeatmapChart,
   GridComponent,
   TooltipComponent,
   LegendComponent,
   TitleComponent,
   DataZoomComponent,
+  VisualMapComponent,
   CanvasRenderer
 ])
 

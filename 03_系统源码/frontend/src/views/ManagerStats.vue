@@ -134,6 +134,19 @@
             </div>
           </section>
         </div>
+
+        <!-- 班级 × 假别热力图：一眼看出哪个班集中请哪种假；按假别筛选时后端返回空，卡片隐藏 -->
+        <section v-if="heatmapRows.length" class="panel rise" style="--i: 6">
+          <header class="panel__head panel__head--plain">
+            <div>
+              <div class="panel__title">班级 × 假别分布</div>
+              <div class="panel__desc">颜色越深请假人次越多，用于发现班级级集中性请假</div>
+            </div>
+          </header>
+          <div class="panel__body" style="padding-top: 0">
+            <HeatmapChart :rows="heatmapRows" height="320px" aria-label="班级与假别交叉分布热力图" />
+          </div>
+        </section>
       </template>
     </div>
 
@@ -239,6 +252,7 @@ import { REQUEST_STATUS, requestStatusLabel, requestStatusColor } from '../utils
 import TrendChart from '../components/charts/TrendChart.vue'
 import DonutChart from '../components/charts/DonutChart.vue'
 import RankBarChart from '../components/charts/RankBarChart.vue'
+import HeatmapChart from '../components/charts/HeatmapChart.vue'
 import StatusTag from '../components/StatusTag.vue'
 import MetricStrip from '../components/MetricStrip.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -266,7 +280,7 @@ const scope = reactive({ collegeId: null, majorId: null, classId: null, leaveTyp
 const tree = ref([])
 const leaveTypes = ref([])
 
-const stats = reactive({ total: 0, totalDays: 0, byStatus: [], byType: [], byMajor: [], byClass: [], trend: [] })
+const stats = reactive({ total: 0, totalDays: 0, byStatus: [], byType: [], byMajor: [], byClass: [], trend: [], heatmap: [] })
 const kpi = reactive({ studentCount: 0, onLeave: 0, leaveRate: null, avgApproveHours: null, onTimeRate: null, onTimeCount: 0, dueCount: 0 })
 
 /** 无申请结果：非加载、非报错且申请总数为 0，用于空区间兜底提示。 */
@@ -328,6 +342,9 @@ const byClassRows = computed(() =>
     name: r.className || r.name,
     count: r.count
   })))
+
+/** 热力图数据：班级 × 假别交叉计数（按假别筛选时后端返回空数组，卡片随之隐藏）。 */
+const heatmapRows = computed(() => stats.heatmap || [])
 
 /** 状态环图：name 出中文文案，color 取语义色，status 保留原始状态码供点击筛选。 */
 const byStatusRows = computed(() => (stats.byStatus || []).map((r) => ({

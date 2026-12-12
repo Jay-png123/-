@@ -5,11 +5,15 @@ export const listTypes = () => request.get('/types')
 
 export const myRequests = (params) => request.get('/requests/mine', { params })
 export const mySummary = () => request.get('/requests/mine/summary')
+// 个人 vs 班级请假对比（本学期，只聚合不出明细）
+export const myComparison = () => request.get('/requests/mine/comparison')
 export const routePreview = (params) => request.get('/requests/route-preview', { params })
 export const pendingRequests = (params) => request.get('/requests/pending', { params })
 export const handledRequests = (params) => request.get('/requests/handled', { params })
 export const requestDetail = (id) => request.get(`/requests/${id}`)
 export const requestSteps = (id) => request.get(`/requests/${id}/steps`)
+// 相似申请提示（请假原因查重）：仅当前节点审批人可用，返回分值与脱敏元信息
+export const similarRequests = (id) => request.get(`/requests/${id}/similar`)
 export const submitRequest = (data) => request.post('/requests', data)
 export const resubmitRequest = (id, data) => request.post(`/requests/${id}/resubmit`, data)
 export const approveRequest = (id, data) => request.post(`/requests/${id}/approve`, data)
