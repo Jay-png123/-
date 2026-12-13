@@ -1,9 +1,9 @@
 <template>
   <div class="page-enter">
-    <PageHeader title="学院统计" desc="只统计授权学院范围内数据；导出与个人下钻均留痕。">
+    <PageHeader title="学院统计">
       <template #actions>
         <el-button class="filters-toggle" @click="filtersOpen = !filtersOpen">筛选</el-button>
-        <el-button :loading="exporting" @click="onExport">导出 CSV</el-button>
+        <el-button :loading="exporting" :disabled="loading || error || !appliedParams || filtersDirty" @click="onExport">导出 CSV</el-button>
       </template>
     </PageHeader>
 
@@ -33,6 +33,7 @@
       <el-button type="primary" plain :loading="loading" @click="load">查询</el-button>
       <el-button v-if="hasFilter" link @click="resetFilters">清除筛选</el-button>
     </div>
+    <p v-if="filtersDirty && !loading" class="ui-meta">筛选已修改，查询后更新结果与导出。</p>
 
     <el-result v-if="error" icon="error" title="统计数据加载失败" sub-title="网络或服务异常，请点击重试">
       <template #extra>
@@ -41,7 +42,7 @@
     </el-result>
 
     <div v-else v-loading="loading" class="stack">
-      <el-empty v-if="isEmptyResult" :description="hasFilter ? '当前筛选条件下暂无申请记录' : '当前区间暂无申请记录'"
+      <el-empty v-if="isEmptyResult" :description="appliedHasFilter ? '当前筛选条件下暂无申请记录' : '当前区间暂无申请记录'"
                 :image-size="64">
         <el-button type="primary" plain @click="resetFilters">查看全部</el-button>
       </el-empty>
@@ -60,7 +61,7 @@
           </button>
           <span class="fact-sep" />
           <span class="fact">
-            销假及时率 <b>{{ pctOf(kpi.onTimeRate) }}</b>
+            累计销假及时率 <b>{{ pctOf(kpi.onTimeRate) }}</b>
             <span class="fact-hint">{{ kpi.onTimeCount }} / {{ kpi.dueCount }} 条</span>
           </span>
         </div>
@@ -69,7 +70,7 @@
           <header class="panel__head panel__head--plain">
             <div>
               <div class="panel__title">申请趋势</div>
-              <div class="panel__desc">每日人次与请假天数</div>
+              <div class="panel__desc">每日人次与请假天数{{ trendGranularity === 'day' ? '' : `（区间较长，已按${trendGranularity === 'week' ? '周' : '月'}汇总）` }}</div>
             </div>
           </header>
           <div class="panel__body" style="padding-top: 0">
@@ -106,134 +107,211 @@
           </section>
         </div>
 
-        <div class="chart-grid">
+        <!--
+          排名区：维度跟着作用域走，而不是写死"专业 + 班级"。
+          全校 → 学院 + 专业；单学院 → 专业 + 班级；单专业 → 班级；单班级 → 交给下方关注名单。
+          这样任何规模下，一张图的对象数都被控制在可读区间，且每一步都能继续下钻。
+        -->
+        <div v-if="rankPrimary" class="chart-grid" :class="{ 'is-single': !rankSecondary }">
           <section class="panel rise" style="--i: 4">
             <header class="panel__head panel__head--plain">
               <div>
-                <div class="panel__title">专业排名</div>
-                <div class="panel__desc">点击柱子进入专业明细</div>
+                <div class="panel__title">{{ rankPrimary.dim }}排名</div>
+                <div class="panel__desc">{{ rankPrimary.desc }}</div>
               </div>
             </header>
             <div class="panel__body" style="padding-top: 0">
-              <RankBarChart :rows="byMajorRows" id-field="majorId" :top-n="10" height="290px"
-                            aria-label="专业请假人次排名横向柱状图"
-                            @item-click="onMajorClick" />
+              <RankPanel :rows="rankPrimary.rows" :id-field="rankPrimary.idField" :top-n="rankPrimary.topN"
+                         :dimension-label="rankPrimary.dim" unit="人次" :height="rankPrimary.height"
+                         :aria-label="`${rankPrimary.dim}请假人次排名`"
+                         :empty-desc="`当前筛选下没有${rankPrimary.dim}级申请记录`"
+                         @item-click="onRankClick(rankPrimary, $event)" />
             </div>
           </section>
-          <section class="panel rise" style="--i: 5">
+
+          <section v-if="rankSecondary" class="panel rise" style="--i: 5">
             <header class="panel__head panel__head--plain">
               <div>
-                <div class="panel__title">班级排名</div>
-                <div class="panel__desc">点击柱子进入班级明细</div>
+                <div class="panel__title">{{ rankSecondary.dim }}排名</div>
+                <div class="panel__desc">{{ rankSecondary.desc }}</div>
               </div>
             </header>
             <div class="panel__body" style="padding-top: 0">
-              <RankBarChart :rows="byClassRows" id-field="classId" :top-n="10" height="290px"
-                            aria-label="班级请假人次排名横向柱状图"
-                            @item-click="onClassClick" />
+              <RankPanel :rows="rankSecondary.rows" :id-field="rankSecondary.idField" :top-n="rankSecondary.topN"
+                         :dimension-label="rankSecondary.dim" unit="人次" :height="rankSecondary.height"
+                         :aria-label="`${rankSecondary.dim}请假人次排名`"
+                         :empty-desc="`当前筛选下没有${rankSecondary.dim}级申请记录`"
+                         @item-click="onRankClick(rankSecondary, $event)" />
             </div>
           </section>
         </div>
 
-        <!-- 班级 × 假别热力图：一眼看出哪个班集中请哪种假；按假别筛选时后端返回空，卡片隐藏 -->
-        <section v-if="heatmapRows.length" class="panel rise" style="--i: 6">
+        <!-- 热力图：行维度同样跟着作用域收敛，避免 400 个班挤成马赛克 -->
+        <section v-if="heatmap.show" class="panel rise" style="--i: 6">
           <header class="panel__head panel__head--plain">
             <div>
-              <div class="panel__title">班级 × 假别分布</div>
-              <div class="panel__desc">颜色越深请假人次越多，用于发现班级级集中性请假</div>
+              <div class="panel__title">{{ heatmap.rowLabel }} × 假别分布</div>
+              <div class="panel__desc">{{ heatmap.desc }}</div>
             </div>
           </header>
           <div class="panel__body" style="padding-top: 0">
-            <HeatmapChart :rows="heatmapRows" height="320px" aria-label="班级与假别交叉分布热力图" />
+            <HeatmapChart :rows="heatmap.rows" :row-id-field="heatmap.rowIdField"
+                          :row-name-field="heatmap.rowNameField" :row-label="heatmap.rowLabel"
+                          :max-rows="heatmap.maxRows" height="320px"
+                          :aria-label="`${heatmap.rowLabel}与假别交叉分布热力图`" />
+          </div>
+        </section>
+
+        <!--
+          关注名单：老师侧的排查入口。
+          学生自己看"比班均多几天"没有行动价值，老师需要的是"谁值得谈一次话、凭什么"，
+          所以这里给的是可解释的信号而不是百分位。
+        -->
+        <section class="panel rise" style="--i: 7">
+          <header class="panel__head">
+            <div>
+              <div class="panel__title">重点关注学生</div>
+              <div class="panel__desc">按申请提交时间查看关注提示；点「查看依据」核对记录，提示不代表违规。</div>
+            </div>
+            <div class="panel__actions">
+              <el-button link type="primary" :loading="attentionLoading" @click="loadAttention">刷新</el-button>
+            </div>
+          </header>
+
+          <div class="attn-summary">
+            <span class="attn-num"><b>{{ attention.high }}</b> 人建议核实</span>
+            <span class="fact-sep" />
+            <span class="attn-num"><b>{{ attention.watch }}</b> 人需要留意</span>
+            <span class="fact-sep" />
+            <span class="attn-num">
+              共 <b>{{ attention.hit }}</b> 人命中，
+              区间内 <b>{{ attention.totalStudents }}</b> 名学生有申请记录
+            </span>
+            <span class="fact-sep" />
+            <span class="attn-signals">
+              <span v-for="s in attention.bySignal" :key="s.code" class="attn-chip">
+                {{ s.label }} {{ s.count }}
+              </span>
+              <span v-if="!attention.bySignal.length" class="attn-none">没有命中任何异常模式</span>
+            </span>
+          </div>
+
+          <el-table :data="attention.items" v-loading="attentionLoading" size="small"
+                    row-class-name="is-clickable" @row-click="openAttention">
+            <template #empty>
+              <EmptyState icon="CircleCheck" title="没有需要关注的学生"
+                          desc="当前区间内没有学生出现异常请假模式。" />
+            </template>
+            <el-table-column label="学生" min-width="140">
+              <template #default="{ row }">
+                <span class="cell-name">{{ row.name }}</span>
+                <span class="cell-sub">{{ row.studentNo }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="className" label="班级" min-width="140" show-overflow-tooltip />
+            <el-table-column prop="times" label="次数" width="72" align="right" sortable />
+            <el-table-column prop="days" label="天数" width="76" align="right" sortable>
+              <template #default="{ row }">{{ formatTotalDays(row.days) }}</template>
+            </el-table-column>
+            <el-table-column label="关注依据" min-width="260">
+              <template #default="{ row }">
+                <el-tooltip v-for="s in row.signals" :key="s.code" :content="s.reason" placement="top">
+                  <el-tag size="small" :type="row.attention === 'HIGH' ? 'danger' : 'warning'" class="sig">
+                    {{ s.label }}
+                  </el-tag>
+                </el-tooltip>
+              </template>
+            </el-table-column>
+            <el-table-column label="最近申请" width="118">
+              <template #default="{ row }">{{ fmtMinute(row.lastTime) }}</template>
+            </el-table-column>
+            <el-table-column label="" width="100">
+              <template #default="{ row }"><el-button link type="primary" @click.stop="openAttention(row)">查看依据</el-button></template>
+            </el-table-column>
+          </el-table>
+          <!-- 命中人数可能远多于首屏条数：不把"没显示出来"当成"没问题"，同时给出收窄范围的动作 -->
+          <div v-if="attention.hit > attention.items.length" class="attn-more">
+            共 {{ attention.hit }} 人命中，此处按关注程度列出前 {{ attention.items.length }} 人，
+            其余 {{ attention.hit - attention.items.length }} 人可收窄上方学院 / 专业 / 班级范围后查看。
           </div>
         </section>
       </template>
     </div>
 
-    <!-- 专业抽屉：专业 → 申请明细（履职字段） -->
-    <el-drawer v-model="majorDrawer" title="专业明细" size="560px">
-      <div class="crumb">
-        <button type="button" class="crumb-link" @click="majorDrawer = false">总览</button>
-        <span class="crumb-sep">/</span>
-        <b>{{ currentMajor?.name || '—' }}</b>
-      </div>
-      <el-table :data="majorRequests" v-loading="majorLoading" size="small" @row-click="onRowOpenClass">
-        <template #empty><EmptyState icon="DocumentChecked" title="该专业暂无申请记录" /></template>
-        <el-table-column label="学生">
-          <template #default="{ row }">
-            <span :class="{ link: row.studentId != null }">{{ row.studentName }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="studentNo" label="学号" width="120" />
-        <el-table-column label="班级" min-width="130">
-          <template #default="{ row }">
-            <span :class="{ link: row.classId != null }">{{ row.className }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="leaveTypeName" label="假别" width="80" />
-        <el-table-column label="时段" min-width="150">
-          <template #default="{ row }">{{ formatLeaveRange(row) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="90">
-          <template #default="{ row }">
-            <StatusTag :status="row.status" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="84" fixed="right">
-          <template #default="{ row }">
-            <el-button v-if="row.classId != null" type="primary" text size="small"
-                       @click="onRowOpenClass(row)">查看班级</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-drawer>
+    <!-- 关注学生详情：为什么被标出来 + 他自己的申请记录 -->
+    <el-drawer v-model="attnDrawer" size="min(100%, 600px)" :with-header="false" class="attn-drawer">
+      <template v-if="attnRow">
+        <header class="attn-head">
+          <el-avatar :size="40" class="attn-avatar">{{ (attnRow.name || '?').slice(0, 1) }}</el-avatar>
+          <div class="attn-who">
+            <div class="attn-name">
+              {{ attnRow.name }}
+              <el-tag size="small" :type="attnRow.attention === 'HIGH' ? 'danger' : 'warning'">
+                {{ attnRow.attention === 'HIGH' ? '建议核实' : '需要留意' }}
+              </el-tag>
+            </div>
+            <div class="attn-meta">{{ attnRow.studentNo }} · {{ attnRow.className }}</div>
+          </div>
+          <button class="attn-close" type="button" aria-label="关闭" @click="attnDrawer = false">
+            <el-icon><Close /></el-icon>
+          </button>
+        </header>
 
-    <!-- 班级抽屉：班级 → 学生名单 -->
-    <el-drawer v-model="classDrawer" title="班级明细" size="560px">
-      <div class="crumb">
-        <button type="button" class="crumb-link" @click="classDrawer = false">{{ classBackName }}</button>
-        <span class="crumb-sep">/</span>
-        <b>{{ currentClass?.name || '—' }}</b>
-      </div>
-      <el-table :data="classRequests" v-loading="requestsLoading" size="small" @row-click="openStudent">
-        <template #empty><EmptyState icon="DocumentChecked" title="该班级暂无申请记录" /></template>
-        <el-table-column label="学生">
-          <template #default="{ row }">
-            <span :class="{ link: row.studentId != null }">{{ row.studentName }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="studentNo" label="学号" width="120" />
-        <el-table-column prop="leaveTypeName" label="假别" width="80" />
-        <el-table-column label="时段" min-width="150">
-          <template #default="{ row }">{{ formatLeaveRange(row) }}</template>
-        </el-table-column>
-        <el-table-column label="状态" width="90">
-          <template #default="{ row }">
-            <StatusTag :status="row.status" size="small" />
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="84" fixed="right">
-          <template #default="{ row }">
-            <el-button v-if="row.studentId != null" type="primary" text size="small"
-                       @click="openStudent(row)">详情</el-button>
-          </template>
-        </el-table-column>
-      </el-table>
-    </el-drawer>
+        <div class="attn-body">
+          <div class="attn-stats">
+            <div class="attn-stat"><b>{{ attnRow.times }}</b><span>申请次数</span></div>
+            <div class="attn-stat"><b>{{ formatTotalDays(attnRow.days) }}</b><span>累计天数</span></div>
+            <div class="attn-stat"><b>{{ attnRow.periods }}</b><span>请假节数</span></div>
+            <div class="attn-stat"><b>{{ formatTotalDays(attnRow.maxDays) }}</b><span>单次最长</span></div>
+          </div>
 
-    <!-- 个人受限弹窗：班级/专业 → 学生聚合 -->
-    <el-dialog v-model="studentDialog" title="学生请假聚合" width="420px">
-      <div v-if="studentDetail" class="detail">
-        <div class="detail-row"><span>申请次数</span><b>{{ studentDetail.times }}</b></div>
-        <div class="detail-row"><span>累计天数</span><b>{{ formatTotalDays(studentDetail.totalDays) }}</b></div>
-        <div class="detail-row"><span>最近一次</span><b>{{ fmtMinute(studentDetail.lastTime) }}</b></div>
-        <el-table :data="studentDetail.byType || []" size="small" class="type-break">
-          <el-table-column prop="name" label="假别" />
-          <el-table-column prop="count" label="次数" width="80" align="right" />
-        </el-table>
-        <div class="detail-tip">仅展示聚合信息，不含请假原因、去向与附件。</div>
-      </div>
-    </el-dialog>
+          <section class="attn-block">
+            <div class="attn-block__title">
+              关注依据
+              <span class="attn-block__hint">每条都对应可核实的现象，不是打分</span>
+            </div>
+            <ul class="sig-list">
+              <li v-for="s in attnRow.signals" :key="s.code">
+                <span class="sig-name">{{ s.label }}</span>
+                <span class="sig-reason">{{ s.reason }}</span>
+              </li>
+            </ul>
+          </section>
+
+          <section class="attn-block" v-if="attnRow.classBaseline">
+            <div class="attn-block__title">与同班相比</div>
+            <template v-if="attnRow.classBaseline.peers >= 5">
+              <p class="attn-block__hint">参照 {{ attnRow.classBaseline.peers }} 名有申请记录的同班学生（含该生）。</p>
+              <div class="base-grid">
+                <div><span>申请次数</span><b>该生 {{ attnRow.times }} 次 / 班均 {{ attnRow.classBaseline.avgTimes }} 次</b></div>
+                <div><span>累计天数</span><b>该生 {{ formatTotalDays(attnRow.days) }} 天 / 班均 {{ attnRow.classBaseline.avgDays }} 天</b></div>
+              </div>
+            </template>
+            <p v-else class="attn-block__hint">同班有申请记录不足 5 人，不用班均判断是否偏多。</p>
+          </section>
+
+          <section class="attn-block">
+            <div class="attn-block__title">
+              申请记录
+              <span class="attn-block__hint">不含请假原因、去向与附件</span>
+            </div>
+            <el-table :data="attnRequests" v-loading="attnLoading" size="small">
+              <template #empty><EmptyState icon="Document" title="区间内没有申请记录" /></template>
+              <el-table-column prop="leaveTypeName" label="假别" width="76" />
+              <el-table-column label="时段" min-width="150">
+                <template #default="{ row }">{{ formatLeaveRange(row) }}</template>
+              </el-table-column>
+              <el-table-column label="天数" width="66" align="right">
+                <template #default="{ row }">{{ formatTotalDays(row.durationDays) }}</template>
+              </el-table-column>
+              <el-table-column label="状态" width="92">
+                <template #default="{ row }"><StatusTag :status="row.status" size="small" /></template>
+              </el-table-column>
+            </el-table>
+          </section>
+        </div>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
@@ -242,7 +320,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import { ElMessage } from 'element-plus'
 import {
-  getStats, fetchExport, statsRequests, statsStudent, statsOrgTree
+  getStats, fetchExport, statsRequests, statsOrgTree, statsAttention
 } from '../api/admin'
 import { listTypes } from '../api/leave'
 import { saveBlob } from '../utils/download'
@@ -251,8 +329,8 @@ import { formatLeaveRange } from '../utils/periodSlots'
 import { REQUEST_STATUS, requestStatusLabel, requestStatusColor } from '../utils/leaveStatus'
 import TrendChart from '../components/charts/TrendChart.vue'
 import DonutChart from '../components/charts/DonutChart.vue'
-import RankBarChart from '../components/charts/RankBarChart.vue'
 import HeatmapChart from '../components/charts/HeatmapChart.vue'
+import RankPanel from '../components/RankPanel.vue'
 import StatusTag from '../components/StatusTag.vue'
 import MetricStrip from '../components/MetricStrip.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -273,6 +351,9 @@ const error = ref(false)
 /** 移动端筛选区折叠开关：大屏常显，小屏通过页头「筛选」按钮展开。 */
 const filtersOpen = ref(false)
 const exporting = ref(false)
+const appliedParams = ref(null)
+const filtersDirty = computed(() => !!appliedParams.value && JSON.stringify(appliedParams.value) !== JSON.stringify(params()))
+let statsSeq = 0
 
 /** 全局层级筛选：学院 → 专业 → 班级，外加假别、状态。 */
 const scope = reactive({ collegeId: null, majorId: null, classId: null, leaveType: null, status: null })
@@ -280,35 +361,74 @@ const scope = reactive({ collegeId: null, majorId: null, classId: null, leaveTyp
 const tree = ref([])
 const leaveTypes = ref([])
 
-const stats = reactive({ total: 0, totalDays: 0, byStatus: [], byType: [], byMajor: [], byClass: [], trend: [], heatmap: [] })
+const stats = reactive({
+  total: 0, totalDays: 0, byStatus: [], byType: [], byCollege: [], byMajor: [], byClass: [],
+  trend: [], heatmap: [], heatmapMajor: []
+})
 const kpi = reactive({ studentCount: 0, onLeave: 0, leaveRate: null, avgApproveHours: null, onTimeRate: null, onTimeCount: 0, dueCount: 0 })
 
 /** 无申请结果：非加载、非报错且申请总数为 0，用于空区间兜底提示。 */
 const isEmptyResult = computed(() => !error.value && !loading.value && Number(stats.total || 0) === 0)
 /** 当前是否带层级/假别/状态筛选（日期区间不算附加筛选）。 */
 const hasFilter = computed(() => !!(scope.collegeId || scope.majorId || scope.classId || scope.leaveType || scope.status))
+const appliedHasFilter = computed(() => {
+  const { collegeId, majorId, classId, leaveType, status } = appliedParams.value || {}
+  return !!(collegeId || majorId || classId || leaveType || status)
+})
 
-/** 趋势按当前日期区间补全无数据日期（0 人次 / 0 天），避免 X 轴只显示有单的一天。 */
+/**
+ * 当前作用域：决定排名与热力图该用哪个维度。
+ * 图表维度写死是上一版的根因——全校视角下 60 个专业混在一个榜单里，前 10 名常常同属一个学院。
+ */
+const scopeDepth = computed(() => {
+  const { classId, majorId, collegeId } = appliedParams.value || {}
+  return classId ? 'CLASS' : majorId ? 'MAJOR' : collegeId ? 'COLLEGE' : 'SCHOOL'
+})
+
+// ---------- 趋势：区间长时按周/月汇总 ----------
+const trendGranularity = computed(() => {
+  const { from, to } = appliedParams.value || {}
+  if (!from || !to) return 'day'
+  const span = Math.round((new Date(`${to}T00:00:00`) - new Date(`${from}T00:00:00`)) / 86400000)
+  if (span > 365) return 'month'
+  return span > 62 ? 'week' : 'day'
+})
+
+/**
+ * 趋势按当前日期区间补全无数据日期（0 人次 / 0 天），避免 X 轴只显示有单的一天；
+ * 区间超过 62 天按周、超过 365 天按月汇总，否则 365 根柱子只会糊成一片。
+ */
 const trendRows = computed(() => {
   const raw = stats.trend || []
-  const [from, to] = range.value || []
+  const { from, to } = appliedParams.value || {}
   if (!from || !to) return raw
   const cur = new Date(`${from}T00:00:00`)
   const end = new Date(`${to}T00:00:00`)
   if (Number.isNaN(cur) || Number.isNaN(end)) return raw
-  // 区间超过 366 天不逐日补骨架，避免超长区间生成上千个刻度；回退为后端聚合结果。
   const spanDays = Math.round((end.getTime() - cur.getTime()) / 86400000)
   if (spanDays > 366) return raw
   const byDay = {}
   raw.forEach((r) => { if (r.day) byDay[String(r.day).slice(0, 10)] = r })
-  const rows = []
+  const daily = []
   while (cur <= end) {
     const key = dayKey(cur)
     const hit = byDay[key]
-    rows.push({ day: key, count: Number(hit?.count || 0), days: Number(hit?.days || 0) })
+    daily.push({ day: key, count: Number(hit?.count || 0), days: Number(hit?.days || 0) })
     cur.setDate(cur.getDate() + 1)
   }
-  return rows
+  if (trendGranularity.value === 'day') return daily
+
+  const size = trendGranularity.value === 'week' ? 7 : 30
+  const buckets = []
+  for (let i = 0; i < daily.length; i += size) {
+    const chunk = daily.slice(i, i + size)
+    buckets.push({
+      day: chunk[0].day,
+      count: chunk.reduce((s, d) => s + d.count, 0),
+      days: Math.round(chunk.reduce((s, d) => s + d.days, 0) * 10) / 10
+    })
+  }
+  return buckets
 })
 
 const statusOptions = Object.keys(REQUEST_STATUS)
@@ -333,7 +453,9 @@ function onMajorChange() {
   scope.classId = null
 }
 
-// ---------- 图表数据适配 ----------
+// ---------- 排名数据：维度跟随作用域 ----------
+const byCollegeRows = computed(() =>
+  (stats.byCollege || []).map((r) => ({ collegeId: r.collegeId, name: r.name, count: r.count })))
 const byMajorRows = computed(() =>
   (stats.byMajor || []).map((r) => ({ majorId: r.majorId, name: r.name, count: r.count })))
 const byClassRows = computed(() =>
@@ -343,8 +465,106 @@ const byClassRows = computed(() =>
     count: r.count
   })))
 
-/** 热力图数据：班级 × 假别交叉计数（按假别筛选时后端返回空数组，卡片随之隐藏）。 */
-const heatmapRows = computed(() => stats.heatmap || [])
+const rankPrimary = computed(() => {
+  if (scopeDepth.value === 'SCHOOL') {
+    return {
+      level: 'COLLEGE', dim: '学院', idField: 'collegeId', rows: byCollegeRows.value,
+      topN: 10, height: '290px', desc: '点击柱子查看该学院的专业分布'
+    }
+  }
+  if (scopeDepth.value === 'COLLEGE') {
+    return {
+      level: 'MAJOR', dim: '专业', idField: 'majorId', rows: byMajorRows.value,
+      topN: 12, height: '290px', desc: '点击柱子进入专业明细'
+    }
+  }
+  if (scopeDepth.value === 'MAJOR') {
+    return {
+      level: 'CLASS', dim: '班级', idField: 'classId', rows: byClassRows.value,
+      topN: 12, height: '290px', desc: '点击柱子进入班级明细'
+    }
+  }
+  // 单班级：排名没有比较对象，交给下方"重点关注学生"
+  return null
+})
+
+const rankSecondary = computed(() => {
+  if (scopeDepth.value === 'SCHOOL') {
+    return {
+      level: 'MAJOR', dim: '专业', idField: 'majorId', rows: byMajorRows.value,
+      topN: 10, height: '290px', desc: '全校专业横向对比，点击进入专业明细'
+    }
+  }
+  if (scopeDepth.value === 'COLLEGE') {
+    return {
+      level: 'CLASS', dim: '班级', idField: 'classId', rows: byClassRows.value,
+      topN: 10, height: '290px', desc: '点击柱子进入班级明细'
+    }
+  }
+  return null
+})
+
+/** 热力图：全校/学院看"专业 × 假别"，专业/班级看"班级 × 假别"。 */
+const heatmap = computed(() => {
+  const majorRows = stats.heatmapMajor || []
+  const classRows = stats.heatmap || []
+  const countRows = (rows, key) => new Set(rows.map((r) => r[key])).size
+  const useMajor = (scopeDepth.value === 'SCHOOL' || scopeDepth.value === 'COLLEGE')
+    && countRows(majorRows, 'majorId') >= 2
+  const rows = useMajor ? majorRows : classRows
+  const distinct = useMajor ? countRows(majorRows, 'majorId') : countRows(classRows, 'classId')
+  // 只有一行或一列时热力图等价于一根柱/一个格子，没有交叉信息，直接隐藏
+  const show = rows.length > 0 && distinct >= 2 && new Set(rows.map((r) => r.typeName)).size >= 2
+  return {
+    show,
+    rows,
+    rowIdField: useMajor ? 'majorId' : 'classId',
+    rowNameField: useMajor ? 'majorName' : 'className',
+    rowLabel: useMajor ? '专业' : '班级',
+    maxRows: 12,
+    desc: useMajor
+      ? '颜色越深请假人次越多，用于发现专业级的集中性请假'
+      : '颜色越深请假人次越多，用于发现班级级集中性请假'
+  }
+})
+
+/** 从组织树反查上级：点排名柱子下钻时要把上层筛选一起带上，否则下拉框会和数据不一致。 */
+function collegeOfMajor(majorId) {
+  const hit = tree.value.find((c) => (c.children || []).some((m) => m.majorId === majorId))
+  return hit ? hit.collegeId : null
+}
+function locateClass(classId) {
+  for (const c of tree.value) {
+    for (const m of c.children || []) {
+      if ((m.children || []).some((k) => k.classId === classId)) {
+        return { collegeId: c.collegeId, majorId: m.majorId }
+      }
+    }
+  }
+  return {}
+}
+
+function onRankClick(def, payload) {
+  const row = payload?.row
+  if (!row) return
+  if (def.level === 'COLLEGE' && row.collegeId != null) {
+    scope.collegeId = row.collegeId
+    scope.majorId = null
+    scope.classId = null
+    load()
+  } else if (def.level === 'MAJOR' && row.majorId != null) {
+    scope.collegeId = collegeOfMajor(row.majorId) || scope.collegeId
+    scope.majorId = row.majorId
+    scope.classId = null
+    load()
+  } else if (def.level === 'CLASS' && row.classId != null) {
+    const loc = locateClass(row.classId)
+    scope.collegeId = loc.collegeId || scope.collegeId
+    scope.majorId = loc.majorId || scope.majorId
+    scope.classId = row.classId
+    load()
+  }
+}
 
 /** 状态环图：name 出中文文案，color 取语义色，status 保留原始状态码供点击筛选。 */
 const byStatusRows = computed(() => (stats.byStatus || []).map((r) => ({
@@ -367,13 +587,13 @@ function pctOf(v) {
 /** 总天数：全天显示整数，半天折算后显示一位小数（如 0.5、1.5）。 */
 function formatTotalDays(v) {
   if (v == null) return '—'
-  return Number.isInteger(v) ? String(v) : v.toFixed(1)
+  return Number.isInteger(Number(v)) ? String(v) : Number(v).toFixed(1)
 }
 
 /** 主 KPI：4 项核心指标，横向一条；其余指标在下方文字带里。 */
 const mainKpis = computed(() => [
   { key: 'total', label: '申请总数', value: stats.total, unit: '人次', hint: '所选区间内提交', tone: 'brand' },
-  { key: 'students', label: '在册学生', value: kpi.studentCount, unit: '人', hint: '授权范围内', tone: 'brand' },
+  { key: 'students', label: '在册学生', value: kpi.studentCount, unit: '人', hint: '所选组织范围', tone: 'brand' },
   { key: 'leaveRate', label: '请假率', value: pctOf(kpi.leaveRate), hint: '人次 ÷ 在册学生', tone: 'violet' },
   { key: 'approveHours', label: '审批时效', value: fmtHours(kpi.avgApproveHours), hint: '提交 → 末级通过', tone: 'warning' }
 ])
@@ -392,20 +612,25 @@ function params() {
 }
 /** 抽屉明细只带日期区间，层级身份由抽屉入参决定，避免与总览筛选互相污染。 */
 function baseRange() {
-  return { from: range.value?.[0] || undefined, to: range.value?.[1] || undefined }
+  return { from: appliedParams.value?.from, to: appliedParams.value?.to }
 }
 
 async function load() {
+  const seq = ++statsSeq
+  const query = params()
   loading.value = true
   error.value = false
   try {
-    const res = await getStats(params())
+    const res = await getStats(query)
+    if (seq !== statsSeq) return
+    appliedParams.value = query
     Object.assign(stats, res.data || {})
     Object.assign(kpi, res.data?.kpi || {})
-  } catch (e) {
-    error.value = true
+    loadAttention(query, seq)
+  } catch {
+    if (seq === statsSeq) error.value = true
   } finally {
-    loading.value = false
+    if (seq === statsSeq) loading.value = false
   }
 }
 
@@ -451,72 +676,44 @@ function onTypeClick({ name }) {
   load()
 }
 
-// ---------- 专业抽屉 ----------
-const majorDrawer = ref(false)
-const currentMajor = ref(null)
-const majorRequests = ref([])
-const majorLoading = ref(false)
+// ---------- 关注名单 ----------
+const attention = reactive({ hit: 0, high: 0, watch: 0, totalStudents: 0, bySignal: [], items: [] })
+const attentionLoading = ref(false)
+const attnDrawer = ref(false)
+const attnRow = ref(null)
+const attnRequests = ref([])
+const attnLoading = ref(false)
 
-async function onMajorClick({ row }) {
-  currentMajor.value = row
-  majorDrawer.value = true
-  majorLoading.value = true
+async function loadAttention({ from, to, collegeId, majorId, classId }, seq) {
+  attentionLoading.value = true
+  Object.assign(attention, { hit: 0, high: 0, watch: 0, totalStudents: 0, bySignal: [], items: [] })
   try {
-    const res = await statsRequests({ majorId: row.majorId, ...baseRange(), size: 100 })
-    majorRequests.value = res.data?.items || []
-  } finally {
-    majorLoading.value = false
+    const res = await statsAttention({ from, to, collegeId, majorId, classId, limit: 20 })
+    if (seq === statsSeq) Object.assign(attention, res.data || {})
+  } catch { /* 总览仍可查看。 */ }
+  finally {
+    if (seq === statsSeq) attentionLoading.value = false
   }
 }
 
-// ---------- 班级抽屉 ----------
-const classDrawer = ref(false)
-const currentClass = ref(null)
-const classRequests = ref([])
-const requestsLoading = ref(false)
-const classBackName = ref('总览')
-
-async function openClass(row, backName = '总览') {
-  currentClass.value = row
-  classBackName.value = backName
-  classDrawer.value = true
-  requestsLoading.value = true
+async function openAttention(row) {
+  attnRow.value = row
+  attnDrawer.value = true
+  attnRequests.value = []
+  attnLoading.value = true
   try {
-    const res = await statsRequests({ classId: row.classId, ...baseRange(), size: 100 })
-    classRequests.value = res.data?.items || []
+    const res = await statsRequests({ studentId: row.studentId, ...baseRange(), size: 100 })
+    attnRequests.value = res.data?.items || []
   } finally {
-    requestsLoading.value = false
-  }
-}
-function onClassClick({ row }) {
-  openClass(row, '总览')
-}
-/** 专业抽屉内点班级行：进入班级抽屉，面包屑回退到该专业。 */
-function onRowOpenClass(row) {
-  if (row.classId == null) return
-  openClass({ classId: row.classId, name: row.className }, currentMajor.value?.name || '总览')
-}
-
-// ---------- 个人下钻 ----------
-const studentDialog = ref(false)
-const studentDetail = ref(null)
-
-async function openStudent(row) {
-  if (row.studentId == null) return
-  studentDialog.value = true
-  studentDetail.value = null
-  try {
-    const res = await statsStudent(row.studentId, baseRange())
-    studentDetail.value = res.data || {}
-  } finally {
-    // 个人聚合加载态沿用弹窗内占位，不额外加 loading 遮罩
+    attnLoading.value = false
   }
 }
 
 async function onExport() {
+  if (loading.value || error.value || filtersDirty.value || !appliedParams.value) return
   exporting.value = true
   try {
-    const blob = await fetchExport(params())
+    const blob = await fetchExport(appliedParams.value)
     saveBlob(blob, '请假统计.csv')
     ElMessage.success('导出已开始')
   } finally {
@@ -546,7 +743,7 @@ onMounted(() => {
 }
 .fact b { color: var(--ink-800); font-weight: 650; font-variant-numeric: tabular-nums; }
 .fact-sep { width: 1px; height: 11px; background: var(--line); }
-.fact-hint { color: var(--ink-400); font-size: 11.5px; }
+.fact-hint { color: var(--ink-400); font-size: 12.5px; }
 .fact-link {
   border: 0;
   background: none;
@@ -560,6 +757,46 @@ onMounted(() => {
 .fact-link:hover { color: var(--brand-600); border-color: var(--brand-500); }
 
 .chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+/* 只剩一张排名图时不要缩在半栏里 */
+.chart-grid.is-single { grid-template-columns: minmax(0, 1fr); }
+
+/* 关注名单 */
+.attn-summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--line-light);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  color: var(--ink-500);
+}
+.attn-num b { color: var(--ink-900); font-weight: 700; font-size: 15px; margin-right: 2px; }
+.attn-signals { display: flex; gap: 6px; flex-wrap: wrap; }
+.attn-more {
+  margin-top: 10px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  color: var(--ink-500);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.attn-chip {
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.attn-none { font-size: 12.5px; color: var(--ink-400); }
+.sig { margin-right: 4px; }
+.cell-name { font-weight: 600; color: var(--ink-900); }
+.cell-sub { margin-left: 6px; font-size: 12.5px; color: var(--ink-400); }
+.go { color: var(--ink-300); }
+:deep(.is-clickable) { cursor: pointer; }
 
 .filters-toggle { display: none; }
 .link { color: var(--brand-600); cursor: pointer; }
@@ -569,7 +806,50 @@ onMounted(() => {
 .crumb-sep { margin: 0 6px; }
 .detail-row { display: flex; justify-content: space-between; padding: 8px 0; font-size: 14px; }
 .type-break { margin-top: 12px; }
-.detail-tip { margin-top: 12px; color: var(--ink-500); font-size: 12px; }
+.detail-tip { margin-top: 12px; color: var(--ink-500); font-size: 13px; }
+
+/* 关注学生抽屉 */
+.attn-drawer :deep(.el-drawer__body) { padding: 0; display: flex; flex-direction: column; }
+.attn-head {
+  display: flex; align-items: center; gap: 12px;
+  padding: 16px 22px; border-bottom: 1px solid var(--line-light); flex: none;
+}
+.attn-avatar { background: var(--brand-gradient); color: #fff; font-weight: 600; font-size: 15px; flex: none; }
+.attn-who { flex: 1; min-width: 0; }
+.attn-name { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 650; color: var(--ink-900); }
+.attn-meta { font-size: 12.5px; color: var(--ink-500); margin-top: 2px; }
+.attn-close {
+  width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--surface); color: var(--ink-500); cursor: pointer; flex: none;
+  display: flex; align-items: center; justify-content: center;
+}
+.attn-close:hover { background: var(--bg-hover); color: var(--ink-900); }
+.attn-body { flex: 1; overflow-y: auto; padding: 16px 20px 26px; display: flex; flex-direction: column; gap: 18px; }
+
+.attn-stats {
+  display: grid; grid-template-columns: repeat(4, 1fr); gap: 1px;
+  background: var(--line-light); border-radius: var(--radius-sm); overflow: hidden;
+}
+.attn-stat { background: var(--surface); padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
+.attn-stat b { font-size: 19px; font-weight: 650; color: var(--ink-900); font-variant-numeric: tabular-nums; }
+.attn-stat span { font-size: 12.5px; color: var(--ink-500); }
+
+.attn-block { border-top: 1px solid var(--line-light); padding-top: 14px; }
+.attn-block__title {
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  font-size: 14px; font-weight: 600; color: var(--ink-800); margin-bottom: 10px;
+}
+.attn-block__hint { font-size: 12.5px; font-weight: 400; color: var(--ink-400); }
+
+.sig-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.sig-list li { display: flex; flex-direction: column; gap: 1px; padding: 8px 10px; background: var(--warning-soft); border-radius: 8px; }
+.sig-name { font-size: 13px; font-weight: 650; color: var(--warning); }
+.sig-reason { font-size: 12.5px; color: var(--ink-600); }
+
+.base-grid { display: grid; gap: 8px; }
+.base-grid > div + div { padding-top: 8px; border-top: 1px solid var(--line-light); }
+.base-grid > div { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink-500); }
+.base-grid b { color: var(--ink-800); font-weight: 650; font-variant-numeric: tabular-nums; }
 
 @media (max-width: 1100px) {
   .chart-grid { grid-template-columns: 1fr; }
@@ -580,5 +860,6 @@ onMounted(() => {
   .filters-toggle { display: inline-flex; }
   .stats-filters :deep(.el-date-editor),
   .stats-filters :deep(.el-select) { width: 100% !important; }
+  .attn-stats { grid-template-columns: repeat(2, 1fr); }
 }
 </style>

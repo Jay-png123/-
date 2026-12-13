@@ -1,10 +1,9 @@
 <template>
   <div class="not-found page-enter">
     <div class="code">404</div>
-    <h1 class="title">页面不存在或链接已失效</h1>
-    <p class="desc">可能是地址有误，或该记录已被撤销、归档。</p>
+    <h1 class="title">页面不存在</h1>
     <div class="actions">
-      <el-button @click="router.back()">返回上一页</el-button>
+      <el-button v-if="router.options.history.state?.back" @click="router.back()">返回上一页</el-button>
       <el-button type="primary" @click="router.push('/dashboard')">回到工作台</el-button>
     </div>
   </div>
@@ -33,6 +32,5 @@ const router = useRouter()
   font-variant-numeric: tabular-nums;
 }
 .title { margin: 14px 0 0; font-size: 18px; font-weight: 650; color: var(--ink-900); }
-.desc { margin: 6px 0 22px; font-size: 13px; color: var(--ink-500); }
-.actions { display: flex; gap: 8px; }
+.actions { display: flex; gap: 8px; margin-top: 20px; }
 </style>

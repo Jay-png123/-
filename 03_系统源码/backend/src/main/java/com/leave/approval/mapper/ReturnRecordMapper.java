@@ -10,6 +10,10 @@ import java.util.Map;
 
 public interface ReturnRecordMapper extends BaseMapper<ReturnRecord> {
 
+    String FILTERS = " <if test='typeName != null and typeName != \"\"'>AND t.name = #{typeName}</if> " +
+            "<if test='className != null and className != \"\"'>AND c.name = #{className}</if> " +
+            "<if test='requestId != null'>AND req.id = #{requestId}</if> ";
+
     /**
      * 辅导员销假待办：只返回本人所带班级、已有学生确认、待核验或跟进中的记录。
      * 班级范围由调用方从 user_class_scope 解析后传入，SQL 内不做角色推断。
@@ -34,13 +38,14 @@ public interface ReturnRecordMapper extends BaseMapper<ReturnRecord> {
             "AND r.student_confirmed_at IS NOT NULL " +
             "AND r.student_confirmed_by = req.student_id " +
             "AND rev.class_id_snapshot IN " +
-            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " + FILTERS +
             "ORDER BY r.student_confirmed_at ASC, r.id ASC " +
             "LIMIT #{offset}, #{pageSize}" +
             "</script>")
     List<Map<String, Object>> selectCheckInPending(@Param("classIds") List<Long> classIds,
                                                     @Param("offset") long offset,
-                                                    @Param("pageSize") int pageSize);
+                                                    @Param("pageSize") int pageSize, @Param("typeName") String typeName,
+                                                 @Param("className") String className, @Param("requestId") Long requestId);
 
     /** 销假待办总数，条件与列表查询一致。 */
     @Select("<script>" +
@@ -51,15 +56,17 @@ public interface ReturnRecordMapper extends BaseMapper<ReturnRecord> {
             "     AND rev.revision_no = req.current_revision_no " +
             "JOIN sys_user u ON u.id = req.student_id " +
             "JOIN org_class c ON c.id = rev.class_id_snapshot " +
+            "LEFT JOIN leave_type t ON t.id = rev.leave_type_id " +
             "WHERE req.status IN ('APPROVED', 'ON_LEAVE') " +
             "AND r.status IN ('WAITING_COUNSELOR', 'FOLLOW_UP') " +
             "AND r.verification_mode = 'STUDENT_AND_COUNSELOR' " +
             "AND r.student_confirmed_at IS NOT NULL " +
             "AND r.student_confirmed_by = req.student_id " +
             "AND rev.class_id_snapshot IN " +
-            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" + FILTERS +
             "</script>")
-    long countCheckInPending(@Param("classIds") List<Long> classIds);
+    long countCheckInPending(@Param("classIds") List<Long> classIds, @Param("typeName") String typeName,
+                             @Param("className") String className, @Param("requestId") Long requestId);
 
     /**
      * 待销假：假期已结束、但学生尚未确认返校的申请。
@@ -84,26 +91,31 @@ public interface ReturnRecordMapper extends BaseMapper<ReturnRecord> {
             "AND NOT EXISTS (SELECT 1 FROM return_record rr " +
             "                WHERE rr.request_id = req.id AND rr.student_confirmed_at IS NOT NULL) " +
             "AND rev.class_id_snapshot IN " +
-            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " +
-            "ORDER BY rev.end_time ASC " +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " + FILTERS +
+            "ORDER BY rev.end_time ASC, req.id ASC " +
             "LIMIT #{offset}, #{pageSize}" +
             "</script>")
     List<Map<String, Object>> selectCheckInOverdue(@Param("classIds") List<Long> classIds,
                                                    @Param("offset") long offset,
-                                                   @Param("pageSize") int pageSize);
+                                                   @Param("pageSize") int pageSize, @Param("typeName") String typeName,
+                                                 @Param("className") String className, @Param("requestId") Long requestId);
 
     @Select("<script>" +
             "SELECT COUNT(*) " +
             "FROM leave_request req " +
             "JOIN leave_request_revision rev ON rev.request_id = req.id " +
             "     AND rev.revision_no = req.current_revision_no " +
+            "JOIN sys_user u ON u.id = req.student_id " +
+            "JOIN org_class c ON c.id = rev.class_id_snapshot " +
+            "LEFT JOIN leave_type t ON t.id = rev.leave_type_id " +
             "WHERE req.status IN ('APPROVED', 'ON_LEAVE') " +
             "AND rev.off_campus = 'YES' " +
             "AND rev.end_time &lt;= DATE_SUB(NOW(3), INTERVAL 3 DAY) " +
             "AND NOT EXISTS (SELECT 1 FROM return_record rr " +
             "                WHERE rr.request_id = req.id AND rr.student_confirmed_at IS NOT NULL) " +
             "AND rev.class_id_snapshot IN " +
-            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach>" + FILTERS +
             "</script>")
-    long countCheckInOverdue(@Param("classIds") List<Long> classIds);
+    long countCheckInOverdue(@Param("classIds") List<Long> classIds, @Param("typeName") String typeName,
+                             @Param("className") String className, @Param("requestId") Long requestId);
 }

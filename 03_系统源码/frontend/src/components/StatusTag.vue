@@ -45,13 +45,13 @@ const tone = computed(() => {
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
 }
 
-.status-tag.is-sm { height: 22px; padding: 0 8px; font-size: 11px; }
+.status-tag.is-sm { height: 23px; padding: 0 8px; font-size: 12.5px; }
 
 .status-dot {
   width: 5px;

@@ -108,14 +108,139 @@ public interface ScopeMapper {
                                                @Param("dayStart") LocalDateTime dayStart,
                                                @Param("dayEnd") LocalDateTime dayEnd);
 
-    /** 指定学生待审批申请（名册状态用）。 */
+    /**
+     * 指定学生待审批申请（名册状态用）。
+     *
+     * <p>带上假别与起止时间：名册里"待审"这一行如果只有一个单号，
+     * 就看不出这个学生在申请什么假、哪天开始，扫名册的人还得再点一次才能判断。
+     */
     @Select("<script>" +
-            "SELECT r.student_id AS studentId, r.id AS requestId, r.request_no AS requestNo " +
+            "SELECT r.student_id AS studentId, r.id AS requestId, r.request_no AS requestNo, " +
+            "v.leave_type_name_snapshot AS typeName, v.start_time AS startTime, v.end_time AS endTime, " +
+            "v.duration_days AS days, v.leave_date AS leaveDate, v.period_slot AS periodSlot " +
             "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
             "WHERE r.status = 'PENDING' AND r.student_id IN " +
             "<foreach collection='studentIds' item='sid' open='(' separator=',' close=')'>#{sid}</foreach>" +
             "</script>")
     List<Map<String, Object>> pendingByStudents(@Param("studentIds") List<Long> studentIds);
+
+    /**
+     * 月度按班级聚合：考勤台账的班级级数据源。
+     *
+     * <p>归属口径是"请假开始时间所在月"，不是提交时间——考勤关心的是假实际发生在哪个月，
+     * 按开始时间归属也能避免跨月请假在两个月各算一次。
+     *
+     * <p>有效请假 = 已批准及之后的状态；待审单独计数，因为考勤要区分"已发生的假"和"还没批的申请"。
+     */
+    @Select("<script>" +
+            "SELECT v.class_id_snapshot AS classId, " +
+            "SUM(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') THEN 1 ELSE 0 END) AS times, " +
+            "COALESCE(SUM(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     THEN v.duration_days ELSE 0 END), 0) AS days, " +
+            "COALESCE(SUM(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     THEN v.period_count ELSE 0 END), 0) AS periods, " +
+            "COUNT(DISTINCT CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     THEN r.student_id END) AS students, " +
+            "SUM(CASE WHEN r.status = 'PENDING' THEN 1 ELSE 0 END) AS pending, " +
+            "COALESCE(MAX(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     THEN v.duration_days ELSE 0 END), 0) AS maxDays " +
+            "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE v.start_time &gt;= #{monthStart} AND v.start_time &lt; #{monthEnd} " +
+            "AND v.class_id_snapshot IN " +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " +
+            "GROUP BY v.class_id_snapshot" +
+            "</script>")
+    List<Map<String, Object>> monthByClass(@Param("classIds") List<Long> classIds,
+                                           @Param("monthStart") LocalDateTime monthStart,
+                                           @Param("monthEnd") LocalDateTime monthEnd);
+
+    /**
+     * 月度按学生聚合：班级视图的学生清单 + 关注信号所需的计数。
+     *
+     * <p>bridgeCount 统计"起或止落在周一/周五"的次数（MySQL DAYOFWEEK：2=周一、6=周五），
+     * shortCount 统计半天及以内的次数；两者只服务可解释的异常信号，不改变展示口径。
+     */
+    @Select("<script>" +
+            "SELECT r.student_id AS studentId, v.class_id_snapshot AS classId, " +
+            "MAX(v.student_name_snapshot) AS name, MAX(v.student_no_snapshot) AS studentNo, " +
+            "SUM(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') THEN 1 ELSE 0 END) AS times, " +
+            "COALESCE(SUM(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     THEN v.duration_days ELSE 0 END), 0) AS days, " +
+            "COALESCE(SUM(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     THEN v.period_count ELSE 0 END), 0) AS periods, " +
+            "SUM(CASE WHEN r.status = 'PENDING' THEN 1 ELSE 0 END) AS pending, " +
+            "COALESCE(MAX(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     THEN v.duration_days ELSE 0 END), 0) AS maxDays, " +
+            "SUM(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     AND (DAYOFWEEK(v.start_time) IN (2,6) OR DAYOFWEEK(v.end_time) IN (2,6)) " +
+            "     THEN 1 ELSE 0 END) AS bridgeCount, " +
+            "SUM(CASE WHEN r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "     AND v.duration_days &lt;= 0.5 THEN 1 ELSE 0 END) AS shortCount " +
+            "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE v.start_time &gt;= #{monthStart} AND v.start_time &lt; #{monthEnd} " +
+            "AND v.class_id_snapshot IN " +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " +
+            "GROUP BY r.student_id, v.class_id_snapshot" +
+            "</script>")
+    List<Map<String, Object>> monthByStudent(@Param("classIds") List<Long> classIds,
+                                             @Param("monthStart") LocalDateTime monthStart,
+                                             @Param("monthEnd") LocalDateTime monthEnd);
+
+    /**
+     * 每个学生本月最近一次有效请假（假别 + 开始时间 + 状态）。
+     *
+     * <p>用窗口函数取每组第一行，避免逐学生相关子查询造成的 N+1。
+     */
+    @Select("<script>" +
+            "SELECT t.studentId AS studentId, t.typeName AS typeName, t.startTime AS startTime, " +
+            "t.status AS status FROM (" +
+            "SELECT r.student_id AS studentId, v.leave_type_name_snapshot AS typeName, " +
+            "v.start_time AS startTime, r.status AS status, " +
+            "ROW_NUMBER() OVER (PARTITION BY r.student_id ORDER BY v.start_time DESC, r.id DESC) AS rn " +
+            "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE v.start_time &gt;= #{monthStart} AND v.start_time &lt; #{monthEnd} " +
+            "AND r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "AND v.class_id_snapshot IN " +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " +
+            ") t WHERE t.rn = 1" +
+            "</script>")
+    List<Map<String, Object>> monthLastLeaveByStudent(@Param("classIds") List<Long> classIds,
+                                                      @Param("monthStart") LocalDateTime monthStart,
+                                                      @Param("monthEnd") LocalDateTime monthEnd);
+
+    /** 班级内每个学生的假别构成（只服务关注信号的"假别集中"判断，班级视图才调用）。 */
+    @Select("<script>" +
+            "SELECT r.student_id AS studentId, v.leave_type_name_snapshot AS typeName, COUNT(*) AS count " +
+            "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE v.start_time &gt;= #{monthStart} AND v.start_time &lt; #{monthEnd} " +
+            "AND r.status IN ('APPROVED','ON_LEAVE','COMPLETED','ARCHIVED') " +
+            "AND v.class_id_snapshot IN " +
+            "<foreach collection='classIds' item='cid' open='(' separator=',' close=')'>#{cid}</foreach> " +
+            "GROUP BY r.student_id, v.leave_type_name_snapshot" +
+            "</script>")
+    List<Map<String, Object>> monthTypeMixByStudents(@Param("classIds") List<Long> classIds,
+                                                     @Param("monthStart") LocalDateTime monthStart,
+                                                     @Param("monthEnd") LocalDateTime monthEnd);
+
+    /** 某个学生某月的全部申请（含待审/驳回，台账核查要看全过程），按开始时间倒序。 */
+    @Select("SELECT r.id AS requestId, r.request_no AS requestNo, r.status AS status, " +
+            "v.leave_type_name_snapshot AS typeName, v.start_time AS startTime, v.end_time AS endTime, " +
+            "v.duration_days AS days, v.period_count AS periods, v.leave_date AS leaveDate, " +
+            "v.period_slot AS periodSlot, v.off_campus AS offCampus " +
+            "FROM leave_request r " +
+            "JOIN leave_request_revision v ON v.request_id = r.id AND v.revision_no = r.current_revision_no " +
+            "WHERE r.student_id = #{studentId} AND v.class_id_snapshot = #{classId} " +
+            "AND v.start_time >= #{monthStart} AND v.start_time < #{monthEnd} " +
+            "ORDER BY v.start_time DESC, r.id DESC")
+    List<Map<String, Object>> monthLeavesOfStudent(@Param("studentId") Long studentId,
+                                                   @Param("classId") Long classId,
+                                                   @Param("monthStart") LocalDateTime monthStart,
+                                                   @Param("monthEnd") LocalDateTime monthEnd);
 
     /**
      * 某个学生本人的请假记录（个人视角用）。

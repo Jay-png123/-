@@ -47,17 +47,18 @@ function onBack() {
 .ph-left { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
 
 .ph-back {
-  width: 30px;
-  height: 30px;
-  margin-top: 4px;
+  width: 34px;
+  height: 34px;
+  margin-top: 3px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: 9px;
   background: var(--surface);
   color: var(--ink-600);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  font-size: 16px;
   transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .ph-back:hover { background: var(--bg-hover); border-color: #cfc9bf; color: var(--ink-900); }
@@ -65,7 +66,7 @@ function onBack() {
 .ph-text { min-width: 0; }
 
 .ph-eyebrow {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--brand-600);
   font-weight: 600;
   letter-spacing: .05em;
@@ -74,7 +75,7 @@ function onBack() {
 
 .ph-title {
   margin: 0;
-  font-size: 21px;
+  font-size: 23px;
   line-height: 1.35;
   font-weight: 700;
   letter-spacing: -.02em;
@@ -83,7 +84,7 @@ function onBack() {
 
 .ph-desc {
   margin: 4px 0 0;
-  font-size: 13px;
+  font-size: 14px;
   color: var(--ink-500);
   line-height: 1.6;
   max-width: 68ch;

@@ -11,18 +11,16 @@
     </PageHeader>
 
     <div class="stack">
-      <div class="summary-line">
-        <span>今天 <b>{{ todayCourses.length }}</b> 门课</span>
+      <div v-if="!loading && !error" class="summary-line">
+        <span>{{ dateLabel }} <b>{{ todayCourses.length }}</b> 门课</span>
         <span class="dot">·</span>
-        <span v-if="todayLeavingCount">共 <b>{{ todayLeavingCount }}</b> 人请假</span>
-        <span v-else>暂无人请假</span>
+        <span>请假 <b>{{ todayLeavingCount }}</b> 人次</span>
       </div>
 
       <section class="panel">
         <header class="panel__head">
           <div>
-            <div class="panel__title">今日课程</div>
-            <div class="panel__desc">点击课程行展开请假学生名单</div>
+            <div class="panel__title">{{ dateLabel }}课程</div>
           </div>
         </header>
 
@@ -39,8 +37,7 @@
           <EmptyState
             v-else-if="!loading && !todayCourses.length"
             icon="Sunny"
-            title="今天没有课"
-            desc="课表里没有安排在今天，可查看下方其他课程。"
+            :title="`${dateLabel}没有课`"
           />
 
           <div v-else class="rows">
@@ -129,7 +126,9 @@ import { formatDays } from '../utils/leaveDays'
 
 const loading = ref(false)
 const error = ref(false)
-const date = ref(nowInput().slice(0, 10))
+const today = nowInput().slice(0, 10)
+const date = ref(today)
+const dateLabel = computed(() => !date.value || date.value === today ? '今天' : date.value)
 const courses = ref([])
 const showOthers = ref(false)
 /** 展开的课程 ID：默认展开有请假学生的课，无请假的保持收起。 */
@@ -219,23 +218,23 @@ onMounted(load)
   border-radius: 7px;
   background: var(--bg-subtle);
   color: var(--ink-600);
-  font-size: 11.5px;
+  font-size: 12.5px;
   font-weight: 600;
   flex: none;
 }
 
 .course-row { width: 100%; border: 0; background: transparent; font-family: inherit; text-align: left; }
-.course-code { font-size: 11px; color: var(--ink-400); font-family: var(--font-num); }
+.course-code { font-size: 12px; color: var(--ink-400); font-family: var(--font-num); }
 .conflict { color: var(--danger); }
 
-.leave-count { font-size: 12px; color: var(--ink-500); white-space: nowrap; }
-.leave-count b { font-size: 15px; font-weight: 700; color: var(--ink-900); font-variant-numeric: tabular-nums; }
+.leave-count { font-size: 13px; color: var(--ink-500); white-space: nowrap; }
+.leave-count b { font-size: 16px; font-weight: 700; color: var(--ink-900); font-variant-numeric: tabular-nums; }
 
 .chevron { color: var(--ink-300); font-size: 13px; transition: transform var(--dur) var(--ease); }
 .chevron.is-open { transform: rotate(180deg); }
 
 .course-detail { padding: 0 20px 16px 110px; }
-.course-empty { margin: 0; padding: 10px 0; font-size: 12.5px; color: var(--ink-400); }
+.course-empty { margin: 0; padding: 10px 0; font-size: 13.5px; color: var(--ink-400); }
 
 .collapse-head {
   display: flex;

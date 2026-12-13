@@ -46,6 +46,9 @@
           <el-menu-item index="/scope-board">
             <el-icon><Tickets /></el-icon><span>班级名册</span>
           </el-menu-item>
+          <el-menu-item v-if="isCounselor" index="/leave-analysis">
+            <el-icon><DataAnalysis /></el-icon><span>请假分析</span>
+          </el-menu-item>
         </template>
 
         <template v-if="isLecturer">
@@ -103,10 +106,18 @@
                    @click="toggleCollapse" @keydown.enter="toggleCollapse" @keydown.space.prevent="toggleCollapse">
             <Expand v-if="collapsed" /><Fold v-else />
           </el-icon>
-          <div class="title-block">
-            <span v-if="!isHome && crumbGroup" class="title-group">{{ crumbGroup }}</span>
-            <h1 class="title">{{ pageTitle }}</h1>
-          </div>
+          <!--
+            全局「返回上一级」：顶栏常驻，位置固定，肌肉记忆一致。
+            判定：优先走路由历史（Vue Router 的 history.state.back 只记录站内来源）；
+            没有站内历史时，回落到该页面声明的父级（meta.parent），再没有就回工作台。
+          -->
+          <el-tooltip :content="backTooltip" placement="bottom">
+            <button v-if="backTarget" class="icon-btn back-btn" type="button" aria-label="返回上一级"
+                    @click="goBack">
+              <el-icon><ArrowLeft /></el-icon>
+            </button>
+          </el-tooltip>
+          <span class="title">{{ route.meta?.group || '校园请假审批' }}</span>
         </div>
         <div class="header-right">
           <el-tooltip content="站内通知" placement="bottom">
@@ -177,13 +188,35 @@ const isScopeBoard = computed(() => ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER'
 const isManager = computed(() => store.role === 'MANAGER')
 const active = computed(() => route.path)
 const initial = computed(() => (user.value?.realName || '?').slice(0, 1))
-const pageTitle = computed(() => route.meta?.title || '工作台')
-const isHome = computed(() => route.path === '/dashboard')
-/** 分组名与页面标题相同时不再重复（如“审批办理 / 审批办理”）。 */
-const crumbGroup = computed(() => {
-  const g = route.meta?.group || ''
-  return g && g !== pageTitle.value ? g : ''
+
+/**
+ * 返回上一级的目标。
+ *
+ * <p>应用是侧栏驱动的单层 SPA，"上一层"有三种来源，优先级从高到低：
+ *  1. 站内路由历史（Vue Router 的 history.state.back 只记录站内跳转，不会把外部页算进来）；
+ *  2. 该页面在路由 meta 里声明的 parent（如个人中心、站内通知 → 工作台）；
+ *  3. 都没有 → 工作台首页。
+ * 返回目标为空（首页自己）时不显示按钮，避免出现点了没反应的"死按钮"。
+ */
+const backTarget = computed(() => {
+  if (route.path === '/dashboard') return null
+  const st = router.options.history?.state
+  if (st?.back) return { type: 'history' }
+  if (route.meta?.parent) return { type: 'path', path: route.meta.parent }
+  return { type: 'path', path: '/dashboard' }
 })
+
+const backTooltip = computed(() => {
+  if (backTarget.value?.type === 'history') return '返回上一页'
+  return '回到工作台'
+})
+
+function goBack() {
+  const target = backTarget.value
+  if (!target) return
+  if (target.type === 'history') router.back()
+  else router.push(target.path)
+}
 
 /** 侧栏折叠状态。 */
 const collapsed = ref(false)
@@ -292,8 +325,8 @@ function onCommand(command) {
 }
 .brand-mark :deep(.app-logo) { width: 17px; height: 17px; }
 .brand-copy { display: flex; flex-direction: column; line-height: 1.2; min-width: 0; }
-.brand-text { color: #f3f4f6; font-size: 13.5px; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
-.brand-sub { color: rgba(255,255,255,.38); font-size: 9.5px; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; margin-top: 3px; }
+.brand-text { color: #f3f4f6; font-size: 14.5px; font-weight: 650; letter-spacing: .01em; white-space: nowrap; }
+.brand-sub { color: rgba(255,255,255,.40); font-size: 11px; letter-spacing: .16em; text-transform: uppercase; white-space: nowrap; margin-top: 3px; }
 
 .menu { border-right: none; padding: 10px 10px 16px; flex: 1; overflow-y: auto; overflow-x: hidden; background: transparent; }
 .menu :deep(.el-menu-item) {
@@ -302,8 +335,8 @@ function onCommand(command) {
   line-height: 40px;
   border-radius: 9px;
   margin: 2px 0;
-  color: rgba(226, 231, 238, .66);
-  font-size: 13px;
+  color: rgba(226, 231, 238, .68);
+  font-size: 14px;
   font-weight: 500;
   transition: background 150ms var(--ease), color 150ms var(--ease);
 }
@@ -322,8 +355,8 @@ function onCommand(command) {
 .menu :deep(.el-menu-item .el-icon) { margin-right: 10px; font-size: 16px; color: currentColor; }
 .menu-group {
   margin: 16px 10px 5px;
-  color: rgba(214, 224, 236, .34);
-  font-size: 10px;
+  color: rgba(214, 224, 236, .36);
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: .12em;
 }
@@ -343,7 +376,7 @@ function onCommand(command) {
   border-radius: 9px;
   background: var(--brand-500);
   color: #fff;
-  font-size: 10px;
+  font-size: 11.5px;
   font-weight: 700;
   line-height: 18px;
   text-align: center;
@@ -356,8 +389,8 @@ function onCommand(command) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 10.5px;
-  color: rgba(235,240,248,.52);
+  font-size: 11.5px;
+  color: rgba(235,240,248,.56);
   background: rgba(255,255,255,.05);
   border-radius: 999px;
   padding: 4px 9px;
@@ -404,12 +437,20 @@ function onCommand(command) {
 }
 .icon-btn:hover { background: var(--bg-hover); color: var(--ink-900); }
 
+/* 返回上一级：与折叠按钮同规格，但用描边框区分，避免被误认成折叠 */
+.back-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-600);
+}
+.back-btn:hover { border-color: #cfc9bf; color: var(--brand-700); background: var(--brand-50); }
+
 .title-block { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-.title-group { font-size: 12px; color: var(--ink-400); white-space: nowrap; }
+.title-group { font-size: 13px; color: var(--ink-400); white-space: nowrap; }
 .title-group::after { content: '/'; margin-left: 8px; color: var(--ink-300); }
 .title {
   margin: 0;
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 650;
   color: var(--ink-900);
   letter-spacing: -.01em;
@@ -434,9 +475,9 @@ function onCommand(command) {
 .user-entry:hover { background: var(--bg-hover); }
 .avatar { background: var(--brand-gradient); font-size: 12px; font-weight: 650; flex: none; }
 .user-copy { display: flex; flex-direction: column; line-height: 1.2; }
-.user-name { font-size: 12.5px; font-weight: 650; color: var(--ink-800); }
-.user-role { font-size: 10.5px; color: var(--ink-500); margin-top: 1px; }
-.arrow { color: var(--ink-300); font-size: 11px; margin-left: 1px; }
+.user-name { font-size: 13.5px; font-weight: 650; color: var(--ink-800); }
+.user-role { font-size: 12px; color: var(--ink-500); margin-top: 1px; }
+.arrow { color: var(--ink-300); font-size: 12px; margin-left: 1px; }
 
 /* ---------- 内容区 ---------- */
 .content {

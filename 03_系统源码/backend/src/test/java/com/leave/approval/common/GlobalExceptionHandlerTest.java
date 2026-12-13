@@ -50,6 +50,18 @@ class GlobalExceptionHandlerTest {
                 .build();
     }
 
+    @Test
+    void oldStudentComparisonEndpointDoesNotReturnClassStatistics() throws Exception {
+        var service = Mockito.mock(com.leave.approval.service.LeaveService.class);
+        var controller = new com.leave.approval.controller.LeaveRequestController(service,
+                Mockito.mock(com.leave.approval.security.UserContext.class));
+        MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalExceptionHandler()).build()
+                .perform(get("/api/requests/mine/comparison"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value(403));
+        Mockito.verifyNoInteractions(service);
+    }
+
     /** 测试用请求体：time 必填且为 LocalDateTime，name 必填。 */
     static class TestDto {
         @NotNull

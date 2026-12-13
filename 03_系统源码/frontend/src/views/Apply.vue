@@ -1,14 +1,7 @@
 <template>
   <div class="page-enter">
-    <PageHeader
-      title="新建请假"
-      :back="true"
-    >
-      <template #actions>
-        <el-button @click="router.back()">取消</el-button>
-        <el-button type="primary" :loading="loading" @click="onSubmit">提交申请</el-button>
-      </template>
-    </PageHeader>
+    <!-- 返回上一级由顶栏的全局返回按钮统一提供，这里不再重复一个 -->
+    <PageHeader :title="isResubmit ? '修改请假申请' : isRenew ? '续假申请' : '新建请假'" />
 
     <el-alert
       v-if="isResubmit"
@@ -190,7 +183,7 @@
           <span>{{ dayCountText || '时长待选' }}</span>
         </div>
         <div class="foot-actions">
-          <el-button @click="router.back()">取消</el-button>
+          <el-button @click="cancel">取消</el-button>
           <el-button type="primary" :loading="loading" @click="onSubmit">提交申请</el-button>
         </div>
       </footer>
@@ -282,23 +275,22 @@ function typeIcon(name) {
 }
 
 /** 一天的分钟数：跨度满 24:00:00 按自然日，否则计半天（与后端口径一致）。 */
-const MINUTES_PER_DAY = 24 * 60
+const DAY_MS = 86_400_000
 
 /** 天数：<24h 计 0.5 天；≥24h 按自然日含首尾计算。 */
 const dayCount = computed(() => {
-  const start = form.startTime ? new Date(form.startTime) : null
-  const end = form.endTime ? new Date(form.endTime) : null
+  // LocalDateTime 没有时区；按表单墙上时间计算，不受浏览器夏令时影响。
+  const start = form.startTime ? new Date(`${form.startTime}Z`) : null
+  const end = form.endTime ? new Date(`${form.endTime}Z`) : null
   if (!start || !end || Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return 0
-  if (end.getTime() < start.getTime()) return 0
-  const minutes = Math.round((end.getTime() - start.getTime()) / 60000)
-  if (minutes < MINUTES_PER_DAY) return 0.5
-  const days = Math.floor((end.getTime() - start.getTime()) / 86400000) + 1
-  return days > 0 ? days : 0
+  if (end <= start) return 0
+  if (end - start < DAY_MS) return 0.5
+  return Math.floor(end.getTime() / DAY_MS) - Math.floor(start.getTime() / DAY_MS) + 1
 })
 
 /** 时长提示文案：未选时间不显示；半天标注不满 24 小时，全天显示自然日天数。 */
 const dayCountText = computed(() => {
-  if (!form.startTime || !form.endTime) return ''
+  if (dayCount.value <= 0) return ''
   if (dayCount.value === 0.5) return '0.5 天（不满 24 小时）'
   return `共 ${dayCount.value} 天`
 })
@@ -333,20 +325,18 @@ const confirmRangeText = computed(() => {
 const preview = ref({ tiers: [], referral: false })
 let previewSeq = 0
 async function loadPreview() {
-  if (!form.leaveTypeId || dayCount.value <= 0) {
-    preview.value = { tiers: [], referral: false }
-    return
-  }
   const seq = ++previewSeq
+  preview.value = { tiers: [], referral: false }
+  if (!form.leaveTypeId || dayCount.value <= 0) return
   try {
-    const res = await routePreview({ leaveTypeId: form.leaveTypeId, days: dayCount.value })
+    const res = await routePreview({ leaveTypeId: form.leaveTypeId, startTime: form.startTime, endTime: form.endTime })
     if (seq !== previewSeq) return
     preview.value = res.data || { tiers: [], referral: false }
   } catch (e) {
     if (seq === previewSeq) preview.value = { tiers: [], referral: false }
   }
 }
-watch(() => [form.leaveTypeId, dayCount.value], loadPreview)
+watch(() => [form.leaveTypeId, form.startTime, form.endTime], loadPreview)
 
 /** 选择假别：点击卡片即写入，并立即触发字段校验。 */
 function selectType(id) {
@@ -437,8 +427,8 @@ async function onSubmit() {
     ElMessage.warning('请选择请假起止时间')
     return
   }
-  if (new Date(form.endTime) < new Date(form.startTime)) {
-    ElMessage.warning('结束时间不能早于开始时间')
+  if (dayCount.value <= 0) {
+    ElMessage.warning('结束时间必须晚于开始时间')
     return
   }
   const startTime = form.startTime
@@ -470,6 +460,7 @@ async function onSubmit() {
 }
 
 async function doSubmit() {
+  if (loading.value) return
   const { startTime, endTime } = submitDraft
   loading.value = true
   try {
@@ -487,7 +478,6 @@ async function doSubmit() {
     if (isResubmit.value) {
       await resubmitRequest(resubmitId, payload)
       requestId = resubmitId
-      ElMessage.success('已重新提交，审批将从第 1 级重新开始')
     } else {
       const res = await submitRequest(payload)
       requestId = res.data
@@ -502,15 +492,23 @@ async function doSubmit() {
     }
     if (failedFiles.length) {
       ElMessage.warning(`申请已提交，但附件上传失败：${failedFiles.join('、')}；可在“我的请假”详情里重新上传`)
-    } else if (!isResubmit.value) {
-      ElMessage.success('提交成功，等待审批')
+    } else {
+      ElMessage.success(isResubmit.value ? '已重新提交' : '提交成功，等待审批')
     }
     dirty.value = false
     confirmVisible.value = false
-    router.push('/my')
+    await router.push({ path: '/my', query: { id: requestId } })
+  } catch {
+    // 请求层已提示失败；保留表单与附件，允许重试。
   } finally {
     loading.value = false
   }
+}
+
+/** 取消：有站内历史就退回上一层，没有就回“我的请假”，不留下点了没反应的情况。 */
+function cancel() {
+  if (window.history.length > 1) router.back()
+  else router.push('/my')
 }
 </script>
 
@@ -522,7 +520,7 @@ async function doSubmit() {
 
 :deep(.el-form-item) { margin-bottom: 20px; }
 :deep(.el-form-item:last-child) { margin-bottom: 0; }
-:deep(.el-form-item__label) { font-size: 12.5px; font-weight: 500; color: var(--ink-600); padding-bottom: 6px; }
+:deep(.el-form-item__label) { font-size: 13.5px; font-weight: 500; color: var(--ink-600); padding-bottom: 6px; }
 :deep(.el-input__wrapper), :deep(.el-textarea__inner) { background: var(--surface); }
 :deep(.el-textarea__inner) { padding: 10px 12px; line-height: 1.7; }
 
@@ -573,11 +571,11 @@ async function doSubmit() {
   position: absolute;
   top: 6px;
   right: 6px;
-  font-size: 10px;
+  font-size: 11.5px;
   color: var(--warning);
   background: var(--warning-soft);
   border-radius: 999px;
-  padding: 0 5px;
+  padding: 0 6px;
 }
 .type-check { position: absolute; right: 7px; bottom: 6px; color: var(--brand-600); font-size: 12px; }
 
@@ -608,22 +606,22 @@ async function doSubmit() {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--brand-700);
   background: var(--brand-50);
   border-radius: 999px;
-  padding: 3px 9px;
+  padding: 3px 10px;
   cursor: help;
 }
-.field-tip-inline { font-size: 12px; color: var(--ink-400); }
+.field-tip-inline { font-size: 13px; color: var(--ink-400); }
 .field-tip {
   display: flex;
   align-items: center;
   gap: 5px;
   width: 100%;
   margin-top: 8px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-500);
   line-height: 1.6;
 }
@@ -640,32 +638,32 @@ async function doSubmit() {
   background: var(--bg-subtle);
   margin-bottom: 16px;
 }
-.chain-label { font-size: 12px; font-weight: 600; color: var(--ink-600); }
+.chain-label { font-size: 13.5px; font-weight: 600; color: var(--ink-600); }
 .chain-step {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-700);
   background: var(--surface);
   border: 1px solid var(--line-light);
   border-radius: 999px;
-  padding: 2px 9px 2px 4px;
+  padding: 2px 10px 2px 4px;
 }
 .chain-idx {
-  width: 15px;
-  height: 15px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   background: var(--brand-50);
   color: var(--brand-600);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
-.chain-note { font-size: 11.5px; color: var(--violet); }
-.chain-empty { font-size: 12px; color: var(--ink-400); }
+.chain-note { font-size: 12.5px; color: var(--violet); }
+.chain-empty { font-size: 13px; color: var(--ink-400); }
 
 .renew-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .renew-select { width: 320px; max-width: 100%; }
@@ -699,7 +697,7 @@ async function doSubmit() {
 .upload-icon { font-size: 26px; color: var(--brand-500); margin-bottom: 6px; }
 .upload-text { font-size: 13px; color: var(--ink-600); }
 .upload-text em { font-style: normal; color: var(--brand-600); font-weight: 600; }
-.upload-hint { font-size: 11px; color: var(--ink-400); margin-top: 3px; }
+.upload-hint { font-size: 12.5px; color: var(--ink-400); margin-top: 3px; }
 
 /* 确认弹窗 */
 .confirm-alert { margin-bottom: 14px; border-radius: 8px; }

@@ -99,6 +99,63 @@ class LeaveServiceTest {
     private SysUser student;
     private SysUser counselor;
 
+    @Test
+    void sqlFiltersMatchCountsBeforePagination() {
+        MybatisConfiguration config = new MybatisConfiguration();
+        config.addMapper(HandledMapper.class);
+        config.addMapper(ReturnRecordMapper.class);
+        config.addMapper(com.leave.approval.mapper.StatsMapper.class);
+        Map<String, Object> params = new java.util.HashMap<>();
+        params.put("userId", 2L);
+        params.put("classIds", List.of(1L, 2L));
+        params.put("offset", 15L);
+        params.put("size", 15);
+        params.put("pageSize", 15);
+        params.put("typeName", "事假");
+        params.put("className", "软件1班");
+        params.put("requestId", 9L);
+        params.put("classId", 1L);
+        params.put("majorId", 2L);
+        params.put("leaveTypeName", "事假");
+        params.put("status", "APPROVED");
+        params.put("collegeIds", List.of(3L));
+        params.put("from", LocalDateTime.of(2026, 12, 1, 0, 0));
+        params.put("to", LocalDateTime.of(2027, 1, 1, 0, 0));
+        for (String name : List.of("Overdue", "Pending")) {
+            String rows = sql(config, ReturnRecordMapper.class, "selectCheckIn" + name, params);
+            String count = sql(config, ReturnRecordMapper.class, "countCheckIn" + name, params);
+            assertEquals(rows.substring(rows.indexOf("WHERE"), rows.indexOf("ORDER BY")).trim(),
+                    count.substring(count.indexOf("WHERE")).trim());
+            assertTrue(rows.contains("AND req.id = ?"));
+        }
+        String rows = sql(config, HandledMapper.class, "selectPage", params);
+        String count = sql(config, HandledMapper.class, "count", params);
+        assertTrue(rows.contains("t.actedAt < ?"));
+        assertEquals(rows.substring(rows.lastIndexOf("WHERE"), rows.indexOf("ORDER BY")).trim(),
+                count.substring(count.lastIndexOf("WHERE")).trim());
+        Class<?> stats = com.leave.approval.mapper.StatsMapper.class;
+        for (String name : List.of("summary", "exportRows")) {
+            String statement = sql(config, stats, name, params);
+            for (String condition : List.of("v.college_id_snapshot IN", "v.class_id_snapshot = ?", "c.major_id = ?",
+                    "v.leave_type_name_snapshot = ?", "r.status = ?", "r.created_at < ?")) {
+                assertTrue(statement.contains(condition), statement);
+            }
+        }
+    }
+
+    private String sql(MybatisConfiguration config, Class<?> mapper, String name, Map<String, Object> params) {
+        return config.getMappedStatement(mapper.getName() + "." + name).getBoundSql(params).getSql().replaceAll("\\s+", " ").trim();
+    }
+
+    @Test
+    void routePreviewUsesExactTwentyFourHourBoundary() {
+        LocalDateTime start = LocalDateTime.of(2026, 12, 10, 16, 30);
+        assertEquals(0.5, service.previewRoute(start, start.plusHours(24).minusSeconds(1), 1L).get("days"));
+        assertEquals(2.0, service.previewRoute(start, start.plusHours(24), 1L).get("days"));
+        assertEquals(3.0, service.previewRoute(start, start.plusHours(32), 1L).get("days"));
+        assertThrows(BusinessException.class, () -> service.previewRoute(start, start, 1L));
+    }
+
     /**
      * MyBatis-Plus 的 Lambda 条件构造器依赖实体元数据缓存，正常由 Spring 启动阶段初始化。
      * 纯单元测试没有容器，需要显式注册本测试用到的实体，否则构造 wrapper 会抛“找不到 lambda 缓存”。

@@ -17,6 +17,7 @@ const routes = [
         meta: { title: '审批中心', group: '审批办理', roles: ['COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'] }
       },
       { path: 'check-in-pending', component: () => import('../views/CheckInPending.vue'), meta: { title: '销假待办', group: '审批办理', roles: ['COUNSELOR'] } },
+      { path: 'leave-analysis', component: () => import('../views/LeaveAnalysis.vue'), meta: { title: '请假分析', group: '职责查看', roles: ['COUNSELOR'] } },
       {
         path: 'handled',
         redirect: { path: '/pending', query: { tab: 'handled' } },
@@ -31,9 +32,9 @@ const routes = [
       { path: 'dorm', component: () => import('../views/DormRoster.vue'), meta: { title: '查寝', group: '查寝查看', roles: ['DORM'] } },
       { path: 'attendance', component: () => import('../views/Attendance.vue'), meta: { title: '考勤查询', group: '考勤查看', roles: ['ATTENDANCE'] } },
       { path: 'manager-stats', component: () => import('../views/ManagerStats.vue'), meta: { title: '学院统计', group: '学院管理', roles: ['MANAGER'] } },
-      { path: 'notifications', component: () => import('../views/Notifications.vue'), meta: { title: '站内通知' } },
+      { path: 'notifications', component: () => import('../views/Notifications.vue'), meta: { title: '站内通知', parent: '/dashboard' } },
       { path: 'admin', component: () => import('../views/Admin.vue'), meta: { title: '系统管理', group: '系统管理', roles: ['ADMIN'] } },
-      { path: 'profile', component: () => import('../views/Profile.vue'), meta: { title: '个人中心' } }
+      { path: 'profile', component: () => import('../views/Profile.vue'), meta: { title: '个人中心', parent: '/dashboard' } }
     ]
   },
   { path: '/:pathMatch(.*)*', component: () => import('../views/NotFound.vue') }

@@ -1,5 +1,6 @@
 package com.leave.approval.controller;
 
+import com.leave.approval.common.BusinessException;
 import com.leave.approval.common.Result;
 import com.leave.approval.dto.ApprovalDto;
 import com.leave.approval.dto.CheckInDto;
@@ -10,8 +11,11 @@ import com.leave.approval.security.LoginUser;
 import com.leave.approval.security.UserContext;
 import com.leave.approval.service.LeaveService;
 import jakarta.validation.Valid;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -37,7 +41,12 @@ public class LeaveRequestController {
     /** 审批链预览：按假别与天数返回将经过的审批层级（只读，不生成节点）。 */
     @GetMapping("/route-preview")
     public Result<Map<String, Object>> routePreview(@RequestParam(required = false) Long leaveTypeId,
-                                                   @RequestParam(required = false) Double days) {
+                                                   @RequestParam(required = false) Double days,
+                                                   @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startTime,
+                                                   @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endTime) {
+        if (startTime != null || endTime != null) {
+            return Result.ok(leaveService.previewRoute(startTime, endTime, leaveTypeId));
+        }
         return Result.ok(leaveService.previewRoute(days == null ? 0 : days, leaveTypeId));
     }
 
@@ -47,10 +56,10 @@ public class LeaveRequestController {
         return Result.ok(leaveService.mySummary(userContext.current()));
     }
 
-    /** 个人 vs 班级请假对比（本学期，只聚合不出明细）。 */
+    /** 旧学生端链接明确拒绝访问；教师通过职责台账查看。 */
     @GetMapping("/mine/comparison")
-    public Result<Map<String, Object>> myComparison() {
-        return Result.ok(leaveService.myComparison(userContext.current()));
+    public Result<Map<String, Object>> retiredComparison() {
+        throw new BusinessException(403, "请假对比仅供授权教职工履职查看");
     }
 
     /** 我的申请（有界分页，支持按状态、假别服务端筛选）。 */
@@ -72,21 +81,31 @@ public class LeaveRequestController {
     /** 审批人已办列表。 */
     @GetMapping("/handled")
     public Result<Map<String, Object>> handled(@RequestParam(required = false) Integer page,
-                                               @RequestParam(required = false) Integer pageSize) {
-        return Result.ok(leaveService.handled(userContext.current(), page, pageSize));
+                                               @RequestParam(required = false) Integer pageSize,
+                                               @RequestParam(required = false) String typeName,
+                                               @RequestParam(required = false) String className,
+                                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+        return Result.ok(leaveService.handled(userContext.current(), page, pageSize, typeName, className, from, to));
     }
 
-    /** 待销假：假期已结束但学生未确认返校。 */
+    /** 逾期待销假（仍按辅导员所带班级授权）。 */
     @GetMapping("/check-in/overdue")
     public Result<Map<String, Object>> checkInOverdue(@RequestParam(required = false) Integer page,
-                                                      @RequestParam(required = false) Integer pageSize) {
-        return Result.ok(leaveService.checkInOverdue(userContext.current(), page, pageSize));
+                                                      @RequestParam(required = false) Integer pageSize,
+                                                      @RequestParam(required = false) String typeName,
+                                                      @RequestParam(required = false) String className,
+                                                      @RequestParam(required = false) Long requestId) {
+        return Result.ok(leaveService.checkInOverdue(userContext.current(), page, pageSize, typeName, className, requestId));
     }
-    /** 辅导员销假待办（服务端按班级辅导员范围鉴权，有界分页）。 */
+    /** 辅导员销假待核验。 */
     @GetMapping("/check-in/pending")
     public Result<Map<String, Object>> checkInPending(@RequestParam(required = false) Integer page,
-                                                       @RequestParam(required = false) Integer pageSize) {
-        return Result.ok(leaveService.checkInPending(userContext.current(), page, pageSize));
+                                                       @RequestParam(required = false) Integer pageSize,
+                                                       @RequestParam(required = false) String typeName,
+                                                       @RequestParam(required = false) String className,
+                                                       @RequestParam(required = false) Long requestId) {
+        return Result.ok(leaveService.checkInPending(userContext.current(), page, pageSize, typeName, className, requestId));
     }
 
     /** 申请详情（服务端对象级鉴权，无权不返回敏感字段）。 */

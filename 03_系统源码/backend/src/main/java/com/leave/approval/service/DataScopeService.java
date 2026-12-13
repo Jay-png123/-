@@ -2,12 +2,14 @@ package com.leave.approval.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.leave.approval.entity.OrgClass;
+import com.leave.approval.entity.OrgCollege;
 import com.leave.approval.entity.SysRole;
 import com.leave.approval.entity.SysUser;
 import com.leave.approval.entity.SysUserRole;
 import com.leave.approval.entity.UserClassScope;
 import com.leave.approval.entity.UserCollegeScope;
 import com.leave.approval.mapper.OrgClassMapper;
+import com.leave.approval.mapper.OrgCollegeMapper;
 import com.leave.approval.mapper.SysRoleMapper;
 import com.leave.approval.mapper.SysUserRoleMapper;
 import com.leave.approval.mapper.UserClassScopeMapper;
@@ -54,19 +56,21 @@ public class DataScopeService {
     private final UserCollegeScopeMapper collegeScopeMapper;
     private final com.leave.approval.mapper.UserBuildingScopeMapper buildingScopeMapper;
     private final OrgClassMapper classMapper;
+    private final OrgCollegeMapper collegeMapper;
     private final Clock clock;
 
     public DataScopeService(SysUserRoleMapper userRoleMapper, SysRoleMapper roleMapper,
                             UserClassScopeMapper classScopeMapper,
                             UserCollegeScopeMapper collegeScopeMapper,
                             com.leave.approval.mapper.UserBuildingScopeMapper buildingScopeMapper,
-                            OrgClassMapper classMapper, Clock clock) {
+                            OrgClassMapper classMapper, OrgCollegeMapper collegeMapper, Clock clock) {
         this.userRoleMapper = userRoleMapper;
         this.roleMapper = roleMapper;
         this.classScopeMapper = classScopeMapper;
         this.collegeScopeMapper = collegeScopeMapper;
         this.buildingScopeMapper = buildingScopeMapper;
         this.classMapper = classMapper;
+        this.collegeMapper = collegeMapper;
         this.clock = clock;
     }
 
@@ -164,10 +168,22 @@ public class DataScopeService {
      *
      * <p>这是全系统唯一的"可见学院"口径，名册、考勤、学院汇总都从这里取，
      * 避免各服务各算一套导致同一账号在不同页面看到的范围不一致。
+     *
+     * <p>ADMIN 是全校管理员（{@link #scopeLevel(Long)} 返回 ALL），必须展开为全部启用学院：
+     * 管理员通常没有也不该有组织授权，若不在这里兜底，scopeLevel 说"全校"而实际范围为空，
+     * 台账、名册、考勤一律查不到数据。
      */
     public Set<Long> effectiveCollegeIds(Long userId) {
         Set<Long> ids = new LinkedHashSet<>(collegeIds(userId));
-        if (roleCodes(userId).stream().anyMatch(ORG_WIDE_ROLES::contains)) {
+        Set<String> codes = roleCodes(userId);
+        if (codes.contains("ADMIN")) {
+            for (OrgCollege c : collegeMapper.selectList(new LambdaQueryWrapper<OrgCollege>()
+                    .eq(OrgCollege::getEnabled, 1)
+                    .orderByAsc(OrgCollege::getId))) {
+                ids.add(c.getId());
+            }
+        }
+        if (codes.stream().anyMatch(ORG_WIDE_ROLES::contains)) {
             for (Long classId : classIds(userId)) {
                 OrgClass org = classMapper.selectById(classId);
                 if (org != null && org.getCollegeId() != null) {
@@ -183,6 +199,9 @@ public class DataScopeService {
      *
      * <p>与旧的 {@link #classIds(Long)} 区别在于：学院授权（如学院领导、院长、考勤岗）
      * 会展开到学院内全部班级；辅导员只有直接班级范围，不会因为所在学院而扩大。
+     *
+     * <p>ADMIN 同 {@link #effectiveCollegeIds(Long)}：全校即全部启用班级，
+     * 因此"全部学院"展开后自然覆盖所有班级，无需再加特例。
      */
     public Set<Long> visibleClassIds(Long userId) {
         Set<Long> ids = new LinkedHashSet<>(classIds(userId));

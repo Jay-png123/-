@@ -43,28 +43,6 @@
           </div>
         </header>
 
-        <!-- 个人 vs 班级对比：只展示聚合值，接口不出任何同学明细 -->
-        <div v-if="cmp" class="cmp-block">
-          <div class="cmp-head">
-            <span class="cmp-title">本学期请假对比</span>
-            <span class="cmp-sub">与全班 {{ cmp.studentCount }} 名同学比较 · 自 {{ cmp.termStart }} 起</span>
-          </div>
-          <div v-for="m in cmpRows" :key="m.label" class="cmp-row">
-            <span class="cmp-label">{{ m.label }}</span>
-            <div class="cmp-bars">
-              <div class="cmp-bar">
-                <i :style="{ width: m.mePct + '%' }" class="is-me" />
-                <b>我 {{ m.me }}</b>
-              </div>
-              <div class="cmp-bar is-avg">
-                <i :style="{ width: m.avgPct + '%' }" />
-                <b>班级均值 {{ m.avg }}</b>
-              </div>
-            </div>
-            <span class="cmp-note">{{ m.note }}</span>
-          </div>
-        </div>
-
         <div v-if="recent.length" class="rows">
           <article
             v-for="row in recent"
@@ -88,7 +66,7 @@
             </div>
           </article>
         </div>
-        <EmptyState v-else icon="DocumentAdd" title="还没有请假记录" desc="需要离校时点右上角新建请假。">
+        <EmptyState v-else icon="DocumentAdd" title="还没有请假记录">
           <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
         </EmptyState>
       </section>
@@ -172,7 +150,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getProfile, changePassword } from '../api/profile'
-import { myRequests, mySummary, myComparison } from '../api/leave'
+import { myRequests, mySummary } from '../api/leave'
 import { useUserStore } from '../store/user'
 import PageHeader from '../components/PageHeader.vue'
 import StatusTag from '../components/StatusTag.vue'
@@ -247,32 +225,6 @@ const facts = computed(() => {
 
 const stats = reactive({ pending: 0, approved: 0, completed: 0 })
 const recent = ref([])
-// 个人 vs 班级对比（本学期聚合）；加载失败静默隐藏，不影响资料页其余内容
-const cmp = ref(null)
-
-/**
- * 三项指标的对比条数据：条宽按"我的值 vs 班级均值"的相对比例，
- * 文案直接给出"严格高于我的同学占比"，学生不需要懂百分位也能读懂。
- */
-const cmpRows = computed(() => {
-  if (!cmp.value) return []
-  const items = [
-    { label: '请假次数', me: cmp.value.me.count, avg: cmp.value.avg.count, morePct: cmp.value.moreCountPct },
-    { label: '请假天数', me: cmp.value.me.days, avg: cmp.value.avg.days, morePct: cmp.value.moreDaysPct },
-    { label: '请假节数', me: cmp.value.me.periods, avg: cmp.value.avg.periods, morePct: cmp.value.morePeriodsPct }
-  ]
-  return items.map((x) => {
-    const max = Math.max(x.me, x.avg, 1)
-    return {
-      label: x.label,
-      me: x.me,
-      avg: x.avg,
-      mePct: Math.max(4, Math.round((x.me / max) * 100)),
-      avgPct: Math.max(4, Math.round((x.avg / max) * 100)),
-      note: x.morePct > 0 ? `${x.morePct}% 的同学高于我` : '不高于班里任何同学'
-    }
-  })
-})
 
 function slotText(row) { return formatLeaveRange(row) }
 
@@ -291,12 +243,6 @@ async function load() {
       recent.value = list.slice(0, 4)
     } catch (e) {
       // 统计失败不影响资料展示
-    }
-    try {
-      const cmpRes = await myComparison()
-      cmp.value = cmpRes.data || null
-    } catch (e) {
-      // 对比接口失败（如非班级学生）静默隐藏
     }
   }
 }
@@ -323,13 +269,12 @@ async function submit() {
   }
 }
 
-onMounted(async () => {
-  try {
-    await load()
-  } finally {
-    // 资料接口失败不阻断首登改密弹窗，避免 forced 账号被锁在空白页。
-    if (forced.value) dialog.value = true
+onMounted(() => {
+  if (forced.value) {
+    dialog.value = true
+    return
   }
+  load().catch(() => {})
 })
 </script>
 
@@ -359,7 +304,7 @@ onMounted(async () => {
   color: var(--ink-900);
 }
 .role { margin: 0; }
-.sub { color: var(--ink-500); font-size: 12.5px; margin-top: 3px; }
+.sub { color: var(--ink-500); font-size: 13.5px; margin-top: 3px; }
 .identity-actions { flex: none; }
 
 /* 档案字段：标签 + 值，成组排布 */
@@ -372,50 +317,15 @@ onMounted(async () => {
   border: 1px solid var(--line-light);
   border-radius: 999px;
   background: var(--bg-subtle);
-  font-size: 12.5px;
+  font-size: 13.5px;
 }
 .fact__label { color: var(--ink-400); }
 .fact__value { color: var(--ink-800); font-weight: 600; }
 
-/* 个人 vs 班级对比条 */
-.cmp-block {
-  padding: 14px 20px 18px;
-  border-bottom: 1px solid var(--line-light);
-  background: var(--bg-subtle);
-}
-.cmp-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 12px; }
-.cmp-title { font-size: 13px; font-weight: 600; color: var(--ink-800); }
-.cmp-sub { font-size: 11.5px; color: var(--ink-400); }
-.cmp-row {
-  display: grid;
-  grid-template-columns: 64px 1fr auto;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 0;
-}
-.cmp-label { font-size: 12.5px; color: var(--ink-600); }
-.cmp-bars { display: flex; flex-direction: column; gap: 4px; }
-.cmp-bar { position: relative; height: 16px; border-radius: 4px; background: var(--surface); overflow: hidden; }
-.cmp-bar i {
-  position: absolute; inset: 0 auto 0 0;
-  background: var(--brand-200);
-  border-radius: 4px;
-}
-.cmp-bar i.is-me { background: var(--brand-500); }
-.cmp-bar b {
-  position: absolute; left: 8px; top: 0; line-height: 16px;
-  font-size: 10.5px; font-weight: 600; color: var(--ink-900); white-space: nowrap;
-}
-.cmp-note { font-size: 11.5px; color: var(--ink-400); white-space: nowrap; }
-@media (max-width: 640px) {
-  .cmp-row { grid-template-columns: 56px 1fr; }
-  .cmp-note { grid-column: 2; }
-}
-
 /* 职责范围：标签行 */
 .scope-block { padding: 16px 20px; border-bottom: 1px solid var(--line-light); }
 .scope-row { display: flex; align-items: flex-start; gap: 12px; padding: 5px 0; }
-.scope-label { width: 40px; flex: none; font-size: 12.5px; color: var(--ink-500); line-height: 24px; }
+.scope-label { width: 42px; flex: none; font-size: 13.5px; color: var(--ink-500); line-height: 24px; }
 .scope-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 
 @media (max-width: 640px) {

@@ -47,10 +47,10 @@
         <section class="panel">
           <div class="filterbar">
             <el-input v-model="userKeyword" placeholder="按账号或姓名搜索" clearable style="width:240px"
-                      @keyup.enter="loadUsers" @clear="loadUsers">
+                      @keyup.enter="searchUsers" @clear="searchUsers">
               <template #prefix><el-icon><Search /></el-icon></template>
             </el-input>
-            <el-button :loading="loading" @click="loadUsers">查询</el-button>
+            <el-button :loading="loading" @click="searchUsers">查询</el-button>
             <div class="filterbar__spacer" />
             <span class="filterbar__count">共 <b>{{ users.total }}</b> 个账号</span>
           </div>
@@ -155,7 +155,7 @@
             <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
                             start-placeholder="开始日期" end-placeholder="结束日期" style="width:260px" />
             <el-button :loading="loading" type="primary" plain @click="loadStats">统计</el-button>
-            <el-button :loading="loading" @click="onExport">导出 CSV</el-button>
+            <el-button :loading="loading" :disabled="!appliedStats || statsDirty" @click="onExport">导出 CSV</el-button>
           </div>
 
           <template v-if="stats">
@@ -201,7 +201,7 @@
       <el-tab-pane label="审计日志" name="audit">
         <section class="panel">
           <div class="filterbar">
-            <el-select v-model="action" placeholder="全部动作" clearable style="width:220px" @change="loadLogs">
+            <el-select v-model="action" placeholder="全部动作" clearable style="width:220px" @change="searchLogs">
               <el-option v-for="a in actions" :key="a" :label="auditActionLabel(a)" :value="a" />
             </el-select>
             <el-button :loading="loading" @click="loadLogs">
@@ -401,6 +401,9 @@ async function loadArchivable() {
   } finally { loading.value = false }
 }
 
+function searchLogs() { logs.page = 1; loadLogs() }
+function searchUsers() { users.page = 1; loadUsers() }
+
 async function loadLogs() {
   loading.value = true
   try {
@@ -433,8 +436,12 @@ async function loadRules() {
   } finally { loading.value = false }
 }
 
+const appliedStats = ref(null)
+const statsDirty = computed(() => !!appliedStats.value && (appliedStats.value.from !== range.value?.[0] || appliedStats.value.to !== range.value?.[1]))
+
 async function loadStats() {
   loading.value = true
+  appliedStats.value = null
   try {
     const params = {}
     if (range.value?.length === 2) {
@@ -443,6 +450,9 @@ async function loadStats() {
     }
     const res = await getStats(params)
     stats.value = res.data
+    appliedStats.value = params
+  } catch {
+    stats.value = null
   } finally { loading.value = false }
 }
 
@@ -539,17 +549,14 @@ async function saveRule() {
 }
 
 async function onExport() {
+  if (loading.value || statsDirty.value || !appliedStats.value) return
+  const query = appliedStats.value
   loading.value = true
   try {
-    const params = {}
-    if (range.value?.length === 2) {
-      params.from = range.value[0]
-      params.to = range.value[1]
-    }
-    const blob = await fetchExport(params)
-    const name = `请假统计_${range.value?.[0] || '全部'}_${range.value?.[1] || '全部'}.csv`
-    saveBlob(blob, name)
-  } finally { loading.value = false }
+    const blob = await fetchExport(query)
+    saveBlob(blob, `请假统计_${query.from || '全部'}_${query.to || '全部'}.csv`)
+  } catch { /* 请求层已提示失败。 */ }
+  finally { loading.value = false }
 }
 
 onMounted(() => {
@@ -586,7 +593,7 @@ async function loadActionsSafe() {
 .admin-tabs :deep(.el-tabs__item) { padding: 0 14px; }
 .admin-tabs :deep(.el-tabs__item:first-child) { padding-left: 0; }
 
-.filterbar__desc { font-size: 12px; color: var(--ink-500); }
+.filterbar__desc { font-size: 13px; color: var(--ink-500); }
 .scope-tag { margin-right: 4px; }
 .stat-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 

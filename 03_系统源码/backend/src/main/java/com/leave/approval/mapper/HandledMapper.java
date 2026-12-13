@@ -3,6 +3,7 @@ package com.leave.approval.mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 
@@ -12,8 +13,7 @@ import java.util.Map;
  */
 public interface HandledMapper {
 
-    @Select("<script>" +
-            "SELECT * FROM (" +
+    String HANDLED_ROWS = "(" +
             "  SELECT 'APPROVAL' AS kind, r.id AS id, r.request_no AS requestNo, r.status AS status, " +
             "         s.action AS action, s.comment AS comment, s.acted_at AS actedAt, " +
             "         s.step_no AS stepNo, s.round_no AS roundNo, " +
@@ -36,16 +36,27 @@ public interface HandledMapper {
             "  LEFT JOIN leave_request_revision v ON v.request_id = r.id " +
             "       AND v.revision_no = r.current_revision_no " +
             "  WHERE rr.counselor_id = #{userId} AND rr.counselor_verified_at IS NOT NULL " +
-            ") t ORDER BY t.actedAt DESC, t.id DESC LIMIT #{size} OFFSET #{offset}" +
-            "</script>")
-    List<Map<String, Object>> selectPage(@Param("userId") Long userId,
-                                         @Param("offset") long offset,
-                                         @Param("size") int size);
+            ") t ";
 
-    @Select("SELECT COUNT(*) FROM (" +
-            "  SELECT 1 FROM approval_step s WHERE s.assigned_user_id = #{userId} AND s.action IS NOT NULL " +
-            "  UNION ALL " +
-            "  SELECT 1 FROM return_record rr WHERE rr.counselor_id = #{userId} AND rr.counselor_verified_at IS NOT NULL" +
-            ") t")
-    long count(@Param("userId") Long userId);
+    String FILTERS = "<where>" +
+            "<if test='typeName != null and typeName != \"\"'>AND t.typeName = #{typeName}</if>" +
+            "<if test='className != null and className != \"\"'>AND t.className = #{className}</if>" +
+            "<if test='from != null'>AND t.actedAt &gt;= #{from}</if>" +
+            "<if test='to != null'>AND t.actedAt &lt; #{to}</if>" +
+            "</where> ";
+
+    @Select("<script>SELECT * FROM " + HANDLED_ROWS + FILTERS +
+            "ORDER BY t.actedAt DESC, t.id DESC, t.kind, t.roundNo DESC, t.stepNo DESC LIMIT #{size} OFFSET #{offset}</script>")
+    List<Map<String, Object>> selectPage(@Param("userId") Long userId, @Param("offset") long offset,
+                                         @Param("size") int size, @Param("typeName") String typeName,
+                                         @Param("className") String className, @Param("from") LocalDateTime from,
+                                         @Param("to") LocalDateTime to);
+
+    @Select("<script>SELECT COUNT(*) FROM " + HANDLED_ROWS + FILTERS + "</script>")
+    long count(@Param("userId") Long userId, @Param("typeName") String typeName,
+               @Param("className") String className, @Param("from") LocalDateTime from,
+               @Param("to") LocalDateTime to);
+
+    @Select("SELECT DISTINCT t.className, t.typeName FROM " + HANDLED_ROWS)
+    List<Map<String, Object>> selectOptions(@Param("userId") Long userId);
 }

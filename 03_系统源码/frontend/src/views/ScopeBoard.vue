@@ -1,6 +1,6 @@
 <template>
   <div class="page-enter">
-    <PageHeader title="班级名册" />
+    <PageHeader title="班级名册" desc="按学院 / 专业 / 班级筛选学生，查看当天在假与待审批情况。" />
 
     <ScopeExplorer
       v-model:date="date"
@@ -13,10 +13,10 @@
 
 <script setup>
 /**
- * 班级名册：按 学院 → 专业 → 班级 下钻，右侧展示该范围内的学生履职状态。
+ * 班级名册：学生平铺列表，按学院 / 专业 / 班级下拉筛选。
  *
- * <p>与考勤查询共用 ScopeExplorer 组件与后端 /api/scope 系列接口，
- * 两个页面的可见范围与计数口径不会出现分叉。
+ * <p>与考勤查询共用后端 /api/scope 系列接口，但页面结构独立：
+ * 考勤查询看的是「本月台账」，这里看的是「当天谁在假、谁在等审批」。
  */
 import { ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
@@ -25,8 +25,3 @@ import { nowInput } from '../utils/format'
 
 const date = ref(nowInput().slice(0, 10))
 </script>
-
-<style scoped>
-/* 名册列宽在本页统一，避免同一份数据在两个页面呈现不同的列宽 */
-:deep(.el-table .cell) { line-height: 1.6; }
-</style>

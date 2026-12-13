@@ -43,8 +43,7 @@
           <p class="ui-empty__desc">网络或服务异常，请稍后重试。</p>
           <el-button type="primary" plain @click="load">重新加载</el-button>
         </div>
-        <EmptyState v-else icon="DocumentAdd" title="还没有请假记录"
-                    desc="需要离校或不能上课时，提交申请后可以在这里跟踪审批进度。">
+        <EmptyState v-else icon="DocumentAdd" title="还没有请假记录">
           <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
         </EmptyState>
       </template>
@@ -101,8 +100,7 @@
           <span class="mc-more">查看详情<el-icon><ArrowRight /></el-icon></span>
         </div>
       </article>
-      <EmptyState v-if="!loading && !filteredList.length" icon="DocumentAdd" title="还没有请假记录"
-                  desc="需要离校或不能上课时，提交申请后可以在这里跟踪审批进度。">
+      <EmptyState v-if="!loading && !filteredList.length" icon="DocumentAdd" title="还没有请假记录">
         <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
       </EmptyState>
     </div>
@@ -118,7 +116,7 @@
   </section>
 
   <!-- 详情抽屉 -->
-  <el-drawer v-model="drawer" :with-header="false" size="600px" class="detail-drawer">
+  <el-drawer v-model="drawer" :with-header="false" size="600px" class="detail-drawer" @close="onDetailClosed">
     <template v-if="detail">
       <header class="drawer-head">
         <div class="drawer-head-main">
@@ -202,11 +200,16 @@
         </section>
       </div>
     </template>
+    <EmptyState v-else-if="detailError" icon="WarningFilled" title="详情加载失败" :desc="detailError">
+      <el-button type="primary" plain @click="openDetail({ id: detailId })">重试</el-button>
+    </EmptyState>
+    <el-skeleton v-else :rows="6" animated />
 
     <template #footer>
       <footer class="drawer-foot">
         <el-button @click="drawer = false">关闭</el-button>
         <div class="foot-actions">
+          <el-button v-if="detail?.status === 'RETURNED'" type="primary" @click="onResubmit(detail)">修改申请</el-button>
           <el-button v-if="detail && canRenew(detail)" @click="onRenew(detail)">续假</el-button>
           <el-button v-if="detail && canRevoke(detail)" type="warning" plain @click="onRevoke(detail)">撤销</el-button>
           <el-button v-if="detail && canCheckIn(detail)" type="primary" @click="onCheckIn(detail)">确认返校</el-button>
@@ -243,7 +246,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref, onMounted } from 'vue'
+import { computed, reactive, ref, onMounted, watch } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { myRequests, requestDetail, requestSteps, revokeRequest, checkInRequest,
@@ -306,6 +309,10 @@ function onFilterChange() {
 
 const drawer = ref(false)
 const detail = ref(null)
+const detailError = ref('')
+const detailId = ref(null)
+let detailSeq = 0
+let loadSeq = 0
 const steps = ref([])
 const attachments = ref([])
 const checkInDialog = ref(false)
@@ -322,7 +329,10 @@ function stageText(row) {
     case 'PENDING': return roleLabel(row.currentApproverRoleCode)
     case 'RETURNED': return '待补充材料'
     case 'APPROVED':
-    case 'ON_LEAVE': return '待销假'
+    case 'ON_LEAVE':
+      if (row.checkInStatus === 'WAITING_COUNSELOR') return '待核验'
+      if (row.checkInStatus === 'FOLLOW_UP') return '待跟进'
+      return row.offCampus === 'YES' ? '待销假' : '无需销假'
     case 'REJECTED':
     case 'REVOKED': return '流程已结束'
     case 'COMPLETED': return '已完成'
@@ -333,6 +343,7 @@ function stageText(row) {
 
 
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = false
   try {
@@ -342,12 +353,15 @@ async function load() {
       status: statusFilter.value || undefined,
       typeName: typeFilter.value || undefined
     })
+    if (seq !== loadSeq) return
     list.value = res.data?.items || []
     total.value = res.data?.total || 0
-  } catch (e) {
-    error.value = true
+    const lastPage = Math.max(1, Math.ceil(total.value / pageSize.value))
+    if (page.value > lastPage) { page.value = lastPage; return load() }
+  } catch {
+    if (seq === loadSeq) { list.value = []; error.value = true }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -365,19 +379,17 @@ async function loadTypes() {
   }
 }
 
-onMounted(async () => {
-  // 从工作台 KPI 卡跳转时，按 query.status 预置状态筛选；非法值回退为全部。
-  const qs = route.query.status
-  if (qs && statusOptions.some((s) => s.value === qs)) statusFilter.value = qs
-  loadTypes()
-  await load()
-  // 从通知跳转过来时，自动打开对应单据的详情抽屉。
-  const qid = Number(route.query.id)
-  if (qid) {
-    const row = list.value.find((r) => r.id === qid)
-    if (row) openDetail(row)
-  }
-})
+watch(() => route.query.status, (value) => {
+  if (route.path !== '/my') return
+  statusFilter.value = statusOptions.some((s) => s.value === value) ? value : ''
+  onFilterChange()
+}, { immediate: true })
+watch(() => route.query.id, (value) => {
+  if (route.path !== '/my') return
+  if (typeof value === 'string' && /^[1-9]\d*$/.test(value)) openDetail({ id: value })
+  else drawer.value = false
+}, { immediate: true })
+onMounted(loadTypes)
 
 const canRevoke = (r) => ['PENDING', 'APPROVED'].includes(r.status) && !started(r)
 const canCheckIn = (r) => r.offCampus === 'YES' && ['APPROVED', 'ON_LEAVE'].includes(r.status) && started(r) && !r.checkInStatus
@@ -409,16 +421,31 @@ function onRowCommand(cmd, row) {
 }
 
 async function openDetail(row) {
+  const seq = ++detailSeq
+  detailId.value = row.id
   drawer.value = true
   detail.value = null
-  const [d, s, a] = await Promise.all([
-    requestDetail(row.id),
-    requestSteps(row.id),
-    listAttachments(row.id)
-  ])
-  detail.value = d.data
-  steps.value = s.data || []
-  attachments.value = a.data || []
+  detailError.value = ''
+  steps.value = []
+  attachments.value = []
+  try {
+    const d = await requestDetail(row.id)
+    if (seq !== detailSeq) return
+    detail.value = d.data
+    const [s, a] = await Promise.allSettled([requestSteps(row.id), listAttachments(row.id)])
+    if (seq !== detailSeq) return
+    steps.value = s.value?.data || []
+    attachments.value = a.value?.data || []
+  } catch (e) {
+    if (seq === detailSeq) detailError.value = e.message || '申请详情加载失败'
+  }
+}
+
+function onDetailClosed() {
+  ++detailSeq
+  if (route.path !== '/my' || !route.query.id) return
+  const { id, ...query } = route.query
+  router.replace({ query })
 }
 
 /** 只有本人、且申请未终结时可以补充材料。 */
@@ -450,15 +477,20 @@ const banner = computed(() => {
     return { tone: 'danger', icon: 'CircleClose', title: '申请已被驳回', desc: d.rejectReason || '如有疑问请联系审批人。' }
   }
   if (d.status === 'APPROVED' || d.status === 'ON_LEAVE') {
+    if (d.checkInStatus === 'WAITING_COUNSELOR') return { tone: 'brand', icon: 'Clock', title: '已确认返校，待辅导员核验' }
+    if (d.checkInStatus === 'FOLLOW_UP') return { tone: 'violet', icon: 'Clock', title: '销假待跟进' }
     return {
       tone: 'success',
       icon: 'CircleCheck',
       title: d.status === 'ON_LEAVE' ? '假期中' : '申请已批准',
-      desc: d.offCampus === 'YES' ? '假期结束后请回到系统确认返校，等待辅导员核验销假。' : '假期结束后系统会提醒你确认返校。'
+      desc: d.offCampus === 'YES' ? '返校后请确认返校时间。' : '不离校，无需确认返校。'
     }
   }
   if (d.status === 'COMPLETED') {
-    return { tone: 'success', icon: 'Finished', title: '已完成销假', desc: '该申请已归档，无需再操作。' }
+    return { tone: 'success', icon: 'Finished', title: d.offCampus === 'YES' ? '已完成销假' : '请假已结束' }
+  }
+  if (d.status === 'ARCHIVED') {
+    return { tone: 'neutral', icon: 'Finished', title: '申请已归档' }
   }
   if (d.status === 'REVOKED') {
     return { tone: 'neutral', icon: 'CircleClose', title: '申请已撤销', desc: '如需请假，请重新提交申请。' }
@@ -535,20 +567,25 @@ function onCheckIn(row) {
 }
 
 async function submitCheckIn() {
+  if (checkInSubmitting.value || !checkInRow.value) return
   if (!checkInForm.actualReturnTime) {
     ElMessage.warning('请选择返校时间')
     return
   }
   checkInSubmitting.value = true
+  const id = checkInRow.value.id
   try {
-    await checkInRequest(checkInRow.value.id, {
+    await checkInRequest(id, {
       actualReturnTime: checkInForm.actualReturnTime,
       note: checkInForm.note
     })
     ElMessage.success('已提交，等待辅导员核验')
     checkInDialog.value = false
+    if (drawer.value && String(detailId.value) === String(id)) openDetail({ id })
     load()
-  } finally {
+    window.dispatchEvent(new Event('badge:refresh'))
+  } catch { /* 请求层已提示失败，保留输入。 */ }
+  finally {
     checkInSubmitting.value = false
   }
 }
@@ -560,9 +597,9 @@ async function submitCheckIn() {
 .segmented { flex-wrap: wrap; }
 
 .cell-main { line-height: 1.45; }
-.stage { font-size: 12.5px; color: var(--ink-600); }
+.stage { font-size: 13.5px; color: var(--ink-600); }
 .more-btn { margin-left: 6px; }
-.more-btn .el-icon { margin-left: 2px; font-size: 11px; }
+.more-btn .el-icon { margin-left: 2px; font-size: 12px; }
 
 /* ---------- 详情抽屉 ---------- */
 .detail-drawer :deep(.el-drawer__body) { padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -577,7 +614,7 @@ async function submitCheckIn() {
   background: var(--surface);
   flex: none;
 }
-.drawer-eyebrow { font-size: 11px; font-weight: 600; color: var(--brand-600); letter-spacing: .06em; }
+.drawer-eyebrow { font-size: 12px; font-weight: 600; color: var(--brand-600); letter-spacing: .06em; }
 .drawer-title { margin: 3px 0 6px; font-size: 19px; font-weight: 650; color: var(--ink-900); }
 .drawer-close {
   width: 30px;
@@ -607,7 +644,7 @@ async function submitCheckIn() {
 }
 .status-banner .el-icon { font-size: 17px; margin-top: 1px; flex: none; }
 .status-banner b { display: block; font-weight: 600; }
-.status-banner p { margin: 3px 0 0; font-size: 12px; opacity: .85; line-height: 1.6; }
+.status-banner p { margin: 3px 0 0; font-size: 13px; opacity: .85; line-height: 1.6; }
 .banner-brand { background: var(--brand-50); color: var(--brand-700); }
 .banner-success { background: var(--success-soft); color: #087a54; }
 .banner-warning { background: var(--warning-soft); color: #95600c; }
@@ -645,7 +682,7 @@ async function submitCheckIn() {
 .att-icon { color: var(--brand-500); font-size: 15px; }
 .att-name { flex: 1; min-width: 0; word-break: break-all; color: var(--ink-700); }
 
-.ui-empty-line { margin: 0; font-size: 12px; color: var(--ink-400); }
+.ui-empty-line { margin: 0; font-size: 13px; color: var(--ink-400); }
 
 .drawer-foot {
   display: flex;
@@ -658,7 +695,7 @@ async function submitCheckIn() {
 }
 .foot-actions { display: flex; gap: 8px; }
 
-.dialog-tip { margin: 0; font-size: 12px; color: var(--ink-500); }
+.dialog-tip { margin: 0; font-size: 13px; color: var(--ink-500); }
 
 .preview-frame { width: 100%; height: 60vh; border: 0; }
 .preview-image { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; }
@@ -678,10 +715,10 @@ async function submitCheckIn() {
 .mobile-card:active { background: var(--bg-hover); }
 .mc-head { display: flex; align-items: center; gap: 8px; }
 .mc-type { font-size: 14px; font-weight: 600; color: var(--ink-900); }
-.mc-days { margin-left: auto; font-size: 12px; color: var(--ink-500); }
+.mc-days { margin-left: auto; font-size: 13px; color: var(--ink-500); }
 .mc-time { margin-top: 8px; font-size: 13px; color: var(--ink-600); line-height: 1.5; }
 .mc-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
-.mc-more { display: inline-flex; align-items: center; gap: 2px; font-size: 12px; color: var(--brand-600); }
+.mc-more { display: inline-flex; align-items: center; gap: 2px; font-size: 13px; color: var(--brand-600); }
 
 @media (max-width: 720px) {
   .desktop-table { display: none; }

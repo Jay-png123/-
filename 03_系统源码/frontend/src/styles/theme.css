@@ -13,6 +13,14 @@
  *     行与行之间只有细线，没有边框盒子。
  *
  * 间距：只用 4 的倍数；圆角只有 10 / 14 / 18 三档；阴影只给浮层（弹窗/抽屉/下拉）。
+ *
+ * v4 的修订：字号阶梯整体上抬一档。
+ *  v3 把"次要文字"钉死在 11.5~12.5px，全站 22 个文件、116 处直接沿用，
+ *  结果是"字太小、显拥挤、显小气"——这不是个别页面选小了，而是令牌层定错了基准：
+ *  中文笔画在 12px 下糊成一团，字号越小、行距越紧，密度反而越高。
+ *  v4 建立四级可见层次（关键信息必须能一眼抓到）：
+ *      页面标题 23px  →  内容标题 15px  →  正文 15px  →  辅助 13.5px  →  标签 13px
+ *  次要文字不再用 11~12px，最小 12.5px（仅限计数徽标）。
  * ========================================================================== */
 
 :root {
@@ -104,10 +112,10 @@
   --app-header-h: var(--header-h);
   --app-page-max: var(--page-max);
   --app-gap: var(--gap);
-  --app-fs-lg: 18px;
-  --app-fs-md: 14px;
-  --app-fs-sm: 13px;
-  --app-fs-xs: 12px;
+  --app-fs-lg: 19px;
+  --app-fs-md: 15px;
+  --app-fs-sm: 14px;
+  --app-fs-xs: 13px;
 
   /* ---------- Element Plus 对齐 ---------- */
   --el-color-primary: var(--brand-600);
@@ -132,7 +140,7 @@
   --el-bg-color-page: var(--bg-app);
   --el-border-radius-base: var(--radius-sm);
   --el-font-family: var(--font);
-  --el-font-size-base: 14px;
+  --el-font-size-base: 15px;
   --el-box-shadow-light: var(--shadow-sm);
 }
 
@@ -146,8 +154,8 @@ body {
   background: var(--bg-app);
   color: var(--ink-800);
   font-family: var(--font);
-  font-size: 14px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.62;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
@@ -213,17 +221,17 @@ a { color: var(--brand-600); text-decoration: none; }
 .panel__head--plain { border-bottom: none; padding-bottom: 4px; }
 
 .panel__title {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 650;
   color: var(--ink-900);
   letter-spacing: -.005em;
   line-height: 1.4;
 }
 .panel__desc {
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-500);
   margin-top: 2px;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 .panel__actions { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
 
@@ -249,24 +257,24 @@ a { color: var(--brand-600); text-decoration: none; }
   align-items: center;
   gap: 8px;
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 650;
   color: var(--ink-900);
 }
 .section__index {
-  width: 20px;
-  height: 20px;
+  width: 21px;
+  height: 21px;
   border-radius: 6px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   background: var(--brand-50);
   color: var(--brand-600);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   flex: none;
 }
-.section__desc { margin: 4px 0 0 28px; font-size: 12px; color: var(--ink-500); line-height: 1.6; }
+.section__desc { margin: 4px 0 0 29px; font-size: 13px; color: var(--ink-500); line-height: 1.6; }
 
 /* 兼容旧类名（v2 遗留页面仍在使用） */
 .ui-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
@@ -274,16 +282,16 @@ a { color: var(--brand-600); text-decoration: none; }
   display: flex; align-items: center; gap: 10px;
   padding: 16px 20px; border-bottom: 1px solid var(--line-light);
 }
-.ui-card__title { font-size: 14px; font-weight: 650; color: var(--ink-900); }
-.ui-card__desc { font-size: 12px; color: var(--ink-500); margin-top: 2px; }
+.ui-card__title { font-size: 15px; font-weight: 650; color: var(--ink-900); }
+.ui-card__desc { font-size: 13px; color: var(--ink-500); margin-top: 2px; }
 .ui-card__body { padding: 20px; }
 .ui-card__actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 
 .ui-icon-badge {
-  width: 28px; height: 28px; border-radius: 8px;
+  width: 30px; height: 30px; border-radius: 8px;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--brand-50); color: var(--brand-600);
-  font-size: 15px; flex: none;
+  font-size: 16px; flex: none;
 }
 .ui-icon-badge.is-success { background: var(--success-soft); color: var(--success); }
 .ui-icon-badge.is-warning { background: var(--warning-soft); color: var(--warning); }
@@ -298,8 +306,8 @@ a { color: var(--brand-600); text-decoration: none; }
   content: ""; width: 3px; height: 13px; border-radius: 3px; background: var(--brand-600);
 }
 
-.ui-muted { color: var(--ink-500); font-size: 13px; }
-.ui-meta { color: var(--ink-400); font-size: 12px; }
+.ui-muted { color: var(--ink-500); font-size: 14px; }
+.ui-meta { color: var(--ink-400); font-size: 13px; }
 .ui-divider { height: 1px; background: var(--line-light); margin: 16px 0; }
 
 /* 键值信息栅格：替代带边框的 el-descriptions，用于详情页/摘要 */
@@ -313,14 +321,14 @@ a { color: var(--brand-600); text-decoration: none; }
 .ui-info-grid .span-2 { grid-column: 1 / -1; }
 
 .ui-kv label {
-  display: block; font-size: 12px; color: var(--ink-500); margin-bottom: 3px;
+  display: block; font-size: 13px; color: var(--ink-500); margin-bottom: 3px;
 }
-.ui-kv > div { font-size: 14px; color: var(--ink-800); word-break: break-word; line-height: 1.6; }
+.ui-kv > div { font-size: 15px; color: var(--ink-800); word-break: break-word; line-height: 1.6; }
 .ui-kv .is-strong { font-weight: 600; color: var(--ink-900); }
 
 /* 代码/单号 */
 .ui-code {
-  font-family: var(--font-num); font-size: 12px;
+  font-family: var(--font-num); font-size: 13px;
   letter-spacing: -.2px; color: var(--ink-500);
 }
 
@@ -365,7 +373,7 @@ button.metric:focus-visible { outline-offset: -3px; }
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-500);
   font-weight: 500;
   white-space: nowrap;
@@ -386,16 +394,16 @@ button.metric:focus-visible { outline-offset: -3px; }
   display: flex;
   align-items: baseline;
   gap: 5px;
-  font-size: 25px;
+  font-size: 28px;
   line-height: 1.15;
   font-weight: 650;
   letter-spacing: -.02em;
   color: var(--ink-900);
 }
-.metric__value small { font-size: 12px; font-weight: 500; color: var(--ink-500); letter-spacing: 0; }
+.metric__value small { font-size: 13px; font-weight: 500; color: var(--ink-500); letter-spacing: 0; }
 
 .metric__hint {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: var(--ink-400);
   white-space: nowrap;
   overflow: hidden;
@@ -419,12 +427,12 @@ button.metric:focus-visible { outline-offset: -3px; }
 }
 .filterbar--plain { border-bottom: none; padding: 0; background: transparent; }
 .filterbar__spacer { flex: 1 1 auto; }
-.filterbar__count { font-size: 12px; color: var(--ink-500); }
+.filterbar__count { font-size: 13px; color: var(--ink-500); }
 .filterbar__count b { color: var(--ink-800); font-weight: 650; }
 
 /* 筛选项的显式标签：让"这个下拉筛的是什么"一眼可见，不再靠 placeholder 猜 */
 .filter-label {
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--ink-500);
   white-space: nowrap;
   flex: none;
@@ -458,7 +466,7 @@ button.metric:focus-visible { outline-offset: -3px; }
   background: transparent;
   color: var(--ink-600);
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -478,7 +486,7 @@ button.metric:focus-visible { outline-offset: -3px; }
   border-radius: 9px;
   background: var(--bg-hover);
   color: var(--ink-600);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
   line-height: 18px;
   text-align: center;
@@ -510,7 +518,7 @@ button.metric:focus-visible { outline-offset: -3px; }
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 13.5px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--ink-800);
   line-height: 1.45;
@@ -521,14 +529,14 @@ button.metric:focus-visible { outline-offset: -3px; }
   gap: 6px;
   flex-wrap: wrap;
   margin-top: 3px;
-  font-size: 12px;
+  font-size: 13.5px;
   color: var(--ink-500);
   line-height: 1.55;
 }
 .row-item__side { display: flex; align-items: center; gap: 10px; flex: none; }
 .row-item__go {
   color: var(--ink-300);
-  font-size: 14px;
+  font-size: 15px;
   opacity: 0;
   transform: translateX(-3px);
   transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease);
@@ -581,12 +589,12 @@ button.metric:focus-visible { outline-offset: -3px; }
 }
 .date-chip b {
   display: block;
-  font-size: 17px;
+  font-size: 19px;
   font-weight: 650;
   font-variant-numeric: tabular-nums;
   color: var(--ink-900);
 }
-.date-chip span { font-size: 11px; color: var(--ink-500); }
+.date-chip span { font-size: 12px; color: var(--ink-500); }
 
 /* --------------------------------------------------------------------------
  * 空态
@@ -607,18 +615,33 @@ button.metric:focus-visible { outline-offset: -3px; }
   color: var(--ink-300);
   font-size: 22px;
 }
-.empty__title { font-size: 14px; font-weight: 650; color: var(--ink-700); }
-.empty__desc { font-size: 12.5px; color: var(--ink-500); margin: 5px auto 16px; max-width: 420px; line-height: 1.7; }
+.empty__title { font-size: 15px; font-weight: 650; color: var(--ink-700); }
+.empty__desc { font-size: 13.5px; color: var(--ink-500); margin: 5px auto 16px; max-width: 420px; line-height: 1.7; }
 
 /* 兼容旧类名 */
+.compact-records { display: none; }
+.compact-record { padding: 12px 2px; border-bottom: 1px solid var(--line-light); }
+.compact-record:last-child { border-bottom: 0; }
+.compact-record__line { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.compact-record__line > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.compact-record__line .el-button, .compact-record__line .el-tag { flex: none; }
+.compact-record p, .compact-record__line > span:not(.el-tag) { color: var(--ink-600); font-size: 13.5px; }
+.compact-record p { margin: 4px 0; }
+.compact-record__actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.compact-record__actions .el-button + .el-button { margin-left: 0; }
+@media (max-width: 760px) {
+  .wide-records { display: none !important; }
+  .compact-records { display: block; }
+}
+
 .ui-empty { padding: 44px 24px; text-align: center; }
 .ui-empty__icon {
   width: 48px; height: 48px; margin: 0 auto 12px; border-radius: 14px;
   display: flex; align-items: center; justify-content: center;
   background: var(--bg-subtle); color: var(--ink-300); font-size: 22px;
 }
-.ui-empty__title { font-size: 14px; font-weight: 650; color: var(--ink-700); }
-.ui-empty__desc { font-size: 12.5px; color: var(--ink-500); margin: 5px auto 16px; max-width: 420px; line-height: 1.7; }
+.ui-empty__title { font-size: 15px; font-weight: 650; color: var(--ink-700); }
+.ui-empty__desc { font-size: 13.5px; color: var(--ink-500); margin: 5px auto 16px; max-width: 420px; line-height: 1.7; }
 
 /* --------------------------------------------------------------------------
  * 动效：只做位移与透明度，时长 180ms，尊重 reduced-motion
@@ -636,10 +659,16 @@ button.metric:focus-visible { outline-offset: -3px; }
   to { background-position: 240px 0; }
 }
 
-/* 页面进入 */
-.page-enter { animation: rise 260ms var(--ease) both; }
+/*
+ * 页面进入。fill-mode 必须用 backwards 而不是 both：
+ * both 会把最后一帧的 transform 以 matrix(1,0,0,1,0,0) 的形式永久留在元素上，
+ * 而"带 transform 的祖先"会成为 fixed 定位后代的包含块——于是 el-drawer / el-dialog
+ * 这类挂在页面里的浮层，在页面滚动之后会整体偏移到滚动容器顶部（表现为点开抽屉一片空白）。
+ * backwards 只在动画延迟期间套用首帧，动画结束后 transform 消失，浮层恢复正常定位。
+ */
+.page-enter { animation: rise 260ms var(--ease) backwards; }
 /* 区块依次进入：给元素加 style="--i: n" */
-.rise { animation: rise 300ms var(--ease) both; animation-delay: calc(var(--i, 0) * 34ms); }
+.rise { animation: rise 300ms var(--ease) backwards; animation-delay: calc(var(--i, 0) * 34ms); }
 
 .skeleton {
   border-radius: 8px;
@@ -729,19 +758,21 @@ button.metric:focus-visible { outline-offset: -3px; }
   box-shadow: 0 0 0 1px var(--brand-500) inset, 0 0 0 3px var(--brand-50);
 }
 .el-input__inner { color: var(--ink-800); }
-.el-form-item__label { color: var(--ink-600); font-weight: 500; }
+.el-form-item__label { color: var(--ink-600); font-weight: 500; font-size: 14px; }
 .el-form-item.is-required:not(.is-no-asterisk) > .el-form-item__label::before {
   color: var(--danger);
 }
 
-/* 表格：去掉竖线，弱化表头，悬浮淡底 */
+/* 表格：去掉竖线，弱化表头，悬浮淡底。
+   v4：正文 13→14px、表头 12→13px、行高 12→13px。
+   "字小 + 行挤 + 列多"三者叠加，才是"人员信息密集显拥挤"的真正来源。 */
 .el-table {
   --el-table-border-color: var(--line-light);
   --el-table-header-bg-color: var(--bg-subtle);
   --el-table-row-hover-bg-color: var(--bg-subtle);
   --el-table-text-color: var(--ink-700);
   --el-table-header-text-color: var(--ink-500);
-  font-size: 13px;
+  font-size: 14px;
   background: transparent;
 }
 .el-table::before,
@@ -749,16 +780,16 @@ button.metric:focus-visible { outline-offset: -3px; }
 .el-table th.el-table__cell {
   background: var(--bg-subtle);
   font-weight: 600;
-  font-size: 12px;
+  font-size: 13px;
   letter-spacing: .01em;
   color: var(--ink-500);
-  height: 40px;
+  height: 44px;
   padding: 0;
   border-bottom: 1px solid var(--line);
 }
-.el-table .el-table__cell { padding: 12px 0; }
+.el-table .el-table__cell { padding: 13px 0; }
 .el-table td.el-table__cell { border-bottom: 1px solid var(--line-light); }
-.el-table .cell { line-height: 1.5; }
+.el-table .cell { line-height: 1.6; }
 .el-table__body tr:last-child td.el-table__cell { border-bottom: none; }
 .el-table__empty-block { min-height: 200px; }
 .el-table--border .el-table__cell { border-right: none; }
@@ -768,9 +799,9 @@ button.metric:focus-visible { outline-offset: -3px; }
   border-radius: 6px;
   font-weight: 500;
   border: none;
-  height: 22px;
-  padding: 0 8px;
-  font-size: 12px;
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12.5px;
 }
 .el-tag--info { background: var(--info-soft); color: var(--info); }
 .el-tag--success { background: var(--success-soft); color: var(--success); }
@@ -794,8 +825,8 @@ button.metric:focus-visible { outline-offset: -3px; }
 .el-tabs__item {
   font-weight: 500;
   color: var(--ink-500);
-  font-size: 13.5px;
-  height: 44px;
+  font-size: 14.5px;
+  height: 46px;
 }
 .el-tabs__item.is-active { color: var(--ink-900); font-weight: 650; }
 .el-tabs__active-bar { height: 2px; border-radius: 2px; background: var(--brand-600); }
@@ -809,7 +840,7 @@ button.metric:focus-visible { outline-offset: -3px; }
   overflow: hidden;
 }
 .el-dialog__header { padding: 18px 22px 10px; margin: 0; }
-.el-dialog__title { font-size: 15px; font-weight: 650; color: var(--ink-900); }
+.el-dialog__title { font-size: 16px; font-weight: 650; color: var(--ink-900); }
 .el-dialog__body { padding: 6px 22px 18px; }
 .el-dialog__footer { padding: 12px 22px 16px; border-top: 1px solid var(--line-light); }
 
@@ -826,7 +857,7 @@ button.metric:focus-visible { outline-offset: -3px; }
 
 /* 下拉菜单 */
 .el-dropdown-menu { padding: 5px; border-radius: 10px; }
-.el-dropdown-menu__item { border-radius: 6px; font-size: 13px; padding: 7px 11px; }
+.el-dropdown-menu__item { border-radius: 6px; font-size: 14px; padding: 8px 12px; }
 .el-dropdown-menu__item:hover { background: var(--bg-hover); color: var(--brand-600); }
 
 /* 消息与通知 */
@@ -849,7 +880,7 @@ button.metric:focus-visible { outline-offset: -3px; }
 /* 空态 */
 .el-empty { padding: 24px 0; }
 .el-empty__image { width: 96px !important; }
-.el-empty__description p { color: var(--ink-500); font-size: 13px; }
+.el-empty__description p { color: var(--ink-500); font-size: 14px; }
 
 /* 上传 */
 .el-upload-dragger {
@@ -868,7 +899,7 @@ button.metric:focus-visible { outline-offset: -3px; }
 
 /* 折叠面板：去掉外框，只留分隔线 */
 .el-collapse, .el-collapse-item__header, .el-collapse-item__wrap { border-color: var(--line-light); }
-.el-collapse-item__header { font-size: 13px; font-weight: 600; color: var(--ink-800); height: 44px; }
+.el-collapse-item__header { font-size: 14px; font-weight: 600; color: var(--ink-800); height: 46px; }
 
 /* --------------------------------------------------------------------------
  * 响应式
@@ -892,7 +923,7 @@ button.metric:focus-visible { outline-offset: -3px; }
   .el-drawer { width: 100% !important; }
   .el-drawer__body { padding: 16px; }
   .metric { padding: 12px 14px; }
-  .metric__value { font-size: 21px; }
+  .metric__value { font-size: 23px; }
   /* 窄屏下注释文字会被压成省略号，不如直接让位给标签与数值 */
   .metric__hint { display: none; }
 }

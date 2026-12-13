@@ -208,10 +208,32 @@ public class AdminController {
         return Result.ok(statsService.studentDetail(userContext.current(), studentId, from, to));
     }
 
+    /**
+     * 关注名单：区间内请假次数/天数异常或呈特定模式的学生。
+     *
+     * <p>这是教师侧的排查入口——学生自己看"比班均多几天"没有行动价值，
+     * 老师需要的是"谁值得谈一次话、凭什么"。
+     */
+    @GetMapping("/stats/attention")
+    public Result<Map<String, Object>> statsAttention(@RequestParam(required = false) String from,
+                                                      @RequestParam(required = false) String to,
+                                                      @RequestParam(required = false) Long collegeId,
+                                                      @RequestParam(required = false) Long majorId,
+                                                      @RequestParam(required = false) Long classId,
+                                                      @RequestParam(required = false) Integer limit) {
+        return Result.ok(statsService.attention(userContext.current(), from, to, collegeId, majorId,
+                classId, limit));
+    }
+
     @GetMapping("/export")
     public ResponseEntity<Resource> export(@RequestParam(required = false) String from,
-                                           @RequestParam(required = false) String to) {
-        String csv = statsService.exportCsv(userContext.current(), from, to);
+                                           @RequestParam(required = false) String to,
+                                           @RequestParam(required = false) Long collegeId,
+                                           @RequestParam(required = false) Long majorId,
+                                           @RequestParam(required = false) Long classId,
+                                           @RequestParam(required = false) String leaveType,
+                                           @RequestParam(required = false) String status) {
+        String csv = statsService.exportCsv(userContext.current(), from, to, collegeId, majorId, classId, leaveType, status);
         String name = URLEncoder.encode(statsService.exportFileName(from, to), StandardCharsets.UTF_8)
                 .replace("+", "%20");
         // exportCsv 已带 UTF-8 BOM，这里不再重复拼接，避免 Excel 首格出现乱码字符

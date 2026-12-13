@@ -66,7 +66,7 @@
                   修改并重提
                 </el-button>
                 <el-button v-else type="primary" size="small" @click="openCheckIn(r)">确认返校</el-button>
-                <el-button link size="small" @click="router.push('/my')">详情</el-button>
+                <el-button link size="small" @click="router.push({ path: '/my', query: { id: r.id } })">详情</el-button>
               </div>
             </article>
           </div>
@@ -91,8 +91,8 @@
               v-for="r in currentList"
               :key="r.id"
               class="row-item is-hoverable"
-              @click="router.push('/my')"
-            >
+            @click="router.push({ path: '/my', query: { id: r.id } })"
+          >
               <div class="date-chip">
                 <b>{{ dayOf(r.startTime) }}</b>
                 <span>{{ monthOf(r.startTime) }} 月</span>
@@ -113,27 +113,16 @@
                   {{ r.status === 'PENDING' ? `当前：${roleLabel(r.currentApproverRoleCode) || '—'}` : leaveHint(r) }}
                 </span>
                 <el-icon class="row-item__go"><ArrowRight /></el-icon>
-              </div>
-            </article>
+              </div>            </article>
           </div>
 
           <EmptyState
             v-else
             icon="Sunny"
             title="还没有进行中的请假"
-            desc="需要离校或不能上课时，提交申请后可以在这里跟踪审批进度。"
           >
             <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
           </EmptyState>
-
-          <footer class="flow-line">
-            <span class="flow-label">流程</span>
-            <span v-for="(step, i) in flowSteps" :key="step" class="flow-node">
-              <span class="flow-step" :class="{ 'is-current': i === flowStep, 'is-done': i < flowStep }">{{ step }}</span>
-              <span v-if="i < flowSteps.length - 1" class="flow-sep">→</span>
-            </span>
-            <span class="flow-status">{{ flowStatus }}</span>
-          </footer>
         </section>
       </div>
     </template>
@@ -303,7 +292,7 @@ const overviewCards = computed(() => {
   }
   if (isCounselor.value) {
     cards.push({ key: 'checkin', label: '待核验', value: badges.value.checkIn, to: '/check-in-pending', tone: 'brand' })
-    cards.push({ key: 'overdue', label: '逾期未销假', value: badges.value.overdue, to: '/check-in-pending', tone: 'danger' })
+    cards.push({ key: 'overdue', label: '逾期未销假', value: badges.value.overdue, to: '/check-in-pending?tab=overdue', tone: 'danger' })
   }
   if (isLecturer.value) {
     cards.push({ key: 'courses', label: '承担课程', value: badges.value.teacherCourses, to: '/teacher-schedule', tone: 'brand' })
@@ -342,7 +331,7 @@ const started = (r) => {
 }
 
 /** 假期已结束但学生还没确认返校。 */
-const needsCheckIn = (r) => ['APPROVED', 'ON_LEAVE'].includes(r.status) && ended(r) && !r.checkInStatus
+const needsCheckIn = (r) => r.offCampus === 'YES' && ['APPROVED', 'ON_LEAVE'].includes(r.status) && ended(r) && !r.checkInStatus
 
 /** 已确认返校、等辅导员核验（申请状态此时仍是 APPROVED/ON_LEAVE）。 */
 const verifying = (r) =>
@@ -405,30 +394,6 @@ function leaveHint(r) {
   return ''
 }
 
-const pendingReviewer = computed(() => {
-  const first = list.value.find((r) => r.status === 'PENDING')
-  return first?.currentApproverRoleCode ? roleLabel(first.currentApproverRoleCode) : ''
-})
-
-/** 工作台流程提示：把学生当前真正要做的事固定在视线范围内。 */
-const flowSteps = ['提交申请', '分级审批', '离校与返校', '销假归档']
-
-const flowStep = computed(() => {
-  if (todos.value.some((r) => r.status === 'RETURNED')) return 0
-  if (stats.value.pending) return 1
-  if (stats.value.onLeave || stats.value.verifying || stats.value.upcoming) return 2
-  return list.value.length ? 3 : 0
-})
-
-const flowStatus = computed(() => {
-  if (todos.value.some((r) => r.status === 'RETURNED')) return '请根据退回意见修改后重新提交'
-  if (todos.value.some((r) => needsCheckIn(r))) return '假期已结束，请确认返校'
-  if (stats.value.pending) return pendingReviewer.value ? `申请正在${pendingReviewer.value}审批` : '申请正在审批流转'
-  if (stats.value.onLeave) return '当前处于假期中，返校后记得确认'
-  if (stats.value.upcoming) return '申请已批准，按计划出行即可'
-  return '提交申请后，系统会自动推进流程'
-})
-
 // ---------- 文案 ----------
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -440,25 +405,29 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
+/**
+ * 页头副标题。
+ *
+ * <p>原稿是「你有 1 件事需要处理，处理完成后会自动从首页消失」——后半句在解释界面行为
+ * （而且并不准确：销假类待办要等辅导员核验后才消失），前半句又和下方「需要你处理」
+ * 面板逐字重复。用户把它当成"没必要的小字说明"，判断是对的。
+ *
+ * <p>现在的规则：页头只承担"页面内没有别处可看"的信息。
+ * 下方已有指标条（审批中 / 待开始 / 休假中 / 待核验）和待办面板的岗位，副标题一律留空；
+ * 只有查寝岗例外——它既没有指标条也没有待办面板，这一行是唯一指向其业务页的入口。
+ */
 const subline = computed(() => {
   if (!isStudent.value) return roleSubline.value
-  if (loading.value) return '正在读取你的请假状态…'
-  if (failed.value) return '请假数据加载失败，请刷新页面重试。'
-  if (todos.value.length) return `你有 ${todos.value.length} 件事需要处理，处理完成后会自动从首页消失。`
-  if (stats.value.verifying) return '返校已确认，正在等待辅导员核验。'
-  if (stats.value.pending) return pendingReviewer.value ? `审批中的申请当前在${pendingReviewer.value}环节。` : '申请正在审批中。'
-  if (stats.value.onLeave) return '你当前处于假期中，返校后请记得确认返校。'
-  if (list.value.length) return '当前没有进行中的请假，需要时从右上角新建。'
-  return '需要离校或不能上课时，从这里发起请假申请。'
+  return ''
 })
 
-/** 其他角色首页标题：按待办数量给出提示。 */
+/** 其他角色页头：同样只在下方没有指标条时才给一句指路。 */
 const roleSubline = computed(() => {
-  if (isLecturer.value) return '按课表查看当天请假学生与节次。'
-  if (isDorm.value) return '按楼栋房间查看当天在寝与请假情况。'
   if (isStudent.value) return ''
-  const total = overviewCards.value.reduce((n, c) => n + Number(c.value || 0), 0)
-  return total > 0 ? `今天有 ${total} 项待办，建议优先处理逾期与待核验事项。` : '当前没有待办事项，可以从左侧菜单查看业务数据。'
+  // 任课教师 / 审批岗 / 管理员下方已有指标条，数字不必在页头复述
+  if (isLecturer.value || isApprover.value || isCounselor.value || isAdmin.value || isManager.value) return ''
+  if (isDorm.value) return '按楼栋房间查看当天在寝与请假情况'
+  return ''
 })
 
 // ---------- 操作 ----------
@@ -504,64 +473,47 @@ async function submitCheckIn() {
 
 .count-pill {
   margin-left: auto;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 7px;
-  border-radius: 11px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
   background: var(--warning-soft);
   color: var(--warning);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 650;
-  line-height: 22px;
+  line-height: 24px;
   text-align: center;
 }
 
 .todo-panel { border-color: #f0dcc0; }
 .todo-hint {
-  margin-top: 4px;
-  font-size: 12px;
+  margin-top: 5px;
+  font-size: 13.5px;
   color: var(--ink-500);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.leave-stage { font-size: 12px; color: var(--ink-500); }
+/* 当前所处审批环节：动态信息，用胶囊承载，比灰色小字更抓眼 */
+.leave-stage {
+  font-size: 13px;
+  color: var(--ink-600);
+  background: var(--bg-subtle);
+  border: 1px solid var(--line-light);
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
 
-.result { font-size: 12px; font-weight: 500; }
+.result { font-size: 13px; font-weight: 500; }
 .result.is-success { color: var(--success); }
 .result.is-danger { color: var(--danger); }
 .result.is-warning { color: var(--warning); }
 
-.dialog-tip { margin: 0; font-size: 12px; color: var(--ink-500); }
-
-/* 流程：一行文字状态，替代原来的「请假流程」卡片 */
-.flow-line {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-  padding: 12px 20px;
-  border-top: 1px solid var(--line-light);
-  background: var(--bg-subtle);
-  font-size: 11.5px;
-  color: var(--ink-500);
-}
-.flow-label { font-weight: 600; color: var(--ink-600); margin-right: 2px; }
-/* 每一步与它后面的箭头绑成一个不可断行单元，窄屏换行时不会留下孤零零的箭头 */
-.flow-node { display: inline-flex; align-items: center; gap: 6px; }
-.flow-step { padding: 1px 6px; border-radius: 5px; white-space: nowrap; }
-.flow-step.is-done { color: var(--ink-400); }
-.flow-step.is-current { background: var(--brand-50); color: var(--brand-700); font-weight: 650; }
-.flow-sep { color: var(--ink-300); }
-.flow-status { margin-left: auto; color: var(--ink-600); }
+.dialog-tip { margin: 0; font-size: 13px; color: var(--ink-500); }
 
 @media (max-width: 720px) {
   .row-item__side .leave-stage { display: none; }
-  .flow-status { margin-left: 0; width: 100%; }
-  /* 窄屏换行后箭头容易落在行尾，改为纯 chip 序列，靠间距表达并列关系 */
-  .flow-line { gap: 4px 8px; }
-  .flow-sep { display: none; }
-  .flow-node { gap: 0; }
 }
 </style>

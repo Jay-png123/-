@@ -1,6 +1,6 @@
 <template>
   <div class="page-enter">
-    <PageHeader title="站内通知" desc="审批结果、返校提醒与系统消息，只展示系统内消息，不发送短信/邮件。">
+    <PageHeader title="站内通知">
       <template #actions>
         <el-button :disabled="!unread" @click="onReadAll">
           <el-icon><Select /></el-icon>全部标为已读
@@ -40,22 +40,24 @@
           <el-button type="primary" plain @click="load">重新加载</el-button>
         </EmptyState>
         <EmptyState
-          v-else-if="!loading && !filteredItems.length"
+          v-else-if="!loading && !items.length"
           icon="Bell"
-          title="没有符合条件的通知"
-          :desc="items.length ? '试着切换筛选条件。' : '审批与返校提醒会出现在这里。'"
-        />
+          :title="typeFilter || readFilter !== 'ALL' ? '没有符合条件的通知' : '暂无通知'"
+          >
+          <el-button v-if="typeFilter || readFilter !== 'ALL'" link type="primary" @click="resetFilters">清除筛选</el-button>
+        </EmptyState>
 
         <div v-else class="rows">
           <article
-            v-for="n in filteredItems"
+            v-for="n in items"
             :key="n.id"
             class="row-item notice"
-            :class="[!n.readAt ? 'is-unread' : '', n.relatedId ? 'is-hoverable' : '']"
-            :role="n.relatedId ? 'button' : undefined"
-            :tabindex="n.relatedId ? 0 : undefined"
+            :class="{ 'is-unread': !n.readAt, 'is-hoverable': hasRequest(n) || !n.readAt }"
+            :role="hasRequest(n) || !n.readAt ? 'button' : undefined"
+            :tabindex="hasRequest(n) || !n.readAt ? 0 : undefined"
             @click="onOpen(n)"
-            @keydown.enter="onOpen(n)"
+            @keydown.enter.prevent="onOpen(n)"
+            @keydown.space.prevent="onOpen(n)"
           >
             <span class="unread-dot" :class="{ 'is-on': !n.readAt }" aria-hidden="true" />
             <div class="row-item__main">
@@ -67,7 +69,7 @@
             </div>
             <div class="row-item__side">
               <span class="notice-time">{{ fmtTime(n.createdAt) }}</span>
-              <el-icon v-if="n.relatedId" class="row-item__go"><ArrowRight /></el-icon>
+              <el-icon v-if="hasRequest(n)" class="row-item__go"><ArrowRight /></el-icon>
             </div>
           </article>
         </div>
@@ -81,7 +83,8 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { useUserStore } from '../store/user'
 import PageHeader from '../components/PageHeader.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { useRouter } from 'vue-router'
@@ -89,6 +92,9 @@ import { listNotifications, markNotificationRead, markAllNotificationsRead } fro
 import { fmtTime } from '../utils/format'
 
 const router = useRouter()
+const store = useUserStore()
+const hasRequest = (n) => !!n.relatedId && n.relatedType === 'LEAVE_REQUEST' &&
+  ['STUDENT', 'COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'].includes(store.role)
 
 /** 通知类型中文分组，与后端 noticeType 取值一一对应。 */
 const TYPE_LABELS = {
@@ -126,30 +132,34 @@ function resetFilters() {
   readFilter.value = 'ALL'
 }
 
-/** 本地按类型与已读状态过滤；后端分页仍以全量总数为准。 */
-const filteredItems = computed(() => items.value.filter((n) => {
-  if (typeFilter.value && n.type !== typeFilter.value) return false
-  if (readFilter.value === 'UNREAD' && n.readAt) return false
-  if (readFilter.value === 'READ' && !n.readAt) return false
-  return true
-}))
+let loadSeq = 0
+watch([readFilter, typeFilter], () => {
+  page.value = 1
+  load()
+})
 
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = false
   try {
-    const res = await listNotifications({ page: page.value, pageSize: pageSize.value })
+    const res = await listNotifications({ page: page.value, pageSize: pageSize.value,
+      readState: readFilter.value, type: typeFilter.value || undefined })
+    if (seq !== loadSeq) return
     items.value = res.data?.items || []
     total.value = res.data?.total || 0
     unread.value = res.data?.unread || 0
+    const lastPage = Math.max(1, Math.ceil(total.value / pageSize.value))
+    if (page.value > lastPage) { page.value = lastPage; return load() }
   } catch (e) {
-    error.value = true
+    if (seq === loadSeq) error.value = true
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
 async function onOpen(n) {
+  if (n.readAt && !hasRequest(n)) return
   if (!n.readAt) {
     try {
       await markNotificationRead(n.id)
@@ -160,10 +170,17 @@ async function onOpen(n) {
       // 标已读失败不阻断跳转
     }
   }
-  // 有关联单据时跳到对应详情；无关联则留在本页。
-  if (n.relatedId && /REQUEST/.test(n.relatedType || '')) {
-    router.push({ path: '/my', query: { id: n.relatedId } })
+  if (hasRequest(n)) {
+    const id = String(n.relatedId)
+    if (store.role === 'STUDENT') return router.push({ path: '/my', query: { id } })
+    if (store.role === 'COUNSELOR' && n.type?.startsWith('CHECKIN_')) {
+      return router.push({ path: '/check-in-pending', query: { tab: n.type === 'CHECKIN_OVERDUE' ? 'overdue' : 'verify', id } })
+    }
+    if (['COUNSELOR', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'].includes(store.role)) {
+      return router.push({ path: '/pending', query: { id } })
+    }
   }
+  if (readFilter.value === 'UNREAD') await load()
 }
 
 async function onReadAll() {
@@ -198,16 +215,16 @@ onMounted(load)
 .unread-dot.is-on { background: var(--brand-500); box-shadow: 0 0 0 3px var(--brand-50); }
 
 .notice-type {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 500;
   color: var(--ink-500);
   background: var(--bg-subtle);
   border-radius: 5px;
-  padding: 1px 6px;
+  padding: 1px 7px;
 }
 .notice-content {
   margin-top: 4px;
-  font-size: 12.5px;
+  font-size: 13.5px;
   color: var(--ink-600);
   line-height: 1.65;
   display: -webkit-box;
@@ -215,7 +232,7 @@ onMounted(load)
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.notice-time { font-size: 11.5px; color: var(--ink-400); white-space: nowrap; }
+.notice-time { font-size: 12.5px; color: var(--ink-400); white-space: nowrap; }
 
 @media (max-width: 720px) {
   .notice-time { display: none; }

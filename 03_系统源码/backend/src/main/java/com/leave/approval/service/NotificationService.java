@@ -71,16 +71,19 @@ public class NotificationService {
                 .isNull(Notification::getReadAt));
     }
 
-    public Map<String, Object> list(LoginUser login, Integer pageParam, Integer sizeParam) {
+    public Map<String, Object> list(LoginUser login, Integer pageParam, Integer sizeParam, String readState, String type) {
         SysUser me = requireUser(login);
         int page = pageParam == null || pageParam < 1 ? 1 : pageParam;
         int size = sizeParam == null || sizeParam < 1 ? 20 : Math.min(sizeParam, 100);
         long offset = (long) (page - 1) * size;
 
-        long total = notificationMapper.selectCount(new LambdaQueryWrapper<Notification>()
-                .eq(Notification::getRecipientId, me.getId()));
-        List<Notification> rows = notificationMapper.selectList(new LambdaQueryWrapper<Notification>()
+        LambdaQueryWrapper<Notification> filters = new LambdaQueryWrapper<Notification>()
                 .eq(Notification::getRecipientId, me.getId())
+                .eq(type != null && !type.isBlank(), Notification::getNoticeType, type)
+                .isNull("UNREAD".equals(readState), Notification::getReadAt)
+                .isNotNull("READ".equals(readState), Notification::getReadAt);
+        long total = notificationMapper.selectCount(filters);
+        List<Notification> rows = notificationMapper.selectList(filters
                 .orderByDesc(Notification::getCreatedAt)
                 .orderByDesc(Notification::getId)
                 .last("limit " + size + " offset " + offset));

@@ -4,12 +4,11 @@
     一屏最多出现一条，数字用同一条基线对齐，可点击的格子才给 hover 反馈，
     避免 4~8 个同权重卡片把注意力切碎。
   -->
-  <div class="metrics" :style="{ '--metric-cols': columns }" role="list">
+  <div class="metrics" :style="{ '--metric-cols': columns }">
     <component
       :is="item.to || item.clickable ? 'button' : 'div'"
       v-for="(item, i) in items"
       :key="item.key || item.label"
-      role="listitem"
       class="metric"
       :class="[{ 'is-zero': isEmpty(item.value) }, `tone-${item.tone || 'neutral'}`]"
       :type="item.to || item.clickable ? 'button' : undefined"
@@ -51,6 +50,12 @@ function onClick(item) {
 </script>
 
 <style scoped>
-.metric.tone-warning .metric__value { color: var(--ink-900); }
+/* 语义色数值：在假用橙、待审批用红，让真正需要注意的数字先跳出来；中性保持墨黑 */
+.metric.tone-warning .metric__value { color: var(--warning); }
+.metric.tone-danger .metric__value { color: var(--danger); }
+.metric.tone-success .metric__value { color: var(--success); }
+.metric.tone-brand .metric__value { color: var(--brand-600); }
+.metric.tone-violet .metric__value { color: var(--violet); }
+.metric.is-zero .metric__value { color: var(--ink-300); }
 .metric.is-zero .metric__hint { color: var(--ink-300); }
 </style>

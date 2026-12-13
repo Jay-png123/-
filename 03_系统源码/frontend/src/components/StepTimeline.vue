@@ -98,17 +98,17 @@ function stateText(s) {
 .body { flex: 1; min-width: 0; padding-bottom: 18px; }
 
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 1px; }
-.role { font-size: 13px; font-weight: 600; color: var(--ink-800); }
-.state { font-size: 11px; color: var(--ink-500); background: var(--bg-subtle); border-radius: 999px; padding: 1px 7px; }
-.time { margin-left: auto; font-size: 11px; color: var(--ink-400); font-variant-numeric: tabular-nums; }
-.meta { font-size: 11px; color: var(--ink-400); margin-top: 1px; }
+.role { font-size: 14px; font-weight: 600; color: var(--ink-800); }
+.state { font-size: 12.5px; color: var(--ink-500); background: var(--bg-subtle); border-radius: 999px; padding: 1px 8px; }
+.time { margin-left: auto; font-size: 12.5px; color: var(--ink-400); font-variant-numeric: tabular-nums; }
+.meta { font-size: 12.5px; color: var(--ink-400); margin-top: 1px; }
 .comment {
   margin-top: 6px;
-  font-size: 12px;
+  font-size: 13px;
   color: var(--ink-600);
   background: var(--bg-subtle);
   border-radius: 6px;
-  padding: 6px 9px;
+  padding: 7px 10px;
   line-height: 1.6;
 }
 

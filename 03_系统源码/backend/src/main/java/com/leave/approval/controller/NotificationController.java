@@ -22,8 +22,10 @@ public class NotificationController {
 
     @GetMapping
     public Result<Map<String, Object>> list(@RequestParam(required = false) Integer page,
-                                            @RequestParam(required = false) Integer pageSize) {
-        return Result.ok(notificationService.list(userContext.current(), page, pageSize));
+                                            @RequestParam(required = false) Integer pageSize,
+                                            @RequestParam(required = false) String readState,
+                                            @RequestParam(required = false) String type) {
+        return Result.ok(notificationService.list(userContext.current(), page, pageSize, readState, type));
     }
 
     @GetMapping("/unread-count")

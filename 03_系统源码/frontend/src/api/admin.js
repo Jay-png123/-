@@ -38,3 +38,6 @@ export const statsRequests = (params) => request.get('/admin/stats/requests', { 
 
 /** 个人受限视图：次数/天数/假别构成/最近时间 */
 export const statsStudent = (studentId, params) => request.get('/admin/stats/student', { params: { studentId, ...params } })
+
+/** 关注名单：区间内请假异常或呈特定模式的学生（教师侧排查入口） */
+export const statsAttention = (params) => request.get('/admin/stats/attention', { params })

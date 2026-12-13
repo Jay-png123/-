@@ -21,7 +21,18 @@
       <span class="filterbar__count">待处理 <b>{{ filteredList.length }}</b> 件</span>
     </div>
 
-    <el-table :data="pagedList" v-loading="loading" @row-dblclick="openDetail">
+    <div class="compact-records" v-loading="loading">
+      <article v-for="row in pagedList" :key="row.id" class="compact-record">
+        <div class="compact-record__line"><b>{{ row.studentName }}</b><StatusTag :status="row.status" /></div>
+        <p>{{ row.className }} · {{ row.typeName }} · {{ formatDays(row) }}</p>
+        <div class="compact-record__line"><span>{{ slotText(row) }}</span><el-button type="primary" plain @click="openDetail(row)">去审批</el-button></div>
+      </article>
+      <EmptyState v-if="!loading && !pagedList.length" :title="error ? '列表加载失败' : hasFilters ? '没有符合条件的待办' : '暂无审批待办'">
+        <el-button v-if="error" @click="load">重试</el-button>
+        <el-button v-else-if="hasFilters" @click="resetFilters">清除筛选</el-button>
+      </EmptyState>
+    </div>
+    <el-table class="wide-records" :data="pagedList" v-loading="loading" @row-dblclick="openDetail">
       <template #empty>
         <div v-if="error" class="ui-empty">
           <div class="ui-empty__icon"><el-icon><WarningFilled /></el-icon></div>
@@ -29,8 +40,9 @@
           <p class="ui-empty__desc">网络或服务异常，请稍后重试。</p>
           <el-button type="primary" plain @click="load">重新加载</el-button>
         </div>
-        <EmptyState v-else icon="CircleCheck" title="待办已清空"
-                    desc="当前没有需要你审批的申请，新的待办会通过站内通知提醒。" />
+        <EmptyState v-else-if="!loading" icon="CircleCheck" :title="hasFilters ? '没有符合条件的待办' : '暂无审批待办'">
+          <el-button v-if="hasFilters" @click="resetFilters">清除筛选</el-button>
+        </EmptyState>
       </template>
 
       <el-table-column label="申请人" min-width="170">
@@ -67,7 +79,8 @@
   </div>
 
   <!-- 审批抽屉：左内容 + 右流程，底部固定审批区 -->
-  <el-drawer v-model="drawer" :with-header="false" size="720px" class="approval-drawer">
+  <el-drawer v-model="drawer" :with-header="false" size="720px" class="approval-drawer" aria-label="申请详情"
+             :close-on-click-modal="!actingAction" :close-on-press-escape="!actingAction" @close="onDetailClosed">
     <template v-if="detail">
       <header class="approval-head">
         <el-avatar :size="42" class="head-avatar">{{ (detail.studentName || '?').slice(0, 1) }}</el-avatar>
@@ -80,7 +93,7 @@
             {{ detail.typeName }} · {{ formatDays(detail) }} · <RequestNo :value="detail.requestNo" />
           </div>
         </div>
-        <button class="head-close" type="button" aria-label="关闭" @click="drawer = false">
+        <button class="head-close" type="button" aria-label="关闭" :disabled="!!actingAction" @click="drawer = false">
           <el-icon><Close /></el-icon>
         </button>
       </header>
@@ -89,8 +102,8 @@
         <div class="stage-banner">
           <span class="stage-icon"><el-icon><Clock /></el-icon></span>
           <div>
-            <b>待你审批 · 第 {{ currentIndex }} 级 / 共 {{ currentRoundSteps.length }} 级</b>
-            <p>通过后自动流转至下一级；驳回会结束流程，退回补充可由学生修改后重提。</p>
+            <b v-if="detail.canApprove">待你审批<span v-if="currentRoundSteps.length"> · 第 {{ currentIndex }} 级 / 共 {{ currentRoundSteps.length }} 级</span></b>
+            <StatusTag v-else :status="detail.status" />
           </div>
         </div>
 
@@ -119,20 +132,17 @@
         <section class="block">
           <h4 class="block-title">请假理由</h4>
           <p class="reason-block">{{ detail.reason || '本级不可见' }}</p>
-          <el-alert v-if="!detail.reason" type="info" :closable="false" show-icon class="reason-tip"
-                    title="按岗位可见范围配置，本级不展示请假原因" />
+          <p v-if="similar?.total === 0" class="empty-line similar-empty" role="status">
+            相似申请提示：暂无达到 {{ Math.round(similar.threshold * 100) }}% 阈值的记录可展示。
+          </p>
         </section>
 
-        <section class="block">
+        <section v-if="similarLoading || similar?.total" class="block">
           <h4 class="block-title">相似申请提示</h4>
           <template v-if="similarLoading">
             <el-skeleton :rows="2" animated />
           </template>
-          <template v-else-if="similar">
-            <el-alert v-if="similar.total === 0" type="success" :closable="false" show-icon
-                      title="未发现高度相似的历史申请"
-                      description="与该生本人及同班同学近半年请假原因比对，相似度均低于阈值。" />
-            <template v-else>
+          <template v-else-if="similar?.total">
               <el-alert type="warning" :closable="false" show-icon class="similar-warn"
                         :title="`发现 ${similar.total} 条高度相似的历史申请（阈值 ${Math.round(similar.threshold * 100)}%）`"
                         description="相似不等于抄袭判定，可能是复用上次的真实理由，请结合请假频次与材料综合判断。" />
@@ -147,8 +157,6 @@
                   <span class="similar-score">{{ Math.round(s.similarity * 100) }}%</span>
                 </div>
               </div>
-              <p class="similar-note">为保护隐私，提示仅显示相似度与时间线，不展示他人原因内容与姓名。</p>
-            </template>
           </template>
         </section>
 
@@ -175,39 +183,36 @@
     </template>
 
     <div v-else class="drawer-loading">
-      <el-skeleton :rows="8" animated />
+      <EmptyState v-if="detailError" icon="WarningFilled" title="详情加载失败" :desc="detailError">
+        <el-button @click="openDetail({ id: currentId })">重试</el-button>
+        <el-button @click="drawer = false">关闭</el-button>
+      </EmptyState>
+      <el-skeleton v-else :rows="8" animated />
     </div>
 
     <template #footer>
-      <footer v-if="detail" class="approval-foot">
-        <div v-if="returnTargets.length" class="comment-row">
-          <el-tooltip content="退回到发起人：学生重新提交后从第 1 级全部重审；退回到某一级：该级之前已通过的层级沿用上一轮结果，从该级起重新审批" placement="top">
-            <span class="comment-label is-tip">退回到</span>
-          </el-tooltip>
-          <el-select v-model="returnTarget" class="return-select" :disabled="actingAction !== ''">
-            <el-option label="发起人（补充材料，全链重审）" :value="0" />
-            <el-option v-for="t in returnTargets" :key="t.stepNo"
-                       :label="`第 ${t.stepNo} 级 · ${roleLabel(t.approverRoleCodeSnapshot)}（从该级重审）`"
-                       :value="t.stepNo" />
-          </el-select>
+      <footer v-if="detail?.canApprove" class="approval-foot">
+        <div v-if="!selectedAction" class="foot-actions">
+          <el-button type="danger" plain @click="selectedAction = 'REJECT'">驳回</el-button>
+          <el-button type="warning" plain @click="selectedAction = 'RETURN'">退回补充</el-button>
+          <el-button type="primary" @click="selectedAction = 'APPROVE'">通过本级</el-button>
         </div>
-        <div class="comment-row">
-          <span class="comment-label">审批意见</span>
-          <el-input
-            v-model="comment"
-            type="textarea"
-            :rows="2"
-            maxlength="500"
-            resize="none"
-            placeholder="通过可留空；驳回或退回补充请写明理由（必填）"
-          />
-        </div>
-        <div class="foot-actions">
-          <span class="foot-hint">审批结果会立即通知申请人</span>
-          <el-button type="danger" plain :loading="actingAction === 'REJECT'" @click="onApprove('REJECT')">驳回</el-button>
-          <el-button type="warning" plain :loading="actingAction === 'RETURN'" @click="onApprove('RETURN')">退回补充</el-button>
-          <el-button type="primary" :loading="actingAction === 'APPROVE'" @click="onApprove('APPROVE')">通过本级</el-button>
-        </div>
+        <el-form v-else label-position="top" :disabled="!!actingAction" @submit.prevent="onApprove">
+          <el-form-item v-if="selectedAction === 'RETURN' && returnTargets.length" label="退回到">
+            <el-select v-model="returnTarget" style="width:100%">
+              <el-option label="发起人（全部重审）" :value="0" />
+              <el-option v-for="t in returnTargets" :key="t.stepNo" :label="`第 ${t.stepNo} 级 · ${roleLabel(t.approverRoleCodeSnapshot)}`" :value="Number(t.stepNo)" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="审批意见" :required="selectedAction !== 'APPROVE'">
+            <el-input v-model="comment" type="textarea" :rows="2" maxlength="500" resize="none"
+                      :placeholder="selectedAction === 'APPROVE' ? '选填' : '请写明理由'" />
+          </el-form-item>
+          <div class="foot-actions">
+            <el-button :disabled="!!actingAction" @click="selectedAction = ''">取消</el-button>
+            <el-button :type="actionTypes[selectedAction]" :loading="!!actingAction" native-type="submit">确认{{ actionLabels[selectedAction] }}</el-button>
+          </div>
+        </el-form>
       </footer>
     </template>
   </el-drawer>
@@ -224,7 +229,8 @@
 
 <script setup>
 import { ref, computed, onMounted, reactive, watch } from 'vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { pendingRequests, requestDetail, requestSteps, approveRequest,
   listAttachments, fetchAttachmentBlob, previewAttachmentBlob, similarRequests } from '../api/leave'
 import { fmtTime, roleLabel } from '../utils/format'
@@ -236,12 +242,15 @@ import RequestNo from '../components/RequestNo.vue'
 import EmptyState from '../components/EmptyState.vue'
 import StepTimeline from '../components/StepTimeline.vue'
 
+const route = useRoute()
+const router = useRouter()
 const list = ref([])
 const loading = ref(false)
 const error = ref(false)
 const typeFilter = ref('')
 const classFilter = ref('')
 const dateRange = ref([])
+const hasFilters = computed(() => !!(typeFilter.value || classFilter.value || dateRange.value?.length))
 const page = ref(1)
 const pageSize = ref(15)
 
@@ -253,8 +262,9 @@ const filteredList = computed(() => list.value.filter((r) => {
   if (typeFilter.value && r.typeName !== typeFilter.value) return false
   if (classFilter.value && r.className !== classFilter.value) return false
   if (dateRange.value?.length === 2) {
-    const day = (r.leaveDate || r.startTime?.slice(0, 10) || '')
-    if (day < dateRange.value[0] || day > dateRange.value[1]) return false
+    const start = r.startTime?.slice(0, 10) || r.leaveDate
+    const end = r.endTime?.slice(0, 10) || start
+    if (!start || end < dateRange.value[0] || start > dateRange.value[1]) return false
   }
   return true
 }))
@@ -284,7 +294,11 @@ const drawer = ref(false)
 const detail = ref(null)
 const comment = ref('')
 const currentId = ref(null)
-const submitting = ref(false)
+const detailError = ref('')
+let detailSeq = 0
+const selectedAction = ref('')
+const actionLabels = { APPROVE: '通过', REJECT: '驳回', RETURN: '退回' }
+const actionTypes = { APPROVE: 'primary', REJECT: 'danger', RETURN: 'warning' }
 // 相似申请提示：null = 未加载；loading 中显示骨架；接口 403（非当前处理人）时保持隐藏
 const similar = ref(null)
 const similarLoading = ref(false)
@@ -336,46 +350,63 @@ onMounted(load)
 defineExpose({ reload: load })
 
 async function openDetail(row) {
+  const seq = ++detailSeq
   drawer.value = true
   detail.value = null
+  detailError.value = ''
   steps.value = []
   attachments.value = []
+  similar.value = null
+  similarLoading.value = false
   currentId.value = row.id
+  selectedAction.value = ''
   comment.value = ''
   returnTarget.value = 0
-  loadSimilar(row.id)
   try {
-    const [d, s, a] = await Promise.all([
-      requestDetail(row.id),
-      requestSteps(row.id),
-      listAttachments(row.id)
-    ])
+    const d = await requestDetail(row.id)
+    if (seq !== detailSeq) return
     detail.value = d.data
-    steps.value = s.data || []
-    attachments.value = a.data || []
+    if (d.data?.canApprove) loadSimilar(row.id, seq)
+    const [s, a] = await Promise.allSettled([requestSteps(row.id), listAttachments(row.id)])
+    if (seq !== detailSeq) return
+    steps.value = s.value?.data || []
+    attachments.value = a.value?.data || []
   } catch (e) {
-    ElMessage.error('申请详情加载失败，请稍后重试')
-    drawer.value = false
+    if (seq === detailSeq) detailError.value = e.response?.data?.message || e.message
   }
+}
+
+watch(() => [route.path, route.query.tab, route.query.id], ([path, tab, id]) => {
+  if (path !== '/pending' || tab === 'handled') return
+  if (typeof id === 'string' && /^[1-9]\d*$/.test(id)) openDetail({ id })
+  else drawer.value = false
+}, { immediate: true })
+
+function onDetailClosed() {
+  ++detailSeq
+  if (route.path !== '/pending' || route.query.tab === 'handled' || !route.query.id) return
+  const { id, ...query } = route.query
+  router.replace({ query })
 }
 
 /**
  * 相似申请提示（请假原因查重）：与审批主流程并行加载、失败静默隐藏，
  * 不因查重接口异常打断审批操作。本人历史与同班同学两组结果合并后按相似度倒序。
  */
-async function loadSimilar(id) {
+async function loadSimilar(id, seq) {
   similar.value = null
   similarLoading.value = true
   try {
     const res = await similarRequests(id)
+    if (seq !== detailSeq) return
     const d = res.data || {}
     const merged = [...(d.ownItems || []), ...(d.classItems || [])]
       .sort((a, b) => (b.similarity || 0) - (a.similarity || 0))
     similar.value = { threshold: d.threshold || 0.7, items: merged, total: merged.length }
-  } catch (e) {
-    similar.value = null
+  } catch {
+    if (seq === detailSeq) similar.value = null
   } finally {
-    similarLoading.value = false
+    if (seq === detailSeq) similarLoading.value = false
   }
 }
 
@@ -411,58 +442,33 @@ function closePreview() {
   preview.name = ''
 }
 
-async function onApprove(action) {
-  if ((action === 'REJECT' || action === 'RETURN') && !comment.value.trim()) {
-    ElMessage.warning('驳回或退回补充时请填写审批意见')
+async function onApprove() {
+  const action = selectedAction.value
+  if (!action || actingAction.value || !detail.value?.canApprove) return
+  if (action !== 'APPROVE' && !comment.value.trim()) {
+    ElMessage.warning('请填写审批意见')
     return
   }
-  if (action === 'APPROVE') {
-    // 通过属于不可逆流转，先二次确认，避免单击误触直接进入下一级。
-    try {
-      await ElMessageBox.confirm('确认通过该请假申请？通过后将流转至下一审批节点。', '审批通过', {
-        type: 'info',
-        confirmButtonText: '确认通过',
-        cancelButtonText: '取消'
-      })
-    } catch (e) {
-      return
-    }
-  }
-  if (action === 'RETURN' && returnTarget.value > 0) {
-    // 指定节点退回会改变重提后的审批范围，必须先让审批人看清退回给谁。
-    const t = returnTargets.value.find((x) => Number(x.stepNo) === returnTarget.value)
-    const label = t ? `第 ${t.stepNo} 级（${roleLabel(t.approverRoleCodeSnapshot)}）` : `第 ${returnTarget.value} 级`
-    try {
-      await ElMessageBox.confirm(
-        `确认退回到${label}？学生重新提交后，该级之前已通过的层级沿用本轮结果，从${label}重新审批。`,
-        '退回并指定节点',
-        { type: 'warning', confirmButtonText: '确认退回', cancelButtonText: '取消' }
-      )
-    } catch (e) {
-      return
-    }
-  }
-  submitting.value = true
   actingAction.value = action
+  const id = currentId.value
+  const target = returnTarget.value
   try {
-    await approveRequest(currentId.value, {
+    await approveRequest(id, {
       action,
-      comment: comment.value,
-      returnTargetLevel: action === 'RETURN' ? returnTarget.value : undefined
+      comment: comment.value.trim(),
+      returnTargetLevel: action === 'RETURN' ? target : undefined
     })
-    const tips = {
-      APPROVE: '本级已通过，单据自动流转到下一级（若已到末级则流程结束）',
-      REJECT: '已驳回，流程结束',
-      RETURN: returnTarget.value > 0
-        ? `已退回第 ${returnTarget.value} 级审批人，学生重新提交后从该级重审`
-        : '已退回补充，学生重新提交后全链重审'
-    }
-    ElMessage.success(tips[action])
-    drawer.value = false
+    ElMessage.success({ APPROVE: '本级已通过', REJECT: '已驳回', RETURN: '已退回补充' }[action])
+    if (String(currentId.value) === String(id)) openDetail({ id })
     load()
     window.dispatchEvent(new Event('badge:refresh'))
+  } catch (e) {
+    if (String(currentId.value) === String(id) && [403, 409].includes(e.response?.status)) {
+      openDetail({ id })
+      load()
+      window.dispatchEvent(new Event('badge:refresh'))
+    }
   } finally {
-    submitting.value = false
     actingAction.value = ''
   }
 }
@@ -476,9 +482,9 @@ async function onApprove(action) {
 .date-filter { width: 250px; }
 
 .applicant-cell { display: flex; align-items: center; gap: 10px; }
-.mini-avatar { background: var(--brand-50); color: var(--brand-600); font-size: 12px; font-weight: 600; flex: none; }
-.applicant-name { font-size: 13px; font-weight: 600; color: var(--ink-800); line-height: 1.35; }
-.applicant-class { font-size: 11.5px; color: var(--ink-400); line-height: 1.35; }
+.mini-avatar { background: var(--brand-50); color: var(--brand-600); font-size: 13px; font-weight: 600; flex: none; }
+.applicant-name { font-size: 14.5px; font-weight: 600; color: var(--ink-800); line-height: 1.35; }
+.applicant-class { font-size: 12.5px; color: var(--ink-400); line-height: 1.35; }
 
 /* ---------- 审批抽屉 ---------- */
 .approval-drawer :deep(.el-drawer__body) { padding: 0; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
@@ -495,8 +501,8 @@ async function onApprove(action) {
 .head-avatar { background: var(--brand-gradient); color: #fff; font-weight: 600; font-size: 16px; flex: none; }
 .head-main { flex: 1; min-width: 0; }
 .head-name { display: flex; align-items: baseline; gap: 8px; font-size: 16px; font-weight: 650; color: var(--ink-900); }
-.head-class { font-size: 12px; font-weight: 400; color: var(--ink-500); }
-.head-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--ink-500); margin-top: 3px; }
+.head-class { font-size: 13px; font-weight: 400; color: var(--ink-500); }
+.head-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13px; color: var(--ink-500); margin-top: 3px; }
 .head-close {
   width: 30px; height: 30px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--surface);
@@ -521,12 +527,12 @@ async function onApprove(action) {
   width: 30px; height: 30px; border-radius: 8px; background: var(--surface);
   display: flex; align-items: center; justify-content: center; flex: none; color: var(--brand-600);
 }
-.stage-banner b { font-size: 13px; font-weight: 600; }
-.stage-banner p { margin: 3px 0 0; font-size: 12px; line-height: 1.6; color: var(--ink-500); }
+.stage-banner b { font-size: 14px; font-weight: 600; }
+.stage-banner p { margin: 3px 0 0; font-size: 13px; line-height: 1.6; color: var(--ink-500); }
 
 .block { margin-bottom: 24px; }
 .block:last-child { margin-bottom: 0; }
-.block-title { margin: 0 0 12px; font-size: 13px; font-weight: 600; color: var(--ink-900); }
+.block-title { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: var(--ink-900); }
 
 .reason-block {
   margin: 0;
@@ -545,13 +551,13 @@ async function onApprove(action) {
 .similar-list { display: flex; flex-direction: column; gap: 6px; }
 .similar-item {
   display: flex; align-items: center; gap: 10px;
-  padding: 9px 12px; border: 1px solid var(--line-light); border-radius: 8px; font-size: 12.5px;
+  padding: 9px 12px; border: 1px solid var(--line-light); border-radius: 8px; font-size: 13.5px;
 }
 .similar-scope { flex: none; }
 .similar-type { color: var(--ink-700); flex: none; }
 .similar-time { color: var(--ink-500); flex: 1; min-width: 0; }
 .similar-score { color: var(--ink-900); font-weight: 650; flex: none; }
-.similar-note { margin: 8px 0 0; font-size: 11.5px; color: var(--ink-400); }
+.similar-note { margin: 8px 0 0; font-size: 12.5px; color: var(--ink-400); }
 
 .att-list { display: flex; flex-direction: column; gap: 6px; }
 .att-item {
@@ -561,14 +567,15 @@ async function onApprove(action) {
 .att-icon { color: var(--brand-500); font-size: 15px; }
 .att-name { flex: 1; min-width: 0; word-break: break-all; color: var(--ink-700); }
 
-.empty-line { margin: 0; font-size: 12px; color: var(--ink-400); }
+.empty-line { margin: 0; font-size: 13px; color: var(--ink-400); }
+.similar-empty { margin-top: 8px; color: var(--ink-500); }
 
 .approval-foot {
   padding: 0;
   background: var(--surface);
 }
 .comment-row { display: flex; gap: 10px; align-items: flex-start; }
-.comment-label { font-size: 12px; color: var(--ink-600); font-weight: 500; padding-top: 8px; flex: none; }
+.comment-label { font-size: 13px; color: var(--ink-600); font-weight: 500; padding-top: 8px; flex: none; }
 .comment-label.is-tip {
   cursor: help;
   border-bottom: 1px dashed var(--ink-400);
@@ -577,7 +584,7 @@ async function onApprove(action) {
 .return-select { flex: 1; }
 .comment-row :deep(.el-textarea__inner) { background: var(--bg-subtle); }
 .foot-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
-.foot-hint { margin-right: auto; font-size: 11px; color: var(--ink-400); }
+.foot-hint { margin-right: auto; font-size: 12.5px; color: var(--ink-400); }
 
 .preview-frame { width: 100%; height: 60vh; border: 0; }
 .preview-image { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; }
@@ -589,6 +596,11 @@ async function onApprove(action) {
   .comment-row { flex-direction: column; gap: 4px; }
   .comment-label { padding-top: 0; }
   .foot-hint { display: none; }
-  .foot-actions .el-button { flex: 1; }
+  .foot-actions .el-button { flex: 1; margin-left: 0; }
+}
+@media (max-width: 760px) {
+  .approval-body { padding: 16px; }
+  .approval-head { padding: 12px 16px; }
+  .similar-item { flex-wrap: wrap; }
 }
 </style>

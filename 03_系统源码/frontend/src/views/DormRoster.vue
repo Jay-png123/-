@@ -30,7 +30,7 @@
                         placeholder="选择日期" style="width:150px" @change="reload" />
         <el-button @click="resetFilters"><el-icon><RefreshLeft /></el-icon>重置</el-button>
         <div class="filterbar__spacer" />
-        <span class="filterbar__count"><b>{{ rooms.length }}</b> 个房间</span>
+        <span class="filterbar__count"><b>{{ roomItems.length }}</b> 个房间</span>
       </div>
 
       <MetricStrip :items="metrics" :columns="3" />
@@ -59,8 +59,8 @@
                 <span class="room__no">{{ room.building }} {{ room.roomNo }}</span>
                 <span class="room__loc">{{ room.area }} · {{ room.floorNo }} 层</span>
               </div>
-              <span class="room__status" :class="room.onLeaveCount > 0 ? 'is-warning' : 'is-success'">
-                {{ room.onLeaveCount > 0 ? room.onLeaveCount + ' 人请假' : '全员在寝' }}
+              <span class="room__status" :class="{ 'is-warning': room.onLeaveCount > 0 }">
+                {{ room.onLeaveCount > 0 ? room.onLeaveCount + ' 人请假' : '无请假记录' }}
               </span>
             </header>
 
@@ -86,8 +86,8 @@
                     </template>
                   </div>
                 </div>
-                <span class="occ-status" :class="o.onLeave ? 'is-warning' : 'is-success'">
-                  {{ o.onLeave ? '请假' : '在寝' }}
+                <span class="occ-status" :class="{ 'is-warning': o.onLeave }">
+                  {{ o.onLeave ? '请假' : '无请假记录' }}
                 </span>
               </div>
             </div>
@@ -249,11 +249,11 @@ onMounted(() => {
 }
 .room__name { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
 .room__no { font-size: 13.5px; font-weight: 650; color: var(--ink-900); }
-.room__loc { font-size: 12px; color: var(--ink-500); }
+.room__loc { font-size: 13px; color: var(--ink-500); }
 .room__status {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   flex: none;
 }
@@ -261,8 +261,8 @@ onMounted(() => {
 .room__status.is-success { background: var(--success-soft); color: var(--success); }
 
 .occupant { padding: 11px 20px; }
-.occ-no { font-size: 12px; font-weight: 400; color: var(--ink-400); font-family: var(--font-num); }
-.occ-status { font-size: 12px; font-weight: 600; flex: none; }
+.occ-no { font-size: 12.5px; font-weight: 400; color: var(--ink-400); font-family: var(--font-num); }
+.occ-status { font-size: 13px; font-weight: 600; flex: none; }
 .occ-status.is-warning { color: var(--warning); }
 .occ-status.is-success { color: var(--success); }
 

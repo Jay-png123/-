@@ -601,7 +601,16 @@ public class LeaveService {
         LeaveRequest req = mustGet(requestId);
         LeaveRequestRevision rev = revisionOf(req);
         assertCanView(me, req, rev);
-        return viewOf(req, rev, me);
+        Map<String, Object> view = viewOf(req, rev, me);
+        if (req.getStudentId().equals(me.getId())) {
+            ReturnRecord record = recordOf(req.getId());
+            view.put("checkInStatus", record == null ? null : record.getStatus());
+        }
+        ApprovalStep step = "PENDING".equals(req.getStatus()) ? currentStepOf(req) : null;
+        view.put("canApprove", step != null && rev != null && scopeService.canHandleStep(me.getId(),
+                step.getApproverRoleCodeSnapshot(), step.getAssignedUserId(),
+                rev.getClassIdSnapshot(), rev.getCollegeIdSnapshot()));
+        return view;
     }
 
     /** 审批步骤记录：与详情同一套授权判断；返回全部轮次，便于看到退回重提的历史。 */
@@ -885,25 +894,38 @@ public class LeaveService {
     }
 
     /** 审批人已办：审批节点 + 销假核验合并后统一分页，按处理时间倒序。 */
-    public Map<String, Object> handled(LoginUser login, Integer pageParam, Integer sizeParam) {
+    public Map<String, Object> handled(LoginUser login, Integer pageParam, Integer sizeParam,
+                                       String typeName, String className, LocalDate from, LocalDate to) {
         SysUser me = requireCurrentUser(login);
         int page = pageParam == null || pageParam < 1 ? 1 : pageParam;
         int size = sizeParam == null || sizeParam < 1 ? 20 : Math.min(sizeParam, 100);
         long offset = (long) (page - 1) * size;
 
-        long total = handledMapper.count(me.getId());
-        List<Map<String, Object>> items = handledMapper.selectPage(me.getId(), offset, size);
+        LocalDateTime fromTime = from == null ? null : from.atStartOfDay();
+        LocalDateTime toTime = to == null ? null : to.plusDays(1).atStartOfDay();
+        long total = handledMapper.count(me.getId(), typeName, className, fromTime, toTime);
+        List<Map<String, Object>> items = handledMapper.selectPage(me.getId(), offset, size, typeName, className, fromTime, toTime);
 
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("items", items);
         data.put("page", page);
         data.put("pageSize", size);
         data.put("total", total);
+        if (page == 1) {
+            List<Map<String, Object>> options = handledMapper.selectOptions(me.getId());
+            data.put("typeOptions", options.stream().map(r -> r.get("typeName")).filter(Objects::nonNull).distinct().sorted().toList());
+            data.put("classOptions", options.stream().map(r -> r.get("className")).filter(Objects::nonNull).distinct().sorted().toList());
+        }
         return data;
     }
 
     /** 待销假：假期已结束但学生尚未确认返校，供辅导员催办。 */
     public Map<String, Object> checkInOverdue(LoginUser login, Integer pageParam, Integer sizeParam) {
+        return checkInOverdue(login, pageParam, sizeParam, null, null, null);
+    }
+
+    public Map<String, Object> checkInOverdue(LoginUser login, Integer pageParam, Integer sizeParam,
+                                               String typeName, String className, Long requestId) {
         SysUser me = requireCurrentUser(login);
         int page = pageParam == null || pageParam < 1 ? 1 : pageParam;
         int size = sizeParam == null || sizeParam < 1 ? 20 : Math.min(sizeParam, 100);
@@ -919,10 +941,10 @@ public class LeaveService {
             return data;
         }
         List<Long> ids = new ArrayList<>(classIds);
-        data.put("items", recordMapper.selectCheckInOverdue(ids, offset, size));
+        data.put("items", recordMapper.selectCheckInOverdue(ids, offset, size, typeName, className, requestId));
         data.put("page", page);
         data.put("pageSize", size);
-        data.put("total", recordMapper.countCheckInOverdue(ids));
+        data.put("total", recordMapper.countCheckInOverdue(ids, typeName, className, requestId));
         return data;
     }
 
@@ -1587,6 +1609,11 @@ public class LeaveService {
 
     /** 辅导员销假待办：仅本人所带班级，有界分页。 */
     public Map<String, Object> checkInPending(LoginUser login, Integer pageParam, Integer pageSizeParam) {
+        return checkInPending(login, pageParam, pageSizeParam, null, null, null);
+    }
+
+    public Map<String, Object> checkInPending(LoginUser login, Integer pageParam, Integer pageSizeParam,
+                                               String typeName, String className, Long requestId) {
         SysUser me = requireCurrentUser(login);
         int page = pageParam == null ? 1 : pageParam;
         int pageSize = pageSizeParam == null ? 20 : pageSizeParam;
@@ -1606,10 +1633,11 @@ public class LeaveService {
             data.put("total", 0L);
             return data;
         }
-        data.put("items", recordMapper.selectCheckInPending(new ArrayList<>(classIds), offset, pageSize));
+        List<Long> ids = new ArrayList<>(classIds);
+        data.put("items", recordMapper.selectCheckInPending(ids, offset, pageSize, typeName, className, requestId));
         data.put("page", page);
         data.put("pageSize", pageSize);
-        data.put("total", recordMapper.countCheckInPending(new ArrayList<>(classIds)));
+        data.put("total", recordMapper.countCheckInPending(ids, typeName, className, requestId));
         return data;
     }
 
@@ -1810,6 +1838,13 @@ public class LeaveService {
      * 申请页审批链预览：按假别与天数返回将经过的审批层级（只读，不生成节点、不写库）。
      * 天数/假别未选或无匹配规则时返回空链，由前端提示，不阻断填写。
      */
+    public Map<String, Object> previewRoute(LocalDateTime start, LocalDateTime end, Long leaveTypeId) {
+        if (start == null || end == null || !end.isAfter(start)) {
+            throw new BusinessException("结束时间必须晚于开始时间");
+        }
+        return previewRoute(effectiveDays(start, end, null), leaveTypeId);
+    }
+
     public Map<String, Object> previewRoute(double days, Long leaveTypeId) {
         List<Map<String, Object>> tiers = new ArrayList<>();
         boolean referral = false;

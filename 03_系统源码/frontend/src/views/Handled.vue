@@ -14,10 +14,21 @@
         <el-icon><RefreshLeft /></el-icon>清除筛选
       </el-button>
       <div class="filterbar__spacer" />
-      <span class="filterbar__count">共 <b>{{ filteredItems.length }}</b> 条</span>
+      <span class="filterbar__count">共 <b>{{ data.total }}</b> 条</span>
     </div>
 
-    <el-table :data="filteredItems" v-loading="loading" @row-dblclick="openDetail">
+    <div class="compact-records" v-loading="loading">
+      <article v-for="row in data.items" :key="`${row.kind}-${row.id}-${row.roundNo}-${row.stepNo}`" class="compact-record">
+        <div class="compact-record__line"><b>{{ row.studentName }}</b><span class="result" :class="resultTone(row)">{{ resultLabel(row) }}</span></div>
+        <p>{{ row.className }} · {{ row.typeName }}</p>
+        <div class="compact-record__line"><span>{{ fmtTime(row.actedAt) }}</span><el-button plain @click="openDetail(row)">详情</el-button></div>
+      </article>
+      <EmptyState v-if="!loading && !data.items.length" :title="error ? '列表加载失败' : hasFilters ? '没有符合条件的记录' : '暂无已办记录'">
+        <el-button v-if="error" @click="load">重试</el-button>
+        <el-button v-else-if="hasFilters" @click="resetFilters">清除筛选</el-button>
+      </EmptyState>
+    </div>
+    <el-table class="wide-records" :data="data.items" v-loading="loading" @row-dblclick="openDetail">
       <template #empty>
         <div v-if="error" class="ui-empty">
           <div class="ui-empty__icon"><el-icon><WarningFilled /></el-icon></div>
@@ -25,8 +36,9 @@
           <p class="ui-empty__desc">网络或服务异常，请稍后重试。</p>
           <el-button type="primary" plain @click="load">重新加载</el-button>
         </div>
-        <EmptyState v-else icon="DocumentChecked" title="还没有已办记录"
-                    desc="你审批或核验过的申请会在这里留档，便于追溯。" />
+        <EmptyState v-else-if="!loading" icon="DocumentChecked" :title="hasFilters ? '没有符合条件的记录' : '暂无已办记录'">
+          <el-button v-if="hasFilters" @click="resetFilters">清除筛选</el-button>
+        </EmptyState>
       </template>
 
       <el-table-column label="类型" width="94">
@@ -78,7 +90,10 @@
                    @current-change="onPage" />
 
     <el-drawer v-model="drawer" title="申请详情" size="620px">
-      <el-skeleton v-if="!detail" :rows="8" animated />
+      <EmptyState v-if="detailError" icon="WarningFilled" title="详情加载失败" :desc="detailError">
+        <el-button @click="openDetail(currentRow)">重试</el-button>
+      </EmptyState>
+      <el-skeleton v-else-if="!detail" :rows="8" animated />
       <template v-else>
         <div class="ui-info-grid">
           <div class="ui-kv"><label>单号</label><div class="ui-code">{{ detail.requestNo }}</div></div>
@@ -106,7 +121,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { handledRequests, requestDetail, requestSteps } from '../api/leave'
 import { fmtTime } from '../utils/format'
 import { formatLeaveRange } from '../utils/periodSlots'
@@ -123,21 +138,16 @@ const typeFilter = ref('')
 const classFilter = ref('')
 const dateRange = ref([])
 
-const typeOptions = computed(() => [...new Set(data.items.map((r) => r.typeName).filter(Boolean))])
-const classOptions = computed(() => [...new Set(data.items.map((r) => r.className).filter(Boolean))])
+const typeOptions = ref([])
+const classOptions = ref([])
+const hasFilters = computed(() => !!(typeFilter.value || classFilter.value || dateRange.value?.length))
+let loadSeq = 0
+watch([typeFilter, classFilter, dateRange], () => {
+  data.page = 1
+  load()
+})
 
-/** 纯前端本地筛选：假别、班级、处理日期范围。 */
-const filteredItems = computed(() => data.items.filter((r) => {
-  if (typeFilter.value && r.typeName !== typeFilter.value) return false
-  if (classFilter.value && r.className !== classFilter.value) return false
-  if (dateRange.value?.length === 2) {
-    const day = (r.actedAt || '').slice(0, 10)
-    if (day < dateRange.value[0] || day > dateRange.value[1]) return false
-  }
-  return true
-}))
-
-/** 清空全部本地筛选条件（纯前端过滤，无需重新拉取）。 */
+/** 清空筛选并重新查询。 */
 function resetFilters() {
   typeFilter.value = ''
   classFilter.value = ''
@@ -156,15 +166,23 @@ const resultTone = (row) => {
 }
 
 async function load() {
+  const seq = ++loadSeq
   loading.value = true
   error.value = false
   try {
-    const res = await handledRequests({ page: data.page, pageSize: data.pageSize })
+    const res = await handledRequests({ page: data.page, pageSize: data.pageSize,
+      typeName: typeFilter.value || undefined, className: classFilter.value || undefined,
+      from: dateRange.value?.[0], to: dateRange.value?.[1] })
+    if (seq !== loadSeq) return
     Object.assign(data, res.data)
-  } catch (e) {
-    error.value = true
+    if (res.data?.typeOptions) typeOptions.value = res.data.typeOptions
+    if (res.data?.classOptions) classOptions.value = res.data.classOptions
+    const last = Math.max(1, Math.ceil(data.total / data.pageSize))
+    if (data.page > last) { data.page = last; return load() }
+  } catch {
+    if (seq === loadSeq) { data.items = []; error.value = true }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -177,19 +195,28 @@ const drawer = ref(false)
 const detail = ref(null)
 const steps = ref([])
 const currentRow = ref(null)
+const detailError = ref('')
+let detailSeq = 0
 
 async function openDetail(row) {
+  const seq = ++detailSeq
   currentRow.value = row
   drawer.value = true
   detail.value = null
+  detailError.value = ''
   steps.value = []
   try {
-    const [d, s] = await Promise.all([requestDetail(row.id), requestSteps(row.id)])
+    const d = await requestDetail(row.id)
+    if (seq !== detailSeq) return
     detail.value = d.data
-    steps.value = s.data || []
   } catch (e) {
-    detail.value = null
+    if (seq === detailSeq) detailError.value = e.response?.data?.message || e.message
+    return
   }
+  try {
+    const s = await requestSteps(row.id)
+    if (seq === detailSeq) steps.value = s.data || []
+  } catch { /* 详情仍可查看。 */ }
 }
 
 onMounted(load)
@@ -204,14 +231,14 @@ defineExpose({ reload: load })
 .filter.is-wide { width: 168px; }
 .date-filter { width: 250px; }
 
-.kind { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-600); }
+.kind { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink-600); }
 .kind i { width: 6px; height: 6px; border-radius: 50%; background: var(--brand-500); }
 .kind.is-checkin i { background: var(--success); }
 
-.stu-name { font-size: 13px; font-weight: 600; color: var(--ink-800); line-height: 1.35; }
-.stu-no { font-size: 11.5px; color: var(--ink-400); line-height: 1.35; }
+.stu-name { font-size: 14.5px; font-weight: 600; color: var(--ink-800); line-height: 1.35; }
+.stu-no { font-size: 12.5px; color: var(--ink-400); line-height: 1.35; }
 
-.result { font-size: 12px; font-weight: 500; }
+.result { font-size: 13px; font-weight: 500; }
 .result.is-success { color: var(--success); }
 .result.is-danger { color: var(--danger); }
 .result.is-warning { color: var(--warning); }

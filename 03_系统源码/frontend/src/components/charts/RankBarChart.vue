@@ -17,6 +17,8 @@ const props = defineProps({
   /** 展示前 N 名，其余汇总为“其他”。 */
   topN: { type: Number, default: 10 },
   height: { type: String, default: '300px' },
+  /** 数值单位，随维度变化（人次 / 条 / 天），避免提示框里写死"条"。 */
+  unit: { type: String, default: '条' },
   /** 图表文本替代标签。 */
   ariaLabel: { type: String, default: '' }
 })
@@ -49,7 +51,7 @@ const option = computed(() => {
     tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: (ps) => {
       const p = ps[0]
       const row = rows[p.dataIndex]
-      return `${row.name}：${row.count} 条`
+      return `${row.name}：${row.count} ${props.unit}`
     } },
     grid: { left: 8, right: 24, top: 8, bottom: 8, containLabel: true },
     xAxis: {

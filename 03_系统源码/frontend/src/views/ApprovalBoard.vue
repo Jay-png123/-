@@ -1,8 +1,6 @@
 <template>
   <div class="page-enter">
-    <PageHeader
-      title="审批中心"
-    >
+    <PageHeader title="审批中心">
       <template #actions>
         <div class="segmented" role="tablist" aria-label="审批视图">
           <button
@@ -38,7 +36,7 @@
 </template>
 
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Pending from './Pending.vue'
 import Handled from './Handled.vue'
@@ -51,11 +49,10 @@ const handledRef = ref(null)
 const refreshing = ref(false)
 
 /** 待办 / 已办在同一页面切换；当前视图与地址栏 query 同步，可直接分享/回退链接。 */
-const active = ref(route.query.tab === 'handled' ? 'handled' : 'todo')
+const active = computed(() => route.query.tab === 'handled' ? 'handled' : 'todo')
 
 function switchTab(name) {
   if (active.value === name) return
-  active.value = name
   router.replace({ query: name === 'handled' ? { tab: 'handled' } : {} })
 }
 

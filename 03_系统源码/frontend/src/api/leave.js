@@ -5,8 +5,6 @@ export const listTypes = () => request.get('/types')
 
 export const myRequests = (params) => request.get('/requests/mine', { params })
 export const mySummary = () => request.get('/requests/mine/summary')
-// 个人 vs 班级请假对比（本学期，只聚合不出明细）
-export const myComparison = () => request.get('/requests/mine/comparison')
 export const routePreview = (params) => request.get('/requests/route-preview', { params })
 export const pendingRequests = (params) => request.get('/requests/pending', { params })
 export const handledRequests = (params) => request.get('/requests/handled', { params })

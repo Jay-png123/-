@@ -13,12 +13,15 @@ import { ElMessage } from 'element-plus'
 
 const props = defineProps({
   value: { type: String, default: '' },
-  copyable: { type: Boolean, default: true }
+  copyable: { type: Boolean, default: true },
+  /** 是否完整展示单号（默认省略中间位，只在有专门一列时用全量） */
+  full: { type: Boolean, default: false }
 })
 
 /** 单号前 6 位含 LV+年份，后 6 位是随机尾号，中间省略不丢辨识度。 */
 const display = computed(() => {
   const v = String(props.value || '')
+  if (props.full) return v || '—'
   return v.length > 16 ? `${v.slice(0, 6)}…${v.slice(-6)}` : (v || '—')
 })
 
@@ -45,8 +48,10 @@ async function copy() {
   font-family: var(--font-num);
 }
 .req-no.is-plain { cursor: default; }
-.req-no .ui-code { font-size: 12px; color: var(--ink-500); }
+.req-no .ui-code { font-size: 13px; color: var(--ink-500); }
 .req-no:hover .ui-code { color: var(--brand-600); }
-.copy { font-size: 12px; color: var(--ink-300); }
+.copy { font-size: 13px; color: var(--ink-300); }
 .req-no:hover .copy { color: var(--brand-500); }
+/* 完整单号在窄列里要能截断，不能把表格撑破 */
+.req-no .ui-code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
