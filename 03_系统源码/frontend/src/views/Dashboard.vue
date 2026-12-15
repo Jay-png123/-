@@ -376,7 +376,7 @@ const roleEntries = computed(() => {
   }
   if (isAdmin.value) {
     entries.push({ label: '管理后台', icon: 'Setting', to: '/admin',
-      desc: '待归档、账号与授权、假别、审批规则、统计与审计日志' })
+      desc: '待归档、账号与授权、假别、审批规则与审计日志' })
   }
   if (isCounselor.value) {
     entries.push({ label: '销假核验', icon: 'CircleCheck', to: '/check-in-pending',

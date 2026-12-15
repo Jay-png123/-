@@ -3,8 +3,10 @@ package com.leave.approval.controller;
 import com.leave.approval.common.Result;
 import com.leave.approval.security.UserContext;
 import com.leave.approval.service.AdminService;
+import com.leave.approval.service.LeaveService;
 import com.leave.approval.service.OrgAdminService;
 import com.leave.approval.service.StatsService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpHeaders;
@@ -31,13 +33,19 @@ public class AdminController {
     private final AdminService adminService;
     private final OrgAdminService orgAdminService;
     private final StatsService statsService;
+    private final LeaveService leaveService;
     private final UserContext userContext;
 
+    /** 自动归档保留天数：与 {@code ArchiveJob} 同源配置，页面据此说明"多少天后自动归档"。 */
+    @Value("${leave.archive.auto-days:30}")
+    private int autoArchiveDays;
+
     public AdminController(AdminService adminService, OrgAdminService orgAdminService,
-                           StatsService statsService, UserContext userContext) {
+                           StatsService statsService, LeaveService leaveService, UserContext userContext) {
         this.adminService = adminService;
         this.orgAdminService = orgAdminService;
         this.statsService = statsService;
+        this.leaveService = leaveService;
         this.userContext = userContext;
     }
 
@@ -46,7 +54,10 @@ public class AdminController {
     @GetMapping("/archivable")
     public Result<Map<String, Object>> archivable(@RequestParam(required = false) Integer page,
                                                   @RequestParam(required = false) Integer pageSize) {
-        return Result.ok(adminService.listArchivable(userContext.current(), page, pageSize));
+        Map<String, Object> data = adminService.listArchivable(userContext.current(), page, pageSize);
+        // 归档以系统自动为主：页面要能说明保留期，管理员才知道"不用一条条点"
+        data.put("autoArchiveDays", autoArchiveDays);
+        return Result.ok(data);
     }
 
     /** 已归档列表：归档不等于删除，授权人员仍可只读查询。 */
@@ -54,6 +65,18 @@ public class AdminController {
     public Result<Map<String, Object>> archived(@RequestParam(required = false) Integer page,
                                                 @RequestParam(required = false) Integer pageSize) {
         return Result.ok(adminService.listArchived(userContext.current(), page, pageSize));
+    }
+
+    /**
+     * 立即归档全部终态单据（管理员兜底入口）。
+     *
+     * <p>常规归档由 {@code ArchiveJob} 按保留期自动完成；本接口只用于"等不及定时任务"
+     * 或批量补录历史数据，一次最多 500 条，返回实际归档条数。
+     */
+    @PostMapping("/archive-all")
+    public Result<Map<String, Object>> archiveAll() {
+        int archived = leaveService.archiveAllTerminal(userContext.current(), 500);
+        return Result.ok(Map.of("archived", archived));
     }
 
     @GetMapping("/audit-logs")

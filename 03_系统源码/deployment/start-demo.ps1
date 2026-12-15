@@ -216,7 +216,7 @@ Write-Host @'
   查寝人员 dorm1（A 区 10/11 栋）/ dorm2（B 区 12/13 栋）
   考勤人员 attendance1（信息工程学院）/ attendance2（外国语学院）
   学院管理 manager1 / manager2（按授权学院看统计与导出）
-  管理员   admin1（归档、账号与授权、假别、规则、统计导出、审计）
+  管理员   admin1（归档、账号与授权、假别、规则、审计）
 '@ -ForegroundColor Gray
 
 if ($Seed -eq 'mass') {

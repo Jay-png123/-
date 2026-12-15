@@ -7,14 +7,16 @@
       <el-select v-model="classFilter" placeholder="全部班级" clearable class="filter is-wide">
         <el-option v-for="c in classOptions" :key="c" :label="c" :value="c" />
       </el-select>
-      <!-- 日期筛的是"请假落在哪几天"，不是提交时间；标签写明口径，避免误读 -->
-      <el-tooltip placement="top" content="按请假的起止日期过滤，不是提交时间">
-        <span class="filter-label is-tip">请假日期</span>
-      </el-tooltip>
-      <el-date-picker v-model="dateRange" type="daterange" value-format="YYYY-MM-DD"
-                      range-separator="至" start-placeholder="不限" end-placeholder="不限"
-                      class="date-filter" />
-      <el-button v-if="typeFilter || classFilter || dateRange?.length" link @click="resetFilters">
+      <!--
+        日期维度用"最近一周 / 最近一个月"这类相对区间，而不是让老师自己拖日历：
+        待办是每天都要刷的清单，绝大多数时候只关心"这两天/这周的"，拖两次日历反而更慢。
+      -->
+      <el-radio-group v-model="dateScope" size="default" class="date-scope" aria-label="按请假日期快速筛选">
+        <el-radio-button value="ALL">全部</el-radio-button>
+        <el-radio-button value="WEEK">最近一周</el-radio-button>
+        <el-radio-button value="MONTH">最近一个月</el-radio-button>
+      </el-radio-group>
+      <el-button v-if="typeFilter || classFilter || dateScope !== 'ALL'" link @click="resetFilters">
         <el-icon><RefreshLeft /></el-icon>清除筛选
       </el-button>
       <div class="filterbar__spacer" />
@@ -219,7 +221,7 @@
             <span v-else-if="selectedAction === 'RETURN'">
               退回补充：学生修改后可重新提交；{{ returnTarget > 0 ? `重提后从第 ${returnTarget} 级继续审批` : '重提后从第 1 级重新审批' }}。
             </span>
-            <span v-else>通过本级：转入下一级审批人；本级已是末级时，申请状态变为已批准。</span>
+            <span v-else>通过本级：{{ isLastStep ? lastStepHint : '转入下一级审批人。' }}</span>
           </p>
         </el-form>
       </footer>
@@ -258,22 +260,34 @@ const loading = ref(false)
 const error = ref(false)
 const typeFilter = ref('')
 const classFilter = ref('')
-const dateRange = ref([])
-const hasFilters = computed(() => !!(typeFilter.value || classFilter.value || dateRange.value?.length))
+/** 相对时间范围：ALL 全部 / WEEK 最近一周 / MONTH 最近一个月（按请假日期是否与区间相交判断）。 */
+const dateScope = ref('ALL')
+const hasFilters = computed(() => !!(typeFilter.value || classFilter.value || dateScope.value !== 'ALL'))
 const page = ref(1)
 const pageSize = ref(15)
 
 const typeOptions = computed(() => [...new Set(list.value.map((r) => r.typeName).filter(Boolean))])
 const classOptions = computed(() => [...new Set(list.value.map((r) => r.className).filter(Boolean))])
 
-/** 纯前端本地筛选：假别、班级、请假日期范围；后端待办一次性返回，无需改接口。 */
+/** 相对区间右端为今天，左端回退 6 天（含今天共 7 天）或 29 天（含今天共 30 天）。 */
+function scopeWindow(scope) {
+  if (scope === 'ALL') return null
+  const end = new Date()
+  const start = new Date()
+  start.setDate(start.getDate() - (scope === 'WEEK' ? 6 : 29))
+  const key = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  return [key(start), key(end)]
+}
+
+/** 纯前端本地筛选：假别、班级、请假日期区间；后端待办一次性返回，无需改接口。 */
 const filteredList = computed(() => list.value.filter((r) => {
   if (typeFilter.value && r.typeName !== typeFilter.value) return false
   if (classFilter.value && r.className !== classFilter.value) return false
-  if (dateRange.value?.length === 2) {
+  const win = scopeWindow(dateScope.value)
+  if (win) {
     const start = r.startTime?.slice(0, 10) || r.leaveDate
     const end = r.endTime?.slice(0, 10) || start
-    if (!start || end < dateRange.value[0] || start > dateRange.value[1]) return false
+    if (!start || end < win[0] || start > win[1]) return false
   }
   return true
 }))
@@ -281,7 +295,7 @@ const filteredList = computed(() => list.value.filter((r) => {
 function resetFilters() {
   typeFilter.value = ''
   classFilter.value = ''
-  dateRange.value = []
+  dateScope.value = 'ALL'
   page.value = 1
 }
 
@@ -295,7 +309,7 @@ function onPage(p) {
   page.value = p
 }
 
-watch([typeFilter, classFilter, dateRange], () => { page.value = 1 })
+watch([typeFilter, classFilter, dateScope], () => { page.value = 1 })
 
 const steps = ref([])
 const attachments = ref([])
@@ -337,6 +351,18 @@ const returnTargets = computed(() =>
       (s.action === 'APPROVE' || s.action === 'AUTO_PASS') &&
       Number(s.stepNo) < currentIndex.value
   )
+)
+
+/** 本级是否是末级：由本轮节点数与当前层级决定，不靠"最后一条待办"猜。 */
+const isLastStep = computed(() =>
+  currentRoundSteps.value.length > 0 && currentIndex.value >= currentRoundSteps.value.length
+)
+
+/** 末级通过后的真实状态：超过 42 天转教务处线下办理（REFERRED），否则已批准。 */
+const lastStepHint = computed(() =>
+  Number(detail.value?.durationDays || 0) > 42
+    ? '本级已是末级且请假超过 6 周：通过后状态变为“转教务处办理”，转线下办理，系统内没有下一步。'
+    : '本级已是末级时，申请状态变为已批准。'
 )
 
 function slotText(row) { return formatLeaveRange(row) }
@@ -510,7 +536,8 @@ async function onApprove() {
 
 .filter { width: 140px; }
 .filter.is-wide { width: 168px; }
-.date-filter { width: 250px; }
+/* 相对时间：三档分段按钮，比日历更省一眼的认知成本 */
+.date-scope :deep(.el-radio-button__inner) { padding: 9px 14px; font-size: 13.5px; }
 
 .applicant-cell { display: flex; align-items: center; gap: 10px; }
 .mini-avatar { background: var(--brand-50); color: var(--brand-600); font-size: 13px; font-weight: 600; flex: none; }
@@ -653,3 +680,4 @@ async function onApprove() {
   .similar-item { flex-wrap: wrap; }
 }
 </style>
+

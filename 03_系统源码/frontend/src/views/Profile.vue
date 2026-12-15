@@ -71,6 +71,30 @@
         </EmptyState>
       </section>
 
+      <!-- 学生：本学期本人 vs 同班（只给三项指标与班均，不给他人明细与名次） -->
+      <section v-if="isStudent" class="panel">
+        <header class="panel__head">
+          <div>
+            <div class="panel__title">本学期：我 vs 同班</div>
+            <div class="panel__desc">{{ compareDesc }}</div>
+          </div>
+        </header>
+        <div v-if="compare" class="cmp-table">
+          <div class="cmp-head">
+            <span>指标</span><span>本人</span><span>同班均值</span><span>相对位置</span>
+          </div>
+          <div v-for="row in compareRows" :key="row.key" class="cmp-line">
+            <span class="cmp-name">{{ row.label }}</span>
+            <span class="cmp-me">{{ row.me }}<em>{{ row.unit }}</em></span>
+            <span>{{ row.avg == null ? '—' : row.avg + row.unit }}</span>
+            <span :class="['cmp-pos', row.pos ? `is-${row.pos}` : '']">{{ row.posText }}</span>
+          </div>
+        </div>
+        <p v-else-if="compareError" class="cmp-note">同班比较加载失败，稍后再试。</p>
+        <p v-else class="cmp-note">正在汇总本学期数据…</p>
+        <p class="cmp-privacy">只展示你的三项指标与同班均值，不含其他同学的任何记录、姓名或名次；同班有效样本少于 5 人时不做比较。</p>
+      </section>
+
       <!-- 教职工：职责范围 + 课程 -->
       <section v-if="!isStudent" class="panel">
         <header class="panel__head">
@@ -150,7 +174,7 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getProfile, changePassword } from '../api/profile'
-import { myRequests, mySummary } from '../api/leave'
+import { myRequests, mySummary, myComparison } from '../api/leave'
 import { useUserStore } from '../store/user'
 import PageHeader from '../components/PageHeader.vue'
 import StatusTag from '../components/StatusTag.vue'
@@ -182,7 +206,7 @@ const idValue = computed(() => {
 const hasScope = computed(() =>
   !!(info.value.classes?.length || info.value.colleges?.length || info.value.buildings?.length))
 
-const SCOPE_ROLE_CODES = ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE', 'ADMIN']
+const SCOPE_ROLE_CODES = ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE']
 const canScopeBoard = computed(() =>
   SCOPE_ROLE_CODES.some((r) => roles.value.includes(r))
   && (info.value.classes?.length || info.value.colleges?.length))
@@ -226,6 +250,31 @@ const facts = computed(() => {
 const stats = reactive({ pending: 0, approved: 0, completed: 0 })
 const recent = ref([])
 
+/** 本学期岗位对照：接口只回本人三项 + 同班均值 + 相对位置。 */
+const compare = ref(null)
+const compareError = ref(false)
+
+const POS_TEXT = { above: '高于班均', near: '接近班均', below: '低于班均' }
+const compareRows = computed(() => {
+  const c = compare.value
+  if (!c) return []
+  const me = c.me || {}
+  const avg = c.avg || {}
+  const pos = c.position || {}
+  return [
+    { key: 'count', label: '请假次数', unit: ' 次', me: me.count ?? 0, avg: avg.count },
+    { key: 'days', label: '累计天数', unit: ' 天', me: me.days ?? 0, avg: avg.days },
+    { key: 'periods', label: '涉及节数', unit: ' 节', me: me.periods ?? 0, avg: avg.periods }
+  ].map((r) => ({ ...r, pos: pos[r.key] || null, posText: POS_TEXT[pos[r.key]] || '—' }))
+})
+
+const compareDesc = computed(() => {
+  const c = compare.value
+  if (!c) return '统计本学期已批准的请假，与同班均值比较相对位置。'
+  if (!c.comparable) return `${c.note || '样本不足'}（本学期 ${c.termStart} 起）`
+  return `${c.note}（本学期 ${c.termStart} 起，均值保留一位小数）`
+})
+
 function slotText(row) { return formatLeaveRange(row) }
 
 async function load() {
@@ -243,6 +292,11 @@ async function load() {
       recent.value = list.slice(0, 4)
     } catch (e) {
       // 统计失败不影响资料展示
+    }
+    try {
+      compare.value = (await myComparison()).data
+    } catch (e) {
+      compareError.value = true
     }
   }
 }
@@ -327,6 +381,22 @@ onMounted(() => {
 .scope-row { display: flex; align-items: flex-start; gap: 12px; padding: 5px 0; }
 .scope-label { width: 42px; flex: none; font-size: 13.5px; color: var(--ink-500); line-height: 24px; }
 .scope-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+/* 本学期 vs 同班：四列固定宽度，数字右对齐便于纵向比对 */
+.cmp-table { border: 1px solid var(--line-light); border-radius: var(--radius-sm); overflow: hidden; }
+.cmp-head, .cmp-line { display: grid; grid-template-columns: 1.2fr 1fr 1fr 1fr; align-items: center; gap: 8px; padding: 10px 14px; font-variant-numeric: tabular-nums; }
+.cmp-head { background: var(--bg-subtle); font-size: 13px; color: var(--ink-500); }
+.cmp-line { border-top: 1px solid var(--line-light); font-size: 14px; }
+.cmp-name { color: var(--ink-700); }
+.cmp-me { font-weight: 600; color: var(--ink-900); }
+.cmp-me em { font-style: normal; font-weight: 400; font-size: 12px; color: var(--ink-500); }
+.cmp-pos { font-size: 13px; color: var(--ink-500); }
+.cmp-pos.is-above { color: var(--warning, #b7791f); }
+.cmp-pos.is-below { color: var(--success, #2f7d5b); }
+.cmp-note { color: var(--ink-500); font-size: 13.5px; }
+.cmp-privacy { margin: 12px 0 0; color: var(--ink-500); font-size: 12.5px; line-height: 1.7; }
+@media (max-width: 640px) {
+  .cmp-head, .cmp-line { grid-template-columns: 1.1fr .9fr .9fr 1.1fr; gap: 4px; padding: 9px 10px; font-size: 13px; }
+}
 
 @media (max-width: 640px) {
   .identity { gap: 12px; }

@@ -18,16 +18,6 @@
           <div class="brand-mark"><AppLogo /></div>
           <h1 class="brand-name">高校请假系统</h1>
           <p class="brand-sub">学生请假 · 分级审批 · 销假核验</p>
-
-          <ul class="feature-list">
-            <li v-for="f in features" :key="f.title">
-              <span class="feature-icon"><el-icon><component :is="f.icon" /></el-icon></span>
-              <span class="feature-body">
-                <b>{{ f.title }}</b>
-                <span>{{ f.desc }}</span>
-              </span>
-            </li>
-          </ul>
         </div>
         <!-- 装饰：巨大的水印标识，撑住左栏的体量感 -->
         <div class="brand-watermark" aria-hidden="true"><AppLogo /></div>
@@ -99,13 +89,6 @@ const router = useRouter()
 const store = useUserStore()
 const form = reactive({ username: '', password: '' })
 const loading = ref(false)
-
-/** 品牌栏的三条能力点：写系统真实具备的功能，不写标语。 */
-const features = [
-  { icon: 'Checked', title: '分级审批', desc: '辅导员、学院领导、院长逐级签批，审批链与字段可见性均可按规则配置' },
-  { icon: 'Clock', title: '销假核验', desc: '离校、返校、销假全流程留痕，逾期未确认自动提醒并升级' },
-  { icon: 'Tickets', title: '职责下钻', desc: '按学院、专业、班级逐层查看在册、在假与待审名单' }
-]
 
 /** 演示账号：只在开发环境显示；生产构建不打包管理员账号与默认口令。 */
 const demo = import.meta.env.DEV
@@ -204,6 +187,7 @@ async function onLogin() {
   color: #fff;
 }
 
+/* 登录页只保留品牌标识与系统名：介绍性文案会抢走注意力，登录本身只需要"在哪登录"。 */
 .brand-inner { position: relative; z-index: 1; }
 
 .brand-mark {
@@ -233,33 +217,6 @@ async function onLogin() {
   color: rgba(255, 255, 255, .62);
   letter-spacing: .02em;
 }
-
-/* 能力点：左栏的留白由内容消化，不靠色块分割 */
-.feature-list {
-  list-style: none;
-  margin: 34px 0 0;
-  padding: 26px 0 0;
-  border-top: 1px solid rgba(255, 255, 255, .14);
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.feature-list li { display: flex; gap: 13px; align-items: flex-start; }
-.feature-icon {
-  width: 32px;
-  height: 32px;
-  flex: none;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: rgba(255, 255, 255, .10);
-  color: #f0a184;
-  font-size: 16px;
-}
-.feature-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
-.feature-body b { font-size: 15px; font-weight: 650; color: #fff; }
-.feature-body span { font-size: 13.5px; line-height: 1.65; color: rgba(255, 255, 255, .58); }
 
 /* 装饰水印：撑住左栏的体量，不参与阅读 */
 .brand-watermark {
@@ -348,8 +305,6 @@ async function onLogin() {
   .brand-mark { width: 46px; height: 46px; margin-bottom: 16px; border-radius: 13px; }
   .brand-mark :deep(.app-logo) { width: 24px; height: 24px; }
   .brand-name { font-size: 23px; }
-  .feature-list { margin-top: 22px; padding-top: 18px; gap: 12px; }
-  .feature-body span { font-size: 12.5px; }
   .form-pane { padding: 30px 26px 32px; }
   .chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

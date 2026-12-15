@@ -8,9 +8,18 @@
       <!-- 待归档 -->
       <el-tab-pane label="待归档" name="archivable">
         <section class="panel">
+          <!-- 归档是"到点收卷"的系统动作：写清自动规则，管理员不必一条条点 -->
+          <p class="archive-note">
+            终态申请（已销假 / 已驳回 / 转教务处线下办理）由系统在满
+            <b>{{ archivable.autoArchiveDays || 30 }}</b> 天后自动归档，归档后可只读查询。
+            下面的列表只是"还没到归档时间"的单据，通常无需人工处理。
+          </p>
           <div class="filterbar">
             <span class="filterbar__count">待归档 <b>{{ archivable.total }}</b> 条</span>
             <div class="filterbar__spacer" />
+            <el-button v-if="archivable.total > 0" :loading="archivingAll" @click="onArchiveAll">
+              立即归档全部
+            </el-button>
             <el-button :loading="loading" @click="loadArchivable">
               <el-icon><Refresh /></el-icon>刷新
             </el-button>
@@ -20,7 +29,8 @@
               <EmptyState v-if="archivableError" icon="WarningFilled" title="加载失败" desc="网络或服务异常，请点击重试">
                 <el-button type="primary" plain @click="loadArchivable">重新加载</el-button>
               </EmptyState>
-              <EmptyState v-else icon="FolderOpened" title="暂无待归档申请" desc="已结束且销假完成的申请会在这里等待归档。" />
+              <EmptyState v-else icon="FolderOpened" title="暂无待归档申请"
+                          desc="终态单据会在保留期满后自动归档，这里通常不会堆积。" />
             </template>
             <el-table-column prop="requestNo" label="单号" width="200" show-overflow-tooltip />
             <el-table-column prop="studentName" label="学生" width="100" />
@@ -32,9 +42,12 @@
             <el-table-column label="时长" width="80">
               <template #default="{ row }">{{ formatDays(row) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="100" align="right">
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }"><StatusTag :status="row.status" size="small" /></template>
+            </el-table-column>
+            <el-table-column label="操作" width="90" align="right">
               <template #default="{ row }">
-                <el-button link type="primary" @click="onArchive(row)">归档</el-button>
+                <el-button link type="primary" @click="onArchive(row)">提前归档</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -150,56 +163,8 @@
         </section>
       </el-tab-pane>
 
-      <!-- 统计 -->
-      <el-tab-pane label="统计" name="stats">
-        <div class="stack">
-          <div class="filterbar filterbar--plain">
-            <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
-                            start-placeholder="开始日期" end-placeholder="结束日期" style="width:260px" />
-            <el-button :loading="loading" type="primary" plain @click="loadStats">统计</el-button>
-            <el-button :loading="loading" :disabled="!appliedStats || statsDirty" @click="onExport">导出 CSV</el-button>
-          </div>
-
-          <template v-if="stats">
-            <MetricStrip :items="statMetrics" :columns="3" />
-
-            <div class="stat-grid">
-              <section class="panel">
-                <header class="panel__head panel__head--plain">
-                  <div class="panel__title">按状态</div>
-                </header>
-                <el-table :data="stats.byStatus" size="small">
-                  <el-table-column label="状态">
-                    <template #default="{ row }">{{ statusName(row.name) }}</template>
-                  </el-table-column>
-                  <el-table-column prop="count" label="数量" width="80" align="right" />
-                </el-table>
-              </section>
-              <section class="panel">
-                <header class="panel__head panel__head--plain">
-                  <div class="panel__title">按假别</div>
-                </header>
-                <el-table :data="stats.byType" size="small">
-                  <el-table-column prop="name" label="假别" />
-                  <el-table-column prop="count" label="数量" width="80" align="right" />
-                </el-table>
-              </section>
-              <section class="panel">
-                <header class="panel__head panel__head--plain">
-                  <div class="panel__title">按班级</div>
-                </header>
-                <el-table :data="stats.byClass" size="small">
-                  <el-table-column prop="name" label="班级" />
-                  <el-table-column prop="count" label="数量" width="80" align="right" />
-                </el-table>
-              </section>
-            </div>
-          </template>
-          <div v-else class="panel">
-            <EmptyState icon="DataAnalysis" title="还没有统计数据" desc="选择日期区间后点击「统计」生成汇总。" />
-          </div>
-        </div>
-      </el-tab-pane>
+      <!-- 统计与导出已从管理端移除：账号/组织维护不能顺带导出全校请假数据，
+           统计与导出只对学院管理岗位（Manager）开放，见需求 §5 权限矩阵。 -->
 
       <!-- 审计日志 -->
       <el-tab-pane label="审计日志" name="audit">
@@ -304,53 +269,40 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
-  listArchivable, listAuditLogs, listAuditActions,
+  listArchivable, listAuditLogs, listAuditActions, archiveAllRequests,
   listUsers, setUserEnabled, changeUserRole, changeUserScope, listOrg,
-  listLeaveTypes, setLeaveTypeEnabled, listApprovalRules, updateApprovalRule,
-  getStats, fetchExport
+  listLeaveTypes, setLeaveTypeEnabled, listApprovalRules, updateApprovalRule
 } from '../api/admin'
 import { archiveRequest } from '../api/leave'
 import { ROLE_LABELS, fmtTime, roleLabel } from '../utils/format'
-import { requestStatusLabel } from '../utils/leaveStatus'
-import { saveBlob } from '../utils/download'
 import { formatLeaveRange } from '../utils/periodSlots'
 import { formatDays } from '../utils/leaveDays'
 import EmptyState from '../components/EmptyState.vue'
-import MetricStrip from '../components/MetricStrip.vue'
+import StatusTag from '../components/StatusTag.vue'
 
 const tab = ref('archivable')
 const loading = ref(false)
 const action = ref('')
 const actions = ref([])
 const userKeyword = ref('')
-const range = ref([])
 
 function slotText(row) { return formatLeaveRange(row) }
 
-/** 统计页按状态分组返回原始状态码，展示统一走状态字典，避免页面出现 ON_LEAVE 之类的英文码。 */
-const statusName = (code) => requestStatusLabel(code)
-
-const archivable = reactive({ items: [], page: 1, pageSize: 10, total: 0 })
+const archivable = reactive({ items: [], page: 1, pageSize: 10, total: 0, autoArchiveDays: 30 })
 const archivableError = ref(false)
+/** 批量归档进行中：避免重复点，也便于回显"归档了 N 条"。 */
+const archivingAll = ref(false)
 const logs = reactive({ items: [], page: 1, pageSize: 15, total: 0 })
 const users = reactive({ items: [], page: 1, pageSize: 10, total: 0 })
 const types = ref([])
 const rules = ref([])
-const stats = ref(null)
 const classes = ref([])
 const colleges = ref([])
 const buildings = ref([])
-
-/** 统计页指标条：三项汇总，替代原来三张并排小卡。 */
-const statMetrics = computed(() => [
-  { key: 'total', label: '申请总数', value: stats.value?.total ?? 0, tone: 'brand', hint: '所选区间内提交的申请' },
-  { key: 'days', label: '累计请假天数', value: stats.value?.totalDays ?? 0, unit: '天', tone: 'violet', hint: '按落库天数汇总' },
-  { key: 'types', label: '涉及假别', value: stats.value?.byType?.length ?? 0, unit: '种', tone: 'success', hint: '按假别去重统计' }
-])
 
 // 角色选项直接取自 ROLE_LABELS：数据库里 TEACHER/DORM 也是正式角色，
 // 之前手写 6 项会导致管理员无法指派教师/查寝人员，已有账号也会因选项缺失显示为空。
@@ -463,38 +415,17 @@ async function loadRules() {
   } finally { loading.value = false }
 }
 
-const appliedStats = ref(null)
-const statsDirty = computed(() => !!appliedStats.value && (appliedStats.value.from !== range.value?.[0] || appliedStats.value.to !== range.value?.[1]))
-
-async function loadStats() {
-  loading.value = true
-  appliedStats.value = null
-  try {
-    const params = {}
-    if (range.value?.length === 2) {
-      params.from = range.value[0]
-      params.to = range.value[1]
-    }
-    const res = await getStats(params)
-    stats.value = res.data
-    appliedStats.value = params
-  } catch {
-    stats.value = null
-  } finally { loading.value = false }
-}
-
 function onTabChange(name) {
   if (name === 'archivable') loadArchivable()
   if (name === 'users') loadUsers()
   if (name === 'types') loadTypes()
   if (name === 'rules') loadRules()
-  if (name === 'stats') loadStats()
   if (name === 'audit') loadLogs()
 }
 
 async function onArchive(row) {
   try {
-    await ElMessageBox.confirm(`确认归档申请 ${row.requestNo}？归档后只读保留。`, '归档确认', { type: 'warning' })
+    await ElMessageBox.confirm(`确认提前归档申请 ${row.requestNo}？归档后只读保留。`, '归档确认', { type: 'warning' })
   } catch (e) {
     return // 用户取消
   }
@@ -502,6 +433,31 @@ async function onArchive(row) {
   ElMessage.success('已归档')
   loadArchivable()
   window.dispatchEvent(new Event('badge:refresh'))
+}
+
+/** 批量归档兜底：把当前待归档列表一次清空，省掉逐条点击。 */
+async function onArchiveAll() {
+  try {
+    await ElMessageBox.confirm(
+      `将 ${archivable.total} 条终态申请全部归档？归档后只读保留，可随时在「已归档」中查询。`,
+      '批量归档确认',
+      { type: 'warning', confirmButtonText: '全部归档', cancelButtonText: '取消' }
+    )
+  } catch (e) {
+    return
+  }
+  archivingAll.value = true
+  try {
+    const res = await archiveAllRequests()
+    ElMessage.success(`已归档 ${res.data?.archived ?? 0} 条`)
+    archivable.page = 1
+    loadArchivable()
+    window.dispatchEvent(new Event('badge:refresh'))
+  } catch (e) {
+    ElMessage.error('批量归档失败，请重试')
+  } finally {
+    archivingAll.value = false
+  }
 }
 
 async function onEnabledChange(row, value) {
@@ -588,17 +544,6 @@ async function saveRule() {
   } finally { loading.value = false }
 }
 
-async function onExport() {
-  if (loading.value || statsDirty.value || !appliedStats.value) return
-  const query = appliedStats.value
-  loading.value = true
-  try {
-    const blob = await fetchExport(query)
-    saveBlob(blob, `请假统计_${query.from || '全部'}_${query.to || '全部'}.csv`)
-  } catch { /* 请求层已提示失败。 */ }
-  finally { loading.value = false }
-}
-
 onMounted(() => {
   // 待归档是默认 tab 的主数据，独立优先加载；组织/审计动作失败只影响弹窗与筛选，不阻塞主列表。
   loadArchivable()
@@ -640,6 +585,18 @@ async function loadActionsSafe() {
 @media (max-width: 1100px) {
   .stat-grid { grid-template-columns: 1fr; }
 }
+
+/* 归档说明：把"系统自动收卷"讲在列表上方，避免管理员把待归档当待办 */
+.archive-note {
+  margin: 0;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink-500);
+}
+.archive-note b { color: var(--ink-800); }
 
 /* 窄屏：页签与表格都可能超出可视宽度，必须给出可滑动的容器和文字提示，
    否则“统计/审计日志”页签和“归档”操作列会像消失一样。 */

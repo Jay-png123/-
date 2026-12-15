@@ -92,10 +92,13 @@ public interface LeaveRequestMapper extends BaseMapper<LeaveRequest> {
     /**
      * 班级本学期逐生请假聚合（次数/总天数/总节数），供"个人 vs 班级对比"。
      *
-     * <p>口径：只统计有效请假（排除 REVOKED/REJECTED），以当前版本为准，
-     * 起始时间落在学期起点之后。没请过假的同学不在此结果里，
-     * 分母口径（班级学生总数）由服务层用 sys_user 统计补齐。
+     * <p>口径：只统计<b>已批准的请假</b>（APPROVED / ON_LEAVE / COMPLETED），以当前版本为准，
+     * 起始时间落在学期起点之后。没请过假的同学不在此结果里。
      * 本查询只输出聚合值，不含任何单据明细或原因——对比功能天然不需要。
+     *
+     * <p>为什么不用"排除 REVOKED/REJECTED"的宽口径：待审（PENDING）、被退回（RETURNED）、
+     * 转教务处线下办理（REFERRED）都不是"本学期已发生的请假"，若算进均值，
+     * 页面写"已批准"却把还在审批中的单子算进去，学生看到的天数会被未定案的单据抬高。
      */
     @Select("SELECT r.student_id AS studentId, COUNT(*) AS cnt, " +
             "COALESCE(SUM(v.duration_days), 0) AS totalDays, " +
@@ -104,7 +107,7 @@ public interface LeaveRequestMapper extends BaseMapper<LeaveRequest> {
             "JOIN leave_request_revision v ON v.request_id = r.id " +
             "  AND v.revision_no = r.current_revision_no " +
             "WHERE v.class_id_snapshot = #{classId} " +
-            "AND r.status NOT IN ('REVOKED', 'REJECTED') " +
+            "AND r.status IN ('APPROVED', 'ON_LEAVE', 'COMPLETED') " +
             "AND v.start_time >= #{from} " +
             "GROUP BY r.student_id")
     List<Map<String, Object>> selectClassTermAggregates(@Param("classId") Long classId,

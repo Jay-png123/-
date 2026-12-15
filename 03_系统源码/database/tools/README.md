@@ -37,7 +37,7 @@ mysql -uroot -p leave_approval_scale < scale_data.sql
 | 教师课程 `GET /api/duty/teacher/schedule` | 109 ms | 2000 门课 |
 | 管理端账号 `GET /api/admin/users` | 155 ms | 18,400 账号 |
 | 管理端审计 `GET /api/admin/audit-logs` | 30 ms | 40,000 条 |
-| 管理端统计 `GET /api/admin/stats` | 251 ms（优化前 3.4 s） | 20,000 条申请 |
+| 学院统计 `GET /api/admin/stats`（仅 MANAGER；ADMIN 已退出统计） | 251 ms（优化前 3.4 s） | 20,000 条申请 |
 
 ## 3. 这一轮修掉的两个问题
 

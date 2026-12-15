@@ -425,10 +425,24 @@ class LeaveServiceTest {
     }
 
     @Test
-    @DisplayName("R-13 末级判定：超过 42 天走完转休学")
+    @DisplayName("R-13 末级判定：超过 42 天走完转教务处线下办理")
     void refersWhenChainFinishedOverLimit() {
         stubRules();
         assertEquals("REFERRED", service.nextStatusAfterApprove(43.0, 2L, false));
+    }
+
+    @Test
+    @DisplayName("R-13b 42 天是服务层硬约束：规则表删掉转介规则后，43 天仍不得批成已批准")
+    void refersOverLimitEvenWithoutReferralRule() {
+        // 只留四级 APPROVAL，故意去掉 SUSPENSION_REFERRAL —— 模拟管理员误删/停用规则
+        when(ruleMapper.selectList(any())).thenReturn(List.of(
+                rule(1L, 0, 1, 3, 1, 2L, "APPROVAL"),
+                rule(2L, 3, 0, 7, 1, 3L, "APPROVAL"),
+                rule(3L, 7, 0, 14, 1, 4L, "APPROVAL"),
+                rule(4L, 14, 0, 42, 1, 5L, "APPROVAL")));
+        assertEquals("REFERRED", service.nextStatusAfterApprove(43.0, 2L, false));
+        // 边界：正好 42 天仍正常通过
+        assertEquals("APPROVED", service.nextStatusAfterApprove(42.0, 2L, false));
     }
     // ---------------- 退回后重新提交 ----------------
 
@@ -1280,39 +1294,67 @@ class LeaveServiceTest {
     }
 
     @Test
-    @DisplayName("TC-01 我的值与班级均值计算正确（含没请过假的同学计入分母）")
-    void comparisonComputesAverages() {
-        // 班级 4 人：我(1L) 请 2 次共 4 天 4 节；同学甲 1 次 2 天；乙 3 次 6 天；丙 0 次（不在聚合行）
+    @DisplayName("TC-01 同班均值只统计除本人以外有有效请假的同学（≥5 人）")
+    void comparisonComputesAveragesOverPeers() {
+        // 我(1L) 2 次 4 天 4 节；5 位同学各 1 次 2 天 2 节
         when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
-                .thenReturn(List.of(aggRow(1L, 2, 4, 4), aggRow(5L, 1, 2, 2), aggRow(6L, 3, 6, 6)));
-        stubClassSize(4L);
+                .thenReturn(List.of(aggRow(1L, 2, 4, 4), aggRow(5L, 1, 2, 2), aggRow(6L, 1, 2, 2),
+                        aggRow(7L, 1, 2, 2), aggRow(8L, 1, 2, 2), aggRow(9L, 1, 2, 2)));
 
         Map<String, Object> result = service.myComparison(login(1L));
 
-        assertEquals(4, result.get("studentCount"));
+        assertEquals(5, result.get("peerCount"));
+        assertEquals(true, result.get("comparable"));
         assertEquals(2L, meOf(result).get("count"));
         assertEquals(4L, meOf(result).get("days"));
-        assertEquals(1.5, avgOf(result).get("count"));   // 6 次 / 4 人
-        assertEquals(3.0, avgOf(result).get("days"));    // 12 天 / 4 人
-        assertEquals(3.0, avgOf(result).get("periods")); // 12 节 / 4 人
+        // 5 位同学合计 5 次 / 10 天 / 10 节，均值不把自己算进去
+        assertEquals(1.0, avgOf(result).get("count"));
+        assertEquals(2.0, avgOf(result).get("days"));
+        assertEquals(2.0, avgOf(result).get("periods"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> pos = (Map<String, Object>) result.get("position");
+        assertEquals("above", pos.get("count"));
+        assertEquals("above", pos.get("days"));
+        // 隐私口径：不再返回"高于我的占比"这类可反推分布的数据
+        assertFalse(result.containsKey("moreCountPct"));
+        assertFalse(result.containsKey("moreDaysPct"));
     }
 
     @Test
-    @DisplayName("TC-02 高于我的同学占比按严格大于计算，0 请假同学计入分母")
-    void comparisonComputesMorePct() {
-        // 我 2 次最多，但丙 0 次与丁 0 次（不在行里）：严格 > 2 的有 0 人 → 0%
+    @DisplayName("TC-02 同班有效样本少于 5 人时不出均值，返回样本不足")
+    void comparisonHidesAverageWhenSampleTooSmall() {
         when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
-                .thenReturn(List.of(aggRow(1L, 2, 4, 4), aggRow(5L, 1, 2, 2)));
-        stubClassSize(4L);
-        Map<String, Object> result = service.myComparison(login(1L));
-        assertEquals(0, result.get("moreCountPct"));
+                .thenReturn(List.of(aggRow(1L, 2, 4, 4), aggRow(5L, 1, 2, 2), aggRow(6L, 3, 6, 6)));
 
-        // 改成我 1 次、同学 3 次：严格 > 1 的有 1 人 / 4 人 = 25%
+        Map<String, Object> result = service.myComparison(login(1L));
+
+        assertEquals(2, result.get("peerCount"));
+        assertEquals(false, result.get("comparable"));
+        assertNull(result.get("avg"));
+        assertNull(result.get("position"));
+        assertTrue(String.valueOf(result.get("note")).contains("样本不足"));
+    }
+
+    @Test
+    @DisplayName("TC-02b 相对位置按容忍度判定：差 0.3 次算接近，差 2 次算低于")
+    void comparisonUsesToleranceForRelativePosition() {
+        // 我 2 次；5 位同学各 2 次 2 天 → 完全接近
         when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
-                .thenReturn(List.of(aggRow(1L, 1, 2, 2), aggRow(5L, 3, 6, 6)));
+                .thenReturn(List.of(aggRow(1L, 2, 2, 2), aggRow(5L, 2, 2, 2), aggRow(6L, 2, 2, 2),
+                        aggRow(7L, 2, 2, 2), aggRow(8L, 2, 2, 2), aggRow(9L, 2, 2, 2)));
+        Map<String, Object> result = service.myComparison(login(1L));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> pos = (Map<String, Object>) result.get("position");
+        assertEquals("near", pos.get("count"));
+
+        // 同学各 5 次 → 我 2 次低于班均 5 次（差值超过 1 个单位与 20%）
+        when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
+                .thenReturn(List.of(aggRow(1L, 2, 2, 2), aggRow(5L, 5, 5, 5), aggRow(6L, 5, 5, 5),
+                        aggRow(7L, 5, 5, 5), aggRow(8L, 5, 5, 5), aggRow(9L, 5, 5, 5)));
         result = service.myComparison(login(1L));
-        assertEquals(25, result.get("moreCountPct"));
-        assertEquals(25, result.get("moreDaysPct"));
+        @SuppressWarnings("unchecked")
+        Map<String, Object> pos2 = (Map<String, Object>) result.get("position");
+        assertEquals("below", pos2.get("count"));
     }
 
     @Test
@@ -1336,17 +1378,17 @@ class LeaveServiceTest {
     }
 
     @Test
-    @DisplayName("TC-04 班级无人请假时均值与占比均为 0")
+    @DisplayName("TC-04 班级无人请假时不出均值，提示样本不足")
     void comparisonHandlesEmptyClass() {
         when(requestMapper.selectClassTermAggregates(anyLong(), any(LocalDate.class)))
                 .thenReturn(List.of());
-        stubClassSize(3L);
 
         Map<String, Object> result = service.myComparison(login(1L));
 
         assertEquals(0L, meOf(result).get("count"));
-        assertEquals(0.0, avgOf(result).get("count"));
-        assertEquals(0, result.get("moreCountPct"));
+        assertEquals(0, result.get("peerCount"));
+        assertEquals(false, result.get("comparable"));
+        assertNull(result.get("avg"));
         assertEquals(false, result.get("hasRecord"));
     }
 }

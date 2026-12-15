@@ -70,21 +70,20 @@ public class StatsService {
         if (me == null || (me.getEnabled() != null && me.getEnabled() == 0)) {
             throw new BusinessException(401, "账号不可用或登录已过期");
         }
-        if (scopeService.hasRole(me.getId(), "ADMIN")) {
-            return null;
+        if (scopeService.hasRole(me.getId(), "MANAGER")) {
+            List<Long> colleges = new ArrayList<>(scopeService.collegeIds(me.getId()));
+            if (colleges.isEmpty()) {
+                auditService.denied(me, "STATS_ACCESS", "STATS", null,
+                        "学院管理账号未配置学院范围", null);
+                throw new BusinessException(403, "学院管理账号未配置学院范围");
+            }
+            return colleges;
         }
-        if (!scopeService.hasRole(me.getId(), "MANAGER")) {
-            auditService.denied(me, "STATS_ACCESS", "STATS", null,
-                    "非管理员/学院管理账号访问统计被拒绝", null);
-            throw new BusinessException(403, "仅管理员或学院管理人员可访问统计");
-        }
-        List<Long> colleges = new ArrayList<>(scopeService.collegeIds(me.getId()));
-        if (colleges.isEmpty()) {
-            auditService.denied(me, "STATS_ACCESS", "STATS", null,
-                    "学院管理账号未配置学院范围", null);
-            throw new BusinessException(403, "学院管理账号未配置学院范围");
-        }
-        return colleges;
+        // 管理员退出统计与导出：账号/角色/组织维护属于系统运维，不能用它顺手带走全校请假数据。
+        // 需要运维数字时另设只返回聚合计数、不含个人标识的接口。
+        auditService.denied(me, "STATS_ACCESS", "STATS", null,
+                "非学院管理账号访问统计被拒绝", null);
+        throw new BusinessException(403, "统计与导出仅对学院管理岗位开放");
     }
 
     private List<Long> statsScope(LoginUser login, Long collegeId) {
@@ -148,7 +147,51 @@ public class StatsService {
                 : List.of());
         data.put("trend", statsMapper.countByDay(start, end, collegeIds, classId, majorId, leaveTypeName, statusCode));
         data.put("kpi", buildKpi(collegeIds, classId, majorId, leaveTypeName, statusCode, start, end, total));
+        // 与上一等长周期对比：同一套筛选条件只平移时间窗口，回答"这周比上周多还是少"，
+        // 而不是只有孤零零的一个绝对数字。
+        data.put("compare", buildCompare(from, to, collegeIds, classId, majorId, leaveTypeName, statusCode,
+                total, totalDays));
         return data;
+    }
+
+    /**
+     * 环比：取与 [from, to] 等长、紧邻其前的窗口，用同一套筛选再算一次人次/天数。
+     *
+     * <p>只算两个可比的标量（人次、天数），不做同比/显著性检验——数据量级下那些指标
+     * 既不稳定也不好解释；页面需要的只是"比上期多了还是少了"。
+     */
+    private Map<String, Object> buildCompare(String from, String to, List<Long> collegeIds, Long classId,
+                                             Long majorId, String leaveTypeName, String statusCode,
+                                             int total, double totalDays) {
+        if (from == null || from.isBlank() || to == null || to.isBlank()) {
+            return null;
+        }
+        LocalDate startDate;
+        LocalDate endDate;
+        try {
+            startDate = parseDate(from);
+            endDate = parseDate(to);
+        } catch (BusinessException e) {
+            return null;
+        }
+        long days = java.time.temporal.ChronoUnit.DAYS.between(startDate, endDate);
+        if (days < 0) {
+            return null;
+        }
+        LocalDate prevTo = startDate.minusDays(1);
+        LocalDate prevFrom = prevTo.minusDays(days);
+        Map<String, Object> prev = statsMapper.summary(prevFrom.atStartOfDay(), prevTo.plusDays(1).atStartOfDay(),
+                collegeIds, classId, majorId, leaveTypeName, statusCode);
+        int prevTotal = prev == null ? 0 : ((Number) prev.getOrDefault("total", 0)).intValue();
+        double prevDays = prev == null ? 0 : ((Number) prev.getOrDefault("totalDays", 0)).doubleValue();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("from", prevFrom.format(DATE));
+        out.put("to", prevTo.format(DATE));
+        out.put("total", prevTotal);
+        out.put("totalDays", prevDays);
+        out.put("totalDiff", total - prevTotal);
+        out.put("daysDiff", Math.round((totalDays - prevDays) * 10) / 10.0);
+        return out;
     }
 
     /**

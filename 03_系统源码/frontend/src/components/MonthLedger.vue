@@ -8,11 +8,28 @@
                 style="width:180px" @change="load">
         <template #prefix><el-icon><Search /></el-icon></template>
       </el-input>
+      <!--
+        快捷查人：考勤最常问的是"某个学生这个月怎么样"，不该逼老师先点进学院→专业→班级。
+        这里按姓名/学号直接搜到人，选中即打开该生的月度明细抽屉。
+      -->
+      <el-autocomplete v-if="canDrill" v-model="personQuery" :fetch-suggestions="searchPerson"
+                       placeholder="直接查学生：姓名 / 学号" clearable style="width:220px"
+                       value-key="value" popper-class="person-popper" @select="onPickPerson">
+        <template #prefix><el-icon><Search /></el-icon></template>
+        <template #default="{ item }">
+          <div class="person-hit">
+            <span class="person-hit__name">{{ item.row.name }}</span>
+            <span class="person-hit__meta">{{ item.row.studentNo }} · {{ item.row.className || '—' }}</span>
+          </div>
+        </template>
+      </el-autocomplete>
       <span class="filterbar__spacer" />
-      <el-tooltip content="有效请假按开始日期归属月份；待审单独计数。导出包含本层全部记录，不受姓名搜索影响。" placement="top">
-        <span class="ledger-bar__note" tabindex="0">统计口径</span>
-      </el-tooltip>
-      <el-button :loading="exporting" :disabled="loading || loadError" @click="onExport">导出本层全部</el-button>
+      <template v-if="canAnalyze">
+        <el-tooltip content="有效请假按开始日期归属月份；待审单独计数。导出包含本层全部记录，不受姓名搜索影响。" placement="top">
+          <span class="ledger-bar__note" tabindex="0">统计口径</span>
+        </el-tooltip>
+        <el-button :loading="exporting" :disabled="loading || loadError" @click="onExport">导出本层全部</el-button>
+      </template>
     </div>
 
     <!-- 面包屑：四级下钻的当前位置，替代原来的左侧树 -->
@@ -45,8 +62,10 @@
       <span class="fact"><b>{{ summary.pending ?? 0 }}</b> 件待审</span>
       <span class="fact-sep" />
       <span class="fact">单次最长 <b>{{ fmtDay(maxDays) }}</b> 天</span>
-      <span class="fact-sep" />
-      <span class="fact">人均 <b>{{ fmtDay(summary.avgDays) }}</b> 天</span>
+      <template v-if="canAnalyze">
+        <span class="fact-sep" />
+        <span class="fact">人均 <b>{{ fmtDay(summary.avgDays) }}</b> 天</span>
+      </template>
     </div>
 
     <section class="panel">
@@ -93,12 +112,12 @@
         <el-table-column prop="days" label="请假天数" width="100" align="right" sortable>
           <template #default="{ row }">{{ fmtDay(row.days) }}</template>
         </el-table-column>
-        <el-table-column prop="leaveRate" label="请假率" width="96" align="right" sortable>
+        <el-table-column v-if="canAnalyze" prop="leaveRate" label="请假率" width="96" align="right" sortable>
           <template #default="{ row }">
             <span class="rate" :class="rateClass(row.leaveRate)">{{ pct(row.leaveRate) }}</span>
           </template>
         </el-table-column>
-        <el-table-column prop="avgDays" label="人均天数" width="100" align="right" sortable>
+        <el-table-column v-if="canAnalyze" prop="avgDays" label="人均天数" width="100" align="right" sortable>
           <template #default="{ row }">{{ fmtDay(row.avgDays) }}</template>
         </el-table-column>
         <el-table-column label="当前在假" width="96" align="right">
@@ -152,7 +171,7 @@
             <el-tag size="small" :type="stateType(row.state)">{{ stateLabel(row.state) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="关注" min-width="180">
+        <el-table-column v-if="canAnalyze" label="关注" min-width="180">
           <template #default="{ row }">
             <template v-if="row.signals?.length">
               <el-tooltip v-for="s in row.signals" :key="s.code" :content="s.reason" placement="top">
@@ -175,8 +194,10 @@
           <div class="stu-who">
             <div class="stu-name">
               {{ detail.student.name }}
-              <el-tag v-if="detail.attention === 'HIGH'" size="small" type="danger">建议核实</el-tag>
-              <el-tag v-else-if="detail.attention === 'WATCH'" size="small" type="warning">需要留意</el-tag>
+              <template v-if="canAnalyze">
+                <el-tag v-if="detail.attention === 'HIGH'" size="small" type="danger">建议核实</el-tag>
+                <el-tag v-else-if="detail.attention === 'WATCH'" size="small" type="warning">需要留意</el-tag>
+              </template>
             </div>
             <div class="stu-meta">{{ detail.student.studentNo }} · {{ detail.student.className }}</div>
           </div>
@@ -193,8 +214,12 @@
             <div class="stu-stat"><b>{{ fmtDay(detail.summary.maxDays) }}</b><span>单次最长</span></div>
           </div>
 
+          <p v-if="!canAnalyze" class="stu-scope-note">
+            本岗位职责为考勤核实，这里只提供本月请假状态与时间；同班比较、关注提示与批量导出需另行授权。
+          </p>
+
           <!-- 班内位置：老师判断"是不是明显偏多"的参照系，给出名次而不是抽象的百分位 -->
-          <section class="stu-block">
+          <section v-if="canAnalyze && detail.baseline" class="stu-block">
             <div class="stu-block__title">
               与同班比较
               <span class="stu-block__hint">
@@ -217,7 +242,7 @@
             </div>
           </section>
 
-          <section v-if="detail.signals?.length" class="stu-block">
+          <section v-if="canAnalyze && detail.signals?.length" class="stu-block">
             <div class="stu-block__title">关注信号<span class="stu-block__hint">命中行为模式类信号才会判为建议核实</span></div>
             <ul class="sig-list">
               <li v-for="s in detail.signals" :key="s.code">
@@ -269,7 +294,7 @@
  */
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { scopeMonth, scopeMonthStudent, fetchMonthExport } from '../api/scope'
+import { scopeMonth, scopeMonthStudent, scopeStudents, fetchMonthExport } from '../api/scope'
 import { saveBlob } from '../utils/download'
 import { formatLeaveRange } from '../utils/periodSlots'
 import MetricStrip from './MetricStrip.vue'
@@ -281,6 +306,7 @@ const collegeId = ref(null)
 const majorId = ref(null)
 const classId = ref(null)
 const keyword = ref('')
+const personQuery = ref('')
 
 const loading = ref(false)
 const exporting = ref(false)
@@ -314,12 +340,21 @@ const panelDesc = computed(() => {
   return canDrill.value ? `${base} · 点行继续下钻` : base
 })
 
-const kpis = computed(() => [
-  { key: 'students', label: '在册学生', value: summary.value.studentCount ?? 0, unit: '人', tone: 'brand', hint: '当前范围内' },
-  { key: 'times', label: '请假人次', value: summary.value.times ?? 0, unit: '人次', tone: 'brand', hint: '有效请假' },
-  { key: 'days', label: '请假天数', value: fmtDay(summary.value.days), unit: '天', tone: 'violet', hint: '半天按 0.5 计' },
-  { key: 'rate', label: '请假率', value: pct(summary.value.leaveRate), tone: 'warning', hint: '人次 ÷ 在册学生' }
-])
+const kpis = computed(() => {
+  const items = [
+    { key: 'students', label: '在册学生', value: summary.value.studentCount ?? 0, unit: '人', tone: 'brand', hint: '当前范围内' },
+    { key: 'times', label: '请假人次', value: summary.value.times ?? 0, unit: '人次', tone: 'brand', hint: '有效请假' },
+    { key: 'days', label: '请假天数', value: fmtDay(summary.value.days), unit: '天', tone: 'violet', hint: '半天按 0.5 计' }
+  ]
+  // 请假率是比率型研判指标，考勤岗只保留计数与时间
+  if (canAnalyze.value) {
+    items.push({ key: 'rate', label: '请假率', value: pct(summary.value.leaveRate), tone: 'warning', hint: '人次 ÷ 在册学生' })
+  }
+  return items
+})
+
+/** 后端按月台下发的 analysisVisible 决定是否给分析口径（同班均值/名次/关注信号）与导出。 */
+const canAnalyze = computed(() => data.value.analysisVisible !== false)
 
 /** 班内位置：条宽按"本人 vs 班均"的相对比例，名次比百分位更好懂。 */
 const compareRows = computed(() => {
@@ -450,6 +485,32 @@ function jumpTo(target) {
   load()
 }
 
+/** 快捷查人：接职责名册接口按姓名/学号检索，取前 8 条做候选（选中后直接看月度明细）。 */
+async function searchPerson(query, cb) {
+  const q = (query || '').trim()
+  if (q.length < 2) {
+    cb([])
+    return
+  }
+  try {
+    const res = await scopeStudents({ keyword: q, date: new Date().toISOString().slice(0, 10) })
+    const rows = res.data?.students || []
+    cb(rows.slice(0, 8).map((r) => ({
+      value: `${r.name}（${r.studentNo || ''}）`,
+      studentId: r.studentId,
+      row: r
+    })))
+  } catch (e) {
+    cb([])
+  }
+}
+
+function onPickPerson(item) {
+  if (!item?.studentId) return
+  personQuery.value = ''
+  openStudent({ studentId: item.studentId })
+}
+
 async function openStudent(row) {
   drawer.value = true
   detail.value = null
@@ -491,6 +552,11 @@ onMounted(load)
 
 .ledger-bar { padding: 0; gap: 10px; }
 .ledger-bar__note { font-size: 12.5px; color: var(--ink-400); }
+
+/* 快捷查人下拉：一行里给姓名 + 学号/班级，避免同名认错人 */
+.person-hit { display: flex; flex-direction: column; line-height: 1.35; }
+.person-hit__name { font-size: 13.5px; color: var(--ink-800); }
+.person-hit__meta { font-size: 12px; color: var(--ink-400); }
 
 /* 面包屑：位置感比"左侧树"更强，也不占宽度 */
 .crumb { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px; }
@@ -566,6 +632,7 @@ onMounted(load)
 
 .stu-block { border-top: 1px solid var(--line-light); padding-top: 14px; }
 .stu-block__title { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 600; color: var(--ink-800); margin-bottom: 10px; }
+.stu-scope-note { margin: 14px 0 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--bg-subtle); color: var(--ink-500); font-size: 13px; line-height: 1.7; }
 .stu-block__hint { font-size: 12.5px; font-weight: 400; color: var(--ink-400); }
 
 .cmp-row { display: grid; grid-template-columns: 66px 1fr 62px; align-items: center; gap: 10px; padding: 5px 0; }

@@ -56,10 +56,16 @@ public class LeaveRequestController {
         return Result.ok(leaveService.mySummary(userContext.current()));
     }
 
-    /** 旧学生端链接明确拒绝访问；教师通过职责台账查看。 */
+    /**
+     * 个人 vs 同班（本学期）：需求 §1.5(2) 的学生自查入口。
+     *
+     * <p>只返回本人三项、同班均值与相对位置；同班有效样本不足 5 人时不出均值。
+     * 曾经这里直接 403 说"仅供教职工履职查看"，但需求从未撤销这条，
+     * 接口不能只靠注释停用——要么按需求实现，要么正式改需求。
+     */
     @GetMapping("/mine/comparison")
-    public Result<Map<String, Object>> retiredComparison() {
-        throw new BusinessException(403, "请假对比仅供授权教职工履职查看");
+    public Result<Map<String, Object>> comparison() {
+        return Result.ok(leaveService.myComparison(userContext.current()));
     }
 
     /** 我的申请（有界分页，支持按状态、假别服务端筛选）。 */

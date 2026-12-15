@@ -28,6 +28,8 @@
         </el-input>
         <el-date-picker v-model="date" type="date" value-format="YYYY-MM-DD"
                         placeholder="选择日期" style="width:150px" @change="reload" />
+        <!-- 默认只看有请假的房间：查寝是"找人"，把几十间空房铺开反而找不到 -->
+        <el-switch v-model="showQuietRooms" active-text="显示无请假房间" style="--el-switch-on-color: var(--brand-500)" />
         <el-button @click="resetFilters"><el-icon><RefreshLeft /></el-icon>重置</el-button>
         <div class="filterbar__spacer" />
         <span class="filterbar__count"><b>{{ displayRooms.length }}</b> 个房间</span>
@@ -64,46 +66,64 @@
             desc="试着放宽区域、楼栋、楼层或房间筛选。"
           />
 
-          <article v-for="room in displayRooms" :key="room.roomId" class="room">
-            <header class="room__head">
-              <div class="room__name">
-                <span class="room__no">{{ room.building }} {{ room.roomNo }}</span>
-                <span class="room__loc">{{ room.area }} · {{ room.floorNo }} 层</span>
-              </div>
-              <span class="room__status" :class="room.onLeaveCount > 0 ? 'is-warning' : 'is-success'">
-                {{ room.onLeaveCount > 0 ? room.onLeaveCount + ' 人请假' : '本室无请假记录' }}
-              </span>
-            </header>
+          <!--
+            一栋楼几十间房平铺下来要滚三四屏，查寝真正关心的是"哪一层有人请假"。
+            因此按楼层折叠：层头给出该层房间数/住宿人数/请假人数，展开才看具体房间。
+          -->
+          <el-collapse v-if="!loading && floorGroups.length" v-model="openFloors" class="floors">
+            <el-collapse-item v-for="g in floorGroups" :key="g.key" :name="g.key">
+              <template #title>
+                <div class="floor-head">
+                  <span class="floor-name">{{ g.title }}</span>
+                  <span class="floor-meta">{{ g.rooms.length }} 间 · {{ g.occupants }} 人</span>
+                  <span class="floor-status" :class="g.onLeave ? 'is-warning' : 'is-success'">
+                    {{ g.onLeave ? g.onLeave + ' 人请假' : '无人请假' }}
+                  </span>
+                </div>
+              </template>
 
-            <div class="rows">
-              <div
-                v-for="o in room.occupants"
-                :key="o.studentNo"
-                class="row-item occupant"
-                :class="o.onLeave ? 'is-warning' : ''"
-              >
-                <div class="row-item__main">
-                  <div class="row-item__title">
-                    {{ o.studentName }}
-                    <span class="occ-no">{{ o.studentNo }}</span>
+              <article v-for="room in g.rooms" :key="room.roomId" class="room">
+                <header class="room__head">
+                  <div class="room__name">
+                    <span class="room__no">{{ room.building }} {{ room.roomNo }}</span>
+                    <span class="room__loc">{{ room.area }} · {{ room.floorNo }} 层</span>
                   </div>
-                  <div class="row-item__meta">
-                    <span>{{ o.className }}</span>
-                    <template v-if="o.onLeave">
-                      <span class="sep">·</span>
-                      <span>{{ o.typeName }}</span>
-                      <span class="sep">·</span>
-                      <span>{{ slotText(o) }}</span>
-                    </template>
+                  <span class="room__status" :class="room.onLeaveCount > 0 ? 'is-warning' : 'is-success'">
+                    {{ room.onLeaveCount > 0 ? room.onLeaveCount + ' 人请假' : '本室无请假记录' }}
+                  </span>
+                </header>
+
+                <div class="rows">
+                  <div
+                    v-for="o in room.occupants"
+                    :key="o.studentNo"
+                    class="row-item occupant"
+                    :class="o.onLeave ? 'is-warning' : ''"
+                  >
+                    <div class="row-item__main">
+                      <div class="row-item__title">
+                        {{ o.studentName }}
+                        <span class="occ-no">{{ o.studentNo }}</span>
+                      </div>
+                      <div class="row-item__meta">
+                        <span>{{ o.className }}</span>
+                        <template v-if="o.onLeave">
+                          <span class="sep">·</span>
+                          <span>{{ o.typeName }}</span>
+                          <span class="sep">·</span>
+                          <span>{{ slotText(o) }}</span>
+                        </template>
+                      </div>
+                    </div>
+                    <!-- 查寝看的是“人在不在寝”：无请假记录按在寝显示，但注明是推算口径 -->
+                    <span class="occ-status" :class="o.onLeave ? 'is-warning' : 'is-success'">
+                      {{ o.onLeave ? '请假' : '在寝' }}
+                    </span>
                   </div>
                 </div>
-                <!-- 查寝看的是“人在不在寝”：无请假记录按在寝显示，但注明是推算口径 -->
-                <span class="occ-status" :class="o.onLeave ? 'is-warning' : 'is-success'">
-                  {{ o.onLeave ? '请假' : '在寝' }}
-                </span>
-              </div>
-            </div>
-          </article>
+              </article>
+            </el-collapse-item>
+          </el-collapse>
         </div>
       </section>
     </div>
@@ -111,7 +131,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import MetricStrip from '../components/MetricStrip.vue'
 import EmptyState from '../components/EmptyState.vue'
@@ -127,6 +147,8 @@ const building = ref('')
 const floorNo = ref(null)
 const roomNo = ref('')
 const keyword = ref('')
+/** 默认隐藏无请假房间：名单一下缩短到"真正要去核实的床位"。 */
+const showQuietRooms = ref(false)
 /** 后端返回的级联树：区域 → 楼栋 → 楼层 → 房间。 */
 const tree = ref([])
 const roomItems = ref([])
@@ -167,10 +189,46 @@ const occupants = computed(() => roomItems.value.reduce((n, r) => n + (r.occupan
  * 之前按房号 + 关键字筛选无匹配时，101 仍会以“无请假记录 / 0 人”的空房间留在页面上，
  * 看起来像“这间房没人请假”，实际是“没有任何符合条件的住宿学生”。
  */
-const displayRooms = computed(() => roomItems.value.filter((r) => (r.occupants?.length || 0) > 0))
+const displayRooms = computed(() => roomItems.value
+  .filter((r) => (r.occupants?.length || 0) > 0)
+  // 默认只保留"有人请假"的房间：查寝要的是待核实的床位，不是整栋楼的花名册
+  .filter((r) => showQuietRooms.value || (r.onLeaveCount || 0) > 0))
+
+/**
+ * 按「楼栋 + 楼层」分组：楼层是查寝的实际行动单元（一层一层查）。
+ * 分组只做展示，不改变接口返回范围；展开状态由 openFloors 控制。
+ */
+const floorGroups = computed(() => {
+  const map = new Map()
+  for (const room of displayRooms.value) {
+    const key = `${room.building}#${room.floorNo}`
+    if (!map.has(key)) {
+      map.set(key, {
+        key,
+        title: `${room.building} · ${room.floorNo} 层`,
+        rooms: [],
+        occupants: 0,
+        onLeave: 0
+      })
+    }
+    const g = map.get(key)
+    g.rooms.push(room)
+    g.occupants += room.occupants?.length || 0
+    g.onLeave += room.onLeaveCount || 0
+  }
+  return [...map.values()]
+})
+
+/** 展开的楼层：默认全展开（列表已按"有请假"收窄，展开也不会长）。 */
+const openFloors = ref([])
+function syncOpenFloors() {
+  openFloors.value = floorGroups.value.map((g) => g.key)
+}
+// 切换"显示无请假房间"或改日期后，楼层分组会变，展开状态跟着重建
+watch([floorGroups, showQuietRooms], () => syncOpenFloors())
 
 const metrics = computed(() => [
-  { key: 'rooms', label: '房间数', value: displayRooms.value.length, tone: 'brand' },
+  { key: 'rooms', label: '房间数', value: roomItems.value.filter((r) => (r.occupants?.length || 0) > 0).length, tone: 'brand' },
   { key: 'onLeave', label: '当天请假', value: onLeaveCount.value, unit: '人', tone: 'warning' },
   { key: 'occupants', label: '在册住宿', value: occupants.value, unit: '人', tone: 'success' }
 ])
@@ -200,6 +258,8 @@ async function load() {
     if (seq !== loadSeq) return
     roomItems.value = res.data?.rooms || []
     onLeaveCount.value = res.data?.onLeaveCount || 0
+    // 拉完数据再展开：默认展开有请假的楼层，老师打开页面就能直接看到要看的人
+    syncOpenFloors()
   } catch (e) {
     if (seq !== loadSeq) return
     error.value = true
@@ -235,6 +295,7 @@ function resetFilters() {
   floorNo.value = null
   roomNo.value = ''
   keyword.value = ''
+  showQuietRooms.value = false
   reload()
 }
 
@@ -257,6 +318,23 @@ onMounted(() => {
 /* 房间：一个分组标题 + 若干行，不再每间房套一张卡片 */
 .room { border-top: 1px solid var(--line); }
 .room:first-child { border-top: none; }
+
+/* 楼层折叠：层头是"查寝的行动单元"，一行里给齐房间数、人数与请假数 */
+.floors { border-top: 1px solid var(--line); }
+.floors :deep(.el-collapse-item__header) { padding: 0 20px; height: 46px; font-size: 13.5px; }
+.floors :deep(.el-collapse-item__content) { padding: 0; }
+.floor-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.floor-name { font-weight: 650; color: var(--ink-900); }
+.floor-meta { font-size: 12.5px; color: var(--ink-500); }
+.floor-status {
+  margin-left: auto;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 2px 9px;
+  border-radius: 999px;
+}
+.floor-status.is-warning { color: var(--warning-700, #b25e09); background: var(--warning-50, #fff7e6); }
+.floor-status.is-success { color: var(--success-700, #1b7f4d); background: var(--success-50, #eefaf2); }
 
 .room__head {
   display: flex;

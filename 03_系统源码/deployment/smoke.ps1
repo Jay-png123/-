@@ -138,7 +138,9 @@ if ($StartServer) {
 
 try {
     Write-Host "`n== 1. 登录与身份 ==" -ForegroundColor Cyan
-    $st = Login '2024001001'
+    # 学号取自演示库（mass seed 为 2024000001..2024001000）；该生在本脚本使用的时间窗口内
+    # 没有其它有效申请，避免"时间重叠"把提交用例判成失败。
+    $st = Login '2024000002'
     $te = Login 'teacher1'
     $ad = Login 'admin1'
     Check '学生/辅导员/管理员均可登录' ($st -and $te -and $ad) 'token 为空'
@@ -198,7 +200,7 @@ try {
     $other = Api 'POST' '/api/requests' (Json ([ordered]@{
         leaveTypeId = 2; startTime = "$(D(80))T09:00:00"; endTime = "$(D(81))T18:10:00"
         offCampus = 'NO'; reason = '越权续假'; parentId = $id3
-    })) (Login '2024001002')
+    })) (Login '2024000009')
     Check '他人申请不能作为续假父单（403）' ($other.code -eq 403) "$($other.code) $($other.message)"
 
     Write-Host "`n== 4. 逐级审批 ==" -ForegroundColor Cyan

@@ -5,6 +5,8 @@ export const listTypes = () => request.get('/types')
 
 export const myRequests = (params) => request.get('/requests/mine', { params })
 export const mySummary = () => request.get('/requests/mine/summary')
+/** 本学期本人 vs 同班（只返回三项指标、班均与相对位置，不含他人明细）。 */
+export const myComparison = () => request.get('/requests/mine/comparison')
 export const routePreview = (params) => request.get('/requests/route-preview', { params })
 export const pendingRequests = (params) => request.get('/requests/pending', { params })
 export const handledRequests = (params) => request.get('/requests/handled', { params })

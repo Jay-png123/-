@@ -94,6 +94,20 @@ public class LeaveService {
     /** 每组（本人/同班）最多返回的相似条数。 */
     private static final int SIMILAR_TOP_N = 5;
 
+    /** 学生"本人 vs 同班"对比：同班有效样本不足该人数时不出均值（需求 §1.5(2)）。 */
+    private static final int MIN_COMPARE_PEERS = 5;
+
+    /**
+     * 线上审批的最长请假区间：超过 42 天（6 周）的单据走完四级审批后必须转教务处线下办理。
+     *
+     * <p>这条约束写在服务层而不是只依赖 approval_rule 的 SUSPENSION_REFERRAL 配置，
+     * 否则管理员误改/停用规则后，超长假单会被直接批成 APPROVED，线上流程与制度脱节。
+     */
+    private static final int MAX_ONLINE_LEAVE_DAYS = 42;
+
+    /** 可归档的终态：已销假、已驳回、已转教务处线下办理。归档只改状态，不动业务数据。 */
+    private static final List<String> ARCHIVABLE_STATUSES = List.of("COMPLETED", "REJECTED", "REFERRED");
+
     private final LeaveRequestMapper requestMapper;
     private final LeaveRequestRevisionMapper revisionMapper;
     private final ApprovalStepMapper stepMapper;
@@ -206,6 +220,10 @@ public class LeaveService {
             // 归属校验：只能对本人已批准的申请发起续假，防止把他人的申请挂成本人的父单
             if (!parent.getStudentId().equals(me.getId())) {
                 throw new BusinessException(403, "只能对本人申请发起续假");
+            }
+            if ("REFERRED".equals(parent.getStatus())) {
+                // 转教务处线下办理后，续假也必须线下走，系统内不再生成新单，避免线上/线下两条期限打架
+                throw new BusinessException(409, "该申请已转教务处线下办理，续假请线下申请");
             }
             if (!List.of("APPROVED", "ON_LEAVE").contains(parent.getStatus())) {
                 throw new BusinessException(409, "仅已批准的申请可发起续假");
@@ -389,14 +407,16 @@ public class LeaveService {
     }
 
     /**
-     * 个人 vs 班级请假对比（本学期）：次数、总天数、总节数三项，与班级均值和相对位置比较。
+     * 个人 vs 班级请假对比（本学期）：次数、总天数、总节数三项，与同班均值比相对位置。
      *
-     * <p>隐私口径（设计要点）：<b>只聚合、不出明细</b>——返回值里只有班级均值、
-     * 班级人数与"严格高于我的同学占比"，没有任何单个同学的记录，
-     * 学生无法从接口反推出"谁请了什么假"。
-     *
-     * <p>统计口径：有效请假（排除 REVOKED/REJECTED），当前版本起始时间在学期起点之后；
-     * 没请过假的同学按 0 计入分母（班级人数取 sys_user 在册学生）。
+     * <p>需求 §1.5(2) 要求学生在个人中心看到"本人本学期情况 + 班级均值 + 相对位置"，
+     * 隐私口径是<b>只聚合、不给明细</b>：
+     * <ul>
+     *   <li>均值只统计"除本人以外、本学期已批准过请假"的同学；</li>
+     *   <li>同班有效样本少于 {@value #MIN_COMPARE_PEERS} 人时不出均值，返回"样本不足"；</li>
+     *   <li>只返回本人三项、班级均值与"高于 / 接近 / 低于"的相对位置，
+     *       不返回名次、占比、他人姓名或任何单据明细，无法反推"谁请了什么假"。</li>
+     * </ul>
      */
     public Map<String, Object> myComparison(LoginUser login) {
         SysUser me = requireCurrentUser(login);
@@ -408,66 +428,77 @@ public class LeaveService {
         List<Map<String, Object>> rows =
                 requestMapper.selectClassTermAggregates(me.getClassId(), termStart);
         long myCnt = 0, myDays = 0, myPeriods = 0;
-        long sumCnt = 0, sumDays = 0, sumPeriods = 0;
+        long peerCnt = 0, peerDays = 0, peerPeriods = 0;
+        int peerCount = 0;
         boolean found = false;
         for (Map<String, Object> row : rows) {
-            long cnt = ((Number) row.get("cnt")).longValue();
-            long days = ((Number) row.get("totalDays")).longValue();
-            long periods = ((Number) row.get("totalPeriods")).longValue();
-            sumCnt += cnt;
-            sumDays += days;
-            sumPeriods += periods;
             if (me.getId().equals(((Number) row.get("studentId")).longValue())) {
-                myCnt = cnt;
-                myDays = days;
-                myPeriods = periods;
+                myCnt = ((Number) row.get("cnt")).longValue();
+                myDays = ((Number) row.get("totalDays")).longValue();
+                myPeriods = ((Number) row.get("totalPeriods")).longValue();
                 found = true;
-            }
-        }
-        int studentCount = (int) requestMapper.countClassStudents(me.getClassId(), now());
-        // "严格高于我"的占比：分母用班级在册学生数（含没请过假的），说明"我处在班级什么位置"
-        long moreCnt = 0, moreDays = 0, morePeriods = 0;
-        for (Map<String, Object> row : rows) {
-            if (me.getId().equals(((Number) row.get("studentId")).longValue())) {
                 continue;
             }
-            if (((Number) row.get("cnt")).longValue() > myCnt) {
-                moreCnt++;
-            }
-            if (((Number) row.get("totalDays")).longValue() > myDays) {
-                moreDays++;
-            }
-            if (((Number) row.get("totalPeriods")).longValue() > myPeriods) {
-                morePeriods++;
-            }
+            peerCnt += ((Number) row.get("cnt")).longValue();
+            peerDays += ((Number) row.get("totalDays")).longValue();
+            peerPeriods += ((Number) row.get("totalPeriods")).longValue();
+            peerCount++;
         }
+        boolean comparable = peerCount >= MIN_COMPARE_PEERS;
         Map<String, Object> meMap = new LinkedHashMap<>();
         meMap.put("count", myCnt);
         meMap.put("days", myDays);
         meMap.put("periods", myPeriods);
-        Map<String, Object> avgMap = new LinkedHashMap<>();
-        avgMap.put("count", studentCount == 0 ? 0.0 : round2((double) sumCnt / studentCount));
-        avgMap.put("days", studentCount == 0 ? 0.0 : round2((double) sumDays / studentCount));
-        avgMap.put("periods", studentCount == 0 ? 0.0 : round2((double) sumPeriods / studentCount));
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("termStart", termStart.toString());
-        data.put("studentCount", studentCount);
         data.put("me", meMap);
-        data.put("avg", avgMap);
-        data.put("moreCountPct", pct(moreCnt, studentCount));
-        data.put("moreDaysPct", pct(moreDays, studentCount));
-        data.put("morePeriodsPct", pct(morePeriods, studentCount));
+        data.put("peerCount", peerCount);
+        data.put("minPeers", MIN_COMPARE_PEERS);
+        data.put("comparable", comparable);
         data.put("hasRecord", found);
+        if (!comparable) {
+            // 样本不足时连均值都不出：3 个同学的平均值会被当成"班级普遍情况"
+            data.put("avg", null);
+            data.put("position", null);
+            data.put("note", "同班有效样本不足 " + MIN_COMPARE_PEERS + " 人，暂不比较");
+            return data;
+        }
+        Map<String, Object> avgMap = new LinkedHashMap<>();
+        double avgCnt = (double) peerCnt / peerCount;
+        double avgDays = (double) peerDays / peerCount;
+        double avgPeriods = (double) peerPeriods / peerCount;
+        avgMap.put("count", round1(avgCnt));
+        avgMap.put("days", round1(avgDays));
+        avgMap.put("periods", round1(avgPeriods));
+        Map<String, Object> position = new LinkedHashMap<>();
+        position.put("count", relativeOf(myCnt, avgCnt));
+        position.put("days", relativeOf(myDays, avgDays));
+        position.put("periods", relativeOf(myPeriods, avgPeriods));
+        data.put("avg", avgMap);
+        data.put("position", position);
+        data.put("note", "同班均值只统计除你以外、本学期已批准请假的 " + peerCount + " 位同学");
         return data;
     }
 
-    private double round2(double v) {
-        return Math.round(v * 100.0) / 100.0;
+    /**
+     * 与班均比较的相对位置：高于 / 接近 / 低于。
+     *
+     * <p>容忍度取 1 个单位或均值的 20%（取大者）：差 0.3 天算接近，
+     * 但"班均 1 次、本人 2 次"这种翻倍差异必须算高于，否则数值小时永远判定为"接近"。
+     */
+    private String relativeOf(double me, double avg) {
+        double tolerance = Math.max(1.0, avg * 0.2);
+        if (me - avg >= tolerance) {
+            return "above";
+        }
+        if (avg - me >= tolerance) {
+            return "below";
+        }
+        return "near";
     }
 
-    /** 严格高于我的同学占比（百分数，四舍五入到整数）；分母为 0 时返回 0。 */
-    private int pct(long more, int total) {
-        return total == 0 ? 0 : (int) Math.round(more * 100.0 / total);
+    private double round1(double v) {
+        return Math.round(v * 10.0) / 10.0;
     }
 
     /** 学生查看本人申请列表（有界分页，默认 20 条）。 */
@@ -1245,6 +1276,81 @@ public class LeaveService {
                 "LEAVE_ARCHIVE:" + req.getId());
     }
 
+    /**
+     * 终态单据自动归卷：把「已销假 / 已驳回 / 已转介」且最后更新时间早于 {@code autoDays} 天的申请批量置为 ARCHIVED。
+     *
+     * <p>为什么不靠人工一条条点：归档只是把办完的单据移出流转视图，是"到点收卷"的机械动作，
+     * 让管理员一条条点 500 多条例行单既没有判断价值，也容易漏。这里由定时任务调用，
+     * 审计以系统身份（operatorId 为空）留痕，异常/失败不影响主流程。
+     *
+     * @return 本次归档条数
+     */
+    @Transactional
+    public int autoArchiveTerminal(int autoDays, int limit) {
+        LocalDateTime deadline = LocalDateTime.now(clock).minusDays(Math.max(0, autoDays));
+        List<LeaveRequest> rows = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
+                .in(LeaveRequest::getStatus, ARCHIVABLE_STATUSES)
+                .lt(LeaveRequest::getUpdatedAt, deadline)
+                .orderByAsc(LeaveRequest::getUpdatedAt)
+                .last("limit " + Math.max(1, limit)));
+        int done = 0;
+        for (LeaveRequest req : rows) {
+            if (archiveAsSystem(req)) {
+                done++;
+            }
+        }
+        return done;
+    }
+
+    /**
+     * 管理员"立即归档"批量兜底：把当前全部终态单据一次归卷（不按天数等待）。
+     *
+     * <p>自动任务已覆盖常规情况，这个入口只用于"等不及定时任务"或批量补录历史数据的场景；
+     * 单条归档接口保留，供特例处理。
+     */
+    @Transactional
+    public int archiveAllTerminal(LoginUser login, int limit) {
+        SysUser me = requireCurrentUser(login);
+        if (!scopeService.hasRole(me.getId(), "ADMIN")) {
+            throw new BusinessException(403, "仅管理员可归档");
+        }
+        List<LeaveRequest> rows = requestMapper.selectList(new LambdaQueryWrapper<LeaveRequest>()
+                .in(LeaveRequest::getStatus, ARCHIVABLE_STATUSES)
+                .orderByAsc(LeaveRequest::getUpdatedAt)
+                .last("limit " + Math.max(1, limit)));
+        int done = 0;
+        for (LeaveRequest req : rows) {
+            int updated = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                    .eq(LeaveRequest::getId, req.getId())
+                    .in(LeaveRequest::getStatus, ARCHIVABLE_STATUSES)
+                    .set(LeaveRequest::getStatus, "ARCHIVED")
+                    .set(LeaveRequest::getArchivedAt, now())
+                    .set(LeaveRequest::getArchivedBy, me.getId()));
+            if (updated > 0) {
+                cancelOpenSteps(req.getId(), req.getCurrentRoundNo());
+                audit(me, "LEAVE_ARCHIVE", req.getId(), "SUCCESS", "批量归档终态申请");
+                done++;
+            }
+        }
+        return done;
+    }
+
+    /** 系统身份归档一条终态申请；条件更新失败（状态已变）返回 false，不抛异常。 */
+    private boolean archiveAsSystem(LeaveRequest req) {
+        int updated = requestMapper.update(null, new LambdaUpdateWrapper<LeaveRequest>()
+                .eq(LeaveRequest::getId, req.getId())
+                .in(LeaveRequest::getStatus, ARCHIVABLE_STATUSES)
+                .set(LeaveRequest::getStatus, "ARCHIVED")
+                .set(LeaveRequest::getArchivedAt, now())
+                .set(LeaveRequest::getArchivedBy, null));
+        if (updated == 0) {
+            return false;
+        }
+        cancelOpenSteps(req.getId(), req.getCurrentRoundNo());
+        audit(null, "LEAVE_ARCHIVE_AUTO", req.getId(), "SUCCESS", "终态满期自动归档");
+        return true;
+    }
+
     // ===================== 销假 =====================
 
     /** 阶段一：学生本人确认返校。 */
@@ -1254,6 +1360,9 @@ public class LeaveService {
         LeaveRequest req = mustGet(requestId);
         if (!req.getStudentId().equals(me.getId())) {
             throw new BusinessException(403, "只能由本人确认返校");
+        }
+        if ("REFERRED".equals(req.getStatus())) {
+            throw new BusinessException(409, "该申请已转教务处线下办理，销假请线下确认");
         }
         if (!List.of("APPROVED", "ON_LEAVE").contains(req.getStatus())) {
             throw new BusinessException(409, "当前状态不可办理销假");
@@ -1321,6 +1430,9 @@ public class LeaveService {
         boolean counselor = scopeService.isCounselorOf(me.getId(), rev.getClassIdSnapshot());
         if (!admin && !counselor) {
             throw new BusinessException(403, "仅本班辅导员或管理员可代登记返校");
+        }
+        if ("REFERRED".equals(req.getStatus())) {
+            throw new BusinessException(409, "该申请已转教务处线下办理，返校结果请线下登记");
         }
         if (!List.of("APPROVED", "ON_LEAVE").contains(req.getStatus())) {
             throw new BusinessException(409, "当前状态不可登记返校");
@@ -1944,7 +2056,12 @@ public class LeaveService {
     /**
      * 某级审批通过后的申请状态：
      * 后面还有节点 → 继续审批中；已是末级 → 超过最长区间转休学（REFERRED），否则通过（APPROVED）。
-     * 包级可见，便于单元测试直接验证末级判定。
+     *
+     * <p>超过 {@value #MAX_ONLINE_LEAVE_DAYS} 天的判定是<b>服务层硬约束</b>，不看规则表：
+     * 规则表只决定"经过哪几级"，不决定"线上能不能批完"。这样管理员调整审批规则、
+     * 误删 SUSPENSION_REFERRAL 行，也不会把超长假单批成 APPROVED。
+     *
+     * <p>包级可见，便于单元测试直接验证末级判定。
      */
     String nextStatusAfterApprove(Double durationDays, Long leaveTypeId, boolean hasNextStep) {
         return nextStatusAfterApprove(durationDays, leaveTypeId, hasNextStep, null);
@@ -1954,6 +2071,9 @@ public class LeaveService {
                                   Integer ruleSetVersion) {
         if (hasNextStep) {
             return "PENDING";
+        }
+        if (durationDays != null && durationDays > MAX_ONLINE_LEAVE_DAYS) {
+            return "REFERRED";
         }
         boolean referral = durationDays != null
                 && routeChain(durationDays, leaveTypeId, ruleSetVersion).referral();
@@ -2125,6 +2245,9 @@ public class LeaveService {
             m.put("reason", reasonVisible ? decryptReason(rev) : null);
         }
         m.put("rejectReason", rejectComment);
+        // 退回指令的关键：退回到第 N 级时学生端要显示"从第 N 级续审"，
+        // 而不是一律写"从第 1 级重新开始"（null 表示退回到发起人）。
+        m.put("returnTargetLevel", req.getReturnTargetLevel());
         return m;
     }
 

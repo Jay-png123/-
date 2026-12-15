@@ -117,17 +117,14 @@ public class AdminService {
             m.put("status", req.getStatus());
             m.put("updatedAt", req.getUpdatedAt());
             if (rev != null) {
+                // 归档只需要最小字段集：单号、学生、班级、假别、时段、时长。
+                // 去向、随行信息、请假事由等业务细节不属于归档岗职责，不下发，
+                // 避免"用归档列表当全校请假查询"（需求 §5 明确该例外只到最小字段）。
                 m.put("studentName", rev.getStudentNameSnapshot());
                 m.put("className", rev.getClassNameSnapshot());
                 m.put("typeName", rev.getLeaveTypeNameSnapshot());
                 m.put("startTime", rev.getStartTime());
                 m.put("endTime", rev.getEndTime());
-                m.put("leaveDate", rev.getLeaveDate());
-                m.put("periodSlot", rev.getPeriodSlot());
-                m.put("offCampus", rev.getOffCampus());
-                m.put("departureTime", rev.getDepartureTime());
-                m.put("plannedReturnTime", rev.getPlannedReturnTime());
-                m.put("destination", rev.getDestination());
                 m.put("days", rev.getDurationDays());
             }
             items.add(m);

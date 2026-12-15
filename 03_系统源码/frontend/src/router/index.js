@@ -26,7 +26,8 @@ const routes = [
       {
         path: 'scope-board',
         component: () => import('../views/ScopeBoard.vue'),
-        meta: { title: '班级名册', group: '职责查看', roles: ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE', 'ADMIN'] }
+        // ADMIN 不再进入业务名册：账号/组织维护不能顺带查看全校逐人请假
+        meta: { title: '班级名册', group: '职责查看', roles: ['COUNSELOR', 'ATTENDANCE', 'COLLEGE_LEADER', 'DEAN', 'PARTY_COMMITTEE'] }
       },
       { path: 'teacher-schedule', component: () => import('../views/TeacherSchedule.vue'), meta: { title: '我的课程', group: '教学查看', roles: ['TEACHER'] } },
       { path: 'dorm', component: () => import('../views/DormRoster.vue'), meta: { title: '查寝', group: '查寝查看', roles: ['DORM'] } },

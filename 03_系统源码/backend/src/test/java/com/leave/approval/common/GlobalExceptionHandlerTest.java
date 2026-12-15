@@ -50,16 +50,25 @@ class GlobalExceptionHandlerTest {
                 .build();
     }
 
+    /**
+     * 学生"个人 vs 同班"接口按需求 §1.5(2) 返回聚合结果，不再用 403 停用。
+     *
+     * <p>这里只验证路由与控制器的透传契约（服务层实现由 LeaveServiceTest 覆盖）：
+     * 必须 200 且把 current() 交给服务，而不是在控制器里直接抛 403。
+     */
     @Test
-    void oldStudentComparisonEndpointDoesNotReturnClassStatistics() throws Exception {
+    void studentComparisonEndpointDelegatesToAggregateService() throws Exception {
         var service = Mockito.mock(com.leave.approval.service.LeaveService.class);
-        var controller = new com.leave.approval.controller.LeaveRequestController(service,
-                Mockito.mock(com.leave.approval.security.UserContext.class));
-        MockMvcBuilders.standaloneSetup(controller).setControllerAdvice(new GlobalExceptionHandler()).build()
+        var userContext = Mockito.mock(com.leave.approval.security.UserContext.class);
+        var login = new com.leave.approval.security.LoginUser(9L, "2024000001", "STUDENT");
+        Mockito.when(userContext.current()).thenReturn(login);
+        Mockito.when(service.myComparison(login)).thenReturn(Map.of("comparable", false, "peerCount", 0));
+        MockMvcBuilders.standaloneSetup(new com.leave.approval.controller.LeaveRequestController(service, userContext))
+                .setControllerAdvice(new GlobalExceptionHandler()).build()
                 .perform(get("/api/requests/mine/comparison"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.code").value(403));
-        Mockito.verifyNoInteractions(service);
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.comparable").value(false));
+        Mockito.verify(service).myComparison(login);
     }
 
     /** 测试用请求体：time 必填且为 LocalDateTime，name 必填。 */

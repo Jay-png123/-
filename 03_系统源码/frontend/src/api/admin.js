@@ -3,6 +3,9 @@ import request from './request'
 /** 待归档（已销假）申请 */
 export const listArchivable = (params) => request.get('/admin/archivable', { params })
 
+/** 立即归档全部终态申请（管理员兜底；常规由系统定时任务按保留期自动归档） */
+export const archiveAllRequests = () => request.post('/admin/archive-all')
+
 /** 审计日志 */
 export const listAuditLogs = (params) => request.get('/admin/audit-logs', { params })
 

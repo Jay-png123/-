@@ -45,7 +45,7 @@ public class ScopeService {
 
     /** 可访问班级职责工作台的角色。 */
     private static final Set<String> SCOPE_ROLES =
-            Set.of("COUNSELOR", "ATTENDANCE", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE", "ADMIN");
+            Set.of("COUNSELOR", "ATTENDANCE", "COLLEGE_LEADER", "DEAN", "PARTY_COMMITTEE");
 
     private final SysUserMapper userMapper;
     private final OrgClassMapper classMapper;
@@ -120,8 +120,22 @@ public class ScopeService {
     /** 默认看不到请假原因的岗位：关注提示只能要求核实返校/在校情况。 */
     private static final Set<String> NO_REASON_ROLES = Set.of("ATTENDANCE", "DORM", "MANAGER", "TEACHER");
 
+    /**
+     * 不提供分析性指标的岗位。
+     *
+     * <p>考勤岗的职责是"点名、核实谁在不在校"，只需要状态、时间和导航计数；
+     * 请假率、人均天数、关注信号、同班排名属于研判口径，需要单独授权，
+     * 不能因为"顺手做了个台账"就默认继承。
+     */
+    private static final Set<String> NO_ANALYSIS_ROLES = Set.of("ATTENDANCE");
+
     private boolean reasonVisible(SysUser me) {
         return scopeService.roleCodes(me.getId()).stream().noneMatch(NO_REASON_ROLES::contains);
+    }
+
+    /** 是否提供分析性指标（同班均值、名次、关注信号）与批量导出。 */
+    private boolean analysisVisible(SysUser me) {
+        return scopeService.roleCodes(me.getId()).stream().noneMatch(NO_ANALYSIS_ROLES::contains);
     }
 
     // ============================ 层级树 ============================
@@ -735,6 +749,8 @@ public class ScopeService {
         data.put("viewLevel", scopeService.viewLevel(me.getId()));
         data.put("scope", scopeInfo(collegeId, majorId, classId));
         data.put("canDrillStudent", "STUDENT".equals(scopeService.viewLevel(me.getId())));
+        // 前端据此隐藏"请假率 / 人均天数 / 导出"这类分析性入口，避免按钮还在但点了 403
+        data.put("analysisVisible", analysisVisible(me));
 
         if (scope.isEmpty()) {
             data.put("rows", List.of());
@@ -754,7 +770,8 @@ public class ScopeService {
             // 学生级用"按学生"的聚合，班级级用"按班级"的聚合，两者键不同，不能混用
             Map<Long, Map<String, Object>> studentAgg = indexBy(
                     scopeMapper.monthByStudent(classIds, from, to), "studentId");
-            List<Map<String, Object>> rows = studentRows(scope.get(0), studentAgg, keyword, from, to, today);
+            List<Map<String, Object>> rows = studentRows(scope.get(0), studentAgg, keyword, from, to, today,
+                    analysisVisible(me));
             data.put("rows", rows);
             data.put("summary", monthSummaryOf(
                     total(studentCount), sum(studentAgg, "times"), sumDays(studentAgg),
@@ -781,7 +798,7 @@ public class ScopeService {
     /** 学生级行：本班每个在册学生一行，没请假的也要出现（否则台账看不到"谁没请假"）。 */
     private List<Map<String, Object>> studentRows(OrgClass org, Map<Long, Map<String, Object>> agg,
                                                   String keyword, LocalDateTime from, LocalDateTime to,
-                                                  LocalDate today) {
+                                                  LocalDate today, boolean analysisVisible) {
         List<Long> ids = scopeMapper.selectStudentUserIdsByClass(org.getId());
         if (ids.isEmpty()) {
             return List.of();
@@ -830,10 +847,12 @@ public class ScopeService {
                     topTypeCount = e.getValue();
                 }
             }
-            List<AttentionRules.Signal> signals = AttentionRules.evaluate(
-                    times, days, dblOf(a.get("maxDays")),
-                    intOf(a.get("bridgeCount")), intOf(a.get("shortCount")),
-                    topType, topTypeCount, peerBaselineOf(agg, activeIds, s.getId()), "本月");
+            List<AttentionRules.Signal> signals = analysisVisible
+                    ? AttentionRules.evaluate(
+                            times, days, dblOf(a.get("maxDays")),
+                            intOf(a.get("bridgeCount")), intOf(a.get("shortCount")),
+                            topType, topTypeCount, peerBaselineOf(agg, activeIds, s.getId()), "本月")
+                    : List.of();
 
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("studentId", s.getId());
@@ -1041,23 +1060,32 @@ public class ScopeService {
         sum.put("maxDays", round1(dblOf(mine.get("maxDays"))));
         data.put("summary", sum);
 
-        Map<String, Object> base = new LinkedHashMap<>();
-        base.put("classStudents", classStudents);
-        // 同班均值与关注信号同口径：只取本月有有效请假的同学，且不含该生本身，
-        // 否则"自己给自己抬均值"，看的人无法判断"比同学多多少"。
-        base.put("peerCount", peerBaseline.peers());
-        base.put("avgTimes", round1(peerBaseline.avgTimes()));
-        base.put("avgDays", round1(peerBaseline.avgDays()));
-        Double avgPeriods = avgFieldOf(agg, activeIds, studentId, "periods");
-        base.put("avgPeriods", avgPeriods == null ? null : round1(avgPeriods));
-        base.put("p75Days", round1(peerBaseline.p75Days()));
-        // 全班位置（并列名次）：分母含没请过假的同学，老师问的是"在班里排第几"，不是"在请假的人里排第几"
-        base.put("rankTimes", positionOf(agg, activeIds, studentId, "times"));
-        base.put("rankDays", positionOf(agg, activeIds, studentId, "days"));
-        base.put("rankPeriods", positionOf(agg, activeIds, studentId, "periods"));
-        data.put("baseline", base);
-        data.put("signals", signals);
-        data.put("attention", AttentionRules.levelOf(signals));
+        // 分析口径单独授权：考勤岗只拿到"本人记录 + 状态/时间 + 班级导航计数"，
+        // 不给同班均值、名次、关注信号，避免考勤台账被当成研判工具使用。
+        if (analysisVisible(me)) {
+            Map<String, Object> base = new LinkedHashMap<>();
+            base.put("classStudents", classStudents);
+            // 同班均值与关注信号同口径：只取本月有有效请假的同学，且不含该生本身，
+            // 否则"自己给自己抬均值"，看的人无法判断"比同学多多少"。
+            base.put("peerCount", peerBaseline.peers());
+            base.put("avgTimes", round1(peerBaseline.avgTimes()));
+            base.put("avgDays", round1(peerBaseline.avgDays()));
+            Double avgPeriods = avgFieldOf(agg, activeIds, studentId, "periods");
+            base.put("avgPeriods", avgPeriods == null ? null : round1(avgPeriods));
+            base.put("p75Days", round1(peerBaseline.p75Days()));
+            // 全班位置（并列名次）：分母含没请过假的同学，老师问的是"在班里排第几"，不是"在请假的人里排第几"
+            base.put("rankTimes", positionOf(agg, activeIds, studentId, "times"));
+            base.put("rankDays", positionOf(agg, activeIds, studentId, "days"));
+            base.put("rankPeriods", positionOf(agg, activeIds, studentId, "periods"));
+            data.put("baseline", base);
+            data.put("signals", signals);
+            data.put("attention", AttentionRules.levelOf(signals));
+        } else {
+            data.put("baseline", null);
+            data.put("signals", List.of());
+            data.put("attention", null);
+            data.put("analysisHidden", true);
+        }
         data.put("items", items);
         return data;
     }
@@ -1065,6 +1093,12 @@ public class ScopeService {
     /** 月度台账导出：与页面同口径、同层级，避免"看到的和导出的不一样"。 */
     public String monthCsv(LoginUser login, String month, Long collegeId, Long majorId, Long classId) {
         SysUser me = requireUser(login);
+        // 考勤岗不提供"导出本层全部"：批量导出等于把全班/全院校数据带走，
+        // 需要报表时另立需求单独授权，不默认继承台账的读权限。
+        if (!analysisVisible(me)) {
+            audit(me, "SCOPE_MONTH_EXPORT", classId, "DENIED", "考勤岗导出月度台账被拒绝");
+            throw new BusinessException(403, "本岗位不提供台账导出：需要统计报表请另立需求授权");
+        }
         Map<String, Object> ledger = monthLedger(login, month, collegeId, majorId, classId, null);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> rows = (List<Map<String, Object>>) ledger.get("rows");

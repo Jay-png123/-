@@ -81,7 +81,7 @@
               <span v-for="(t, i) in preview.tiers" :key="i" class="chain-step">
                 <span class="chain-idx">{{ i + 1 }}</span>{{ t.roleName || t.roleCode }}
               </span>
-              <span v-if="preview.referral" class="chain-note">末级通过后转休学办理</span>
+              <span v-if="preview.referral" class="chain-note">审批完成后转教务处线下办理</span>
             </template>
             <span v-else class="chain-empty">选定假别与请假时间后显示审批层级</span>
           </div>
@@ -197,6 +197,10 @@
     <el-dialog v-model="confirmVisible" title="确认提交请假申请" width="520px">
       <el-alert type="info" :closable="false" show-icon class="confirm-alert"
                 title="请确认以下信息无误，提交后将进入审批流程。" />
+      <!-- 超过 6 周的单据不会被拦下，但审批完成后不会在系统内变成"已批准"，必须提前说清楚 -->
+      <el-alert v-if="preview.referral" type="warning" :closable="false" show-icon class="confirm-alert"
+                title="超过 6 周：审批完成后转教务处线下办理"
+                description="四级审批照常进行，末级通过后状态为“转教务处办理”，系统内不再有下一步（不产生续假、销假）。" />
       <div class="ui-info-grid confirm-grid">
         <div class="ui-kv"><label>申请人</label><div>{{ user?.realName || '—' }}<span class="muted"> · {{ user?.studentNo || '—' }}</span></div></div>
         <div class="ui-kv"><label>假别</label><div>{{ confirmTypeName }}</div></div>
@@ -372,10 +376,12 @@ const returnComment = ref('')
 const returnTarget = ref(0)
 const resubmitTip = computed(() => {
   const parts = []
-  if (returnComment.value) parts.push(`退回意见：${returnComment.value}`)
+  if (returnComment.value) parts.push(`退回意见：${returnComment.value.replace(/[。；;.\s]+$/, '')}`)
+  // 按该单据实际的退回指令说话：退回到第 N 级就只从第 N 级续审，
+  // 前 N-1 级沿用上一轮结果，不能一律写"从第 1 级重新开始"。
   parts.push(returnTarget.value > 0
-    ? `重新提交后从第 ${returnTarget.value} 级继续审批`
-    : '修改后可重新提交，审批将从第 1 级重新开始')
+    ? `退回到第 ${returnTarget.value} 级：修改后从第 ${returnTarget.value} 级继续审批，前 ${returnTarget.value - 1} 级沿用上一轮结果`
+    : '退回到发起人：修改后重新提交，审批从第 1 级重新开始')
   return parts.join('。')
 })
 

@@ -3,17 +3,25 @@
     <PageHeader title="学院统计">
       <template #actions>
         <el-button class="filters-toggle" @click="filtersOpen = !filtersOpen">筛选</el-button>
-        <el-button :loading="exporting" :disabled="loading || error || !appliedParams || filtersDirty" @click="onExport">导出 CSV</el-button>
+        <el-button :loading="exporting" :disabled="loading || error || !appliedParams" @click="onExport">导出 CSV</el-button>
       </template>
     </PageHeader>
 
-    <!-- 筛选：一行平铺，不再包一层卡片 -->
+    <!-- 筛选：一行平铺，不再包一层卡片；选完即查，不需要再点"查询" -->
     <div class="filterbar filterbar--plain stats-filters" :class="{ open: filtersOpen }">
-      <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD"
+      <!-- 时间维度给的是"周/月/本学期"这类管理视角的区间，而不是让老师自己算起止日期 -->
+      <el-radio-group v-model="preset" class="preset" aria-label="统计区间">
+        <el-radio-button value="WEEK">近一周</el-radio-button>
+        <el-radio-button value="MONTH">近一月</el-radio-button>
+        <el-radio-button value="TERM">本学期</el-radio-button>
+        <el-radio-button value="CUSTOM">自定义</el-radio-button>
+      </el-radio-group>
+      <el-date-picker v-if="preset === 'CUSTOM'" v-model="range" type="daterange" value-format="YYYY-MM-DD"
                       range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
                       style="width:250px" @change="load" />
-      <el-select v-model="scope.collegeId" placeholder="全部学院" clearable style="width:140px"
-                 @change="onCollegeChange">
+      <!-- 只有一所学院时下拉没有可比对象，直接不渲染，避免"选了没变化"的错觉 -->
+      <el-select v-if="collegeOptions.length > 1" v-model="scope.collegeId" placeholder="全部学院" clearable
+                 style="width:140px" @change="onCollegeChange">
         <el-option v-for="c in collegeOptions" :key="c.collegeId" :label="c.name" :value="c.collegeId" />
       </el-select>
       <el-select v-model="scope.majorId" placeholder="全部专业" clearable style="width:150px"
@@ -21,19 +29,28 @@
         <el-option v-for="m in majorOptions" :key="m.majorId" :label="m.name" :value="m.majorId" />
       </el-select>
       <el-select v-model="scope.classId" placeholder="全部班级" clearable style="width:160px"
-                 :disabled="!classOptions.length">
+                 :disabled="!classOptions.length" @change="load">
         <el-option v-for="cl in classOptions" :key="cl.classId" :label="cl.name" :value="cl.classId" />
       </el-select>
-      <el-select v-model="scope.leaveType" placeholder="全部假别" clearable style="width:120px">
+      <el-select v-model="scope.leaveType" placeholder="全部假别" clearable style="width:120px" @change="load">
         <el-option v-for="t in leaveTypeOptions" :key="t" :label="t" :value="t" />
       </el-select>
-      <el-select v-model="scope.status" placeholder="全部状态" clearable style="width:120px">
+      <el-select v-model="scope.status" placeholder="全部状态" clearable style="width:120px" @change="load">
         <el-option v-for="s in statusOptions" :key="s" :label="requestStatusLabel(s)" :value="s" />
       </el-select>
-      <el-button type="primary" plain :loading="loading" @click="load">查询</el-button>
+      <el-button link :loading="loading" @click="load">刷新</el-button>
       <el-button v-if="hasFilter" link @click="resetFilters">清除筛选</el-button>
     </div>
-    <p v-if="filtersDirty && !loading" class="ui-meta">筛选已修改，查询后更新结果与导出。</p>
+    <p v-if="compare" class="ui-meta compare-note">
+      <template v-if="compare.total === 0 && compare.totalDays === 0">
+        上一周期（{{ compare.from }} 至 {{ compare.to }}）没有申请记录，暂无可比数据。
+      </template>
+      <template v-else>
+        与上一周期（{{ compare.from }} 至 {{ compare.to }}）相比：申请
+        <b :class="diffClass(compare.totalDiff)">{{ diffText(compare.totalDiff, '人次') }}</b>，
+        天数 <b :class="diffClass(compare.daysDiff)">{{ diffText(compare.daysDiff, '天') }}</b>
+      </template>
+    </p>
 
     <el-result v-if="error" icon="error" title="统计数据加载失败" sub-title="网络或服务异常，请点击重试">
       <template #extra>
@@ -316,7 +333,7 @@
 </template>
 
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -339,21 +356,39 @@ const dayKey = (d) => {
   const p = (n) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
 }
-/** 默认趋势区间：近 30 天（含今天），避免演示数据集中在一天时 X 轴只剩一根柱。 */
-function defaultRange() {
-  const from = new Date()
-  from.setDate(from.getDate() - 29)
-  return [dayKey(from), dayKey(new Date())]
-}
-const range = ref(defaultRange())
+/** 默认区间：近一月（含今天）。预设改动后由 presetRange 统一反算，避免两处口径不一致。 */
+const range = ref(presetRange('MONTH'))
+/**
+ * 统计区间预设：管理视角习惯说"这周 / 这个月 / 本学期"，而不是自己算起止日期。
+ * CUSTOM 时用日期选择器；其余三档由 presetRange 反算 range。
+ */
+const preset = ref('MONTH')
 const loading = ref(false)
 const error = ref(false)
 /** 移动端筛选区折叠开关：大屏常显，小屏通过页头「筛选」按钮展开。 */
 const filtersOpen = ref(false)
 const exporting = ref(false)
 const appliedParams = ref(null)
-const filtersDirty = computed(() => !!appliedParams.value && JSON.stringify(appliedParams.value) !== JSON.stringify(params()))
 let statsSeq = 0
+
+/** 预设区间：近一周=含今天 7 天，近一月=含今天 30 天，本学期=秋季 9/1 或春季 2/15 起到今天。 */
+function presetRange(p) {
+  const today = new Date()
+  if (p === 'WEEK' || p === 'MONTH') {
+    const from = new Date()
+    from.setDate(from.getDate() - (p === 'WEEK' ? 6 : 29))
+    return [dayKey(from), dayKey(today)]
+  }
+  const y = today.getFullYear()
+  const start = today.getMonth() + 1 >= 8 ? new Date(y, 8, 1) : new Date(y, 1, 15)
+  return [dayKey(start), dayKey(today)]
+}
+
+watch(preset, (p) => {
+  if (p === 'CUSTOM') return
+  range.value = presetRange(p)
+  load()
+})
 
 /** 全局层级筛选：学院 → 专业 → 班级，外加假别、状态。 */
 const scope = reactive({ collegeId: null, majorId: null, classId: null, leaveType: null, status: null })
@@ -366,6 +401,19 @@ const stats = reactive({
   trend: [], heatmap: [], heatmapMajor: []
 })
 const kpi = reactive({ studentCount: 0, onLeave: 0, leaveRate: null, avgApproveHours: null, onTimeRate: null, onTimeCount: 0, dueCount: 0 })
+/** 上一等长周期的对比值（后端算好）：只用于一行"比上期多/少"的说明。 */
+const compare = ref(null)
+/** 环比文案：0 写"持平"，避免"+0 人次"这种读起来像没算出来的写法。 */
+function diffText(v, unit) {
+  const n = Number(v || 0)
+  if (n === 0) return '持平'
+  return `${n > 0 ? '+' : ''}${n} ${unit}`
+}
+function diffClass(v) {
+  const n = Number(v || 0)
+  if (n === 0) return 'is-flat'
+  return n > 0 ? 'is-up' : 'is-down'
+}
 
 /** 无申请结果：非加载、非报错且申请总数为 0，用于空区间兜底提示。 */
 const isEmptyResult = computed(() => !error.value && !loading.value && Number(stats.total || 0) === 0)
@@ -448,9 +496,11 @@ const classOptions = computed(() => {
 function onCollegeChange() {
   scope.majorId = null
   scope.classId = null
+  load()
 }
 function onMajorChange() {
   scope.classId = null
+  load()
 }
 
 // ---------- 排名数据：维度跟随作用域 ----------
@@ -626,6 +676,7 @@ async function load() {
     appliedParams.value = query
     Object.assign(stats, res.data || {})
     Object.assign(kpi, res.data?.kpi || {})
+    compare.value = res.data?.compare || null
     loadAttention(query, seq)
   } catch {
     if (seq === statsSeq) error.value = true
@@ -659,7 +710,8 @@ function resetFilters() {
   scope.classId = null
   scope.leaveType = null
   scope.status = null
-  range.value = defaultRange()
+  preset.value = 'MONTH'
+  range.value = presetRange('MONTH')
   load()
 }
 
@@ -710,7 +762,7 @@ async function openAttention(row) {
 }
 
 async function onExport() {
-  if (loading.value || error.value || filtersDirty.value || !appliedParams.value) return
+  if (loading.value || error.value || !appliedParams.value) return
   exporting.value = true
   try {
     const blob = await fetchExport(appliedParams.value)
@@ -730,6 +782,15 @@ onMounted(() => {
 
 <style scoped>
 .stats-filters { margin-bottom: 16px; }
+/* 区间预设：与下拉同高，读作一行筛选而不是独立控件 */
+.preset :deep(.el-radio-button__inner) { padding: 9px 14px; font-size: 13.5px; }
+
+/* 环比一行：只讲"比上期多/少"，不堆更多指标 */
+.compare-note { margin: -8px 0 12px; font-size: 12.5px; color: var(--ink-500); }
+.compare-note b { font-weight: 650; }
+.compare-note b.is-up { color: var(--danger-600, #c2410c); }
+.compare-note b.is-down { color: var(--success-700, #1b7f4d); }
+.compare-note b.is-flat { color: var(--ink-700); }
 
 /* 次级指标：一行文字，弱于指标条但比卡片轻 */
 .facts {
