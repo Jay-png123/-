@@ -161,11 +161,31 @@ public class AdminService {
                 .last("limit " + size + " offset " + offset));
 
         List<Map<String, Object>> items = new ArrayList<>();
+        // 一次性取操作人，避免逐条查库；同时兜底角色码为空的历史记录（导出/统计等系统写审计）
+        List<Long> operatorIds = new ArrayList<>();
         for (AuditLog log : rows) {
+            if (log.getOperatorId() != null && !operatorIds.contains(log.getOperatorId())) {
+                operatorIds.add(log.getOperatorId());
+            }
+        }
+        Map<Long, SysUser> operators = new LinkedHashMap<>();
+        if (!operatorIds.isEmpty()) {
+            for (SysUser user : userMapper.selectBatchIds(operatorIds)) {
+                operators.put(user.getId(), user);
+            }
+        }
+        for (AuditLog log : rows) {
+            SysUser operator = log.getOperatorId() == null ? null : operators.get(log.getOperatorId());
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", log.getId());
             m.put("operatorId", log.getOperatorId());
-            m.put("operatorRoleCode", log.getOperatorRoleCode());
+            m.put("operatorName", operator == null ? null : operator.getRealName());
+            m.put("operatorUsername", operator == null ? null : operator.getUsername());
+            String roleCode = log.getOperatorRoleCode();
+            if ((roleCode == null || roleCode.isBlank()) && operator != null) {
+                roleCode = operator.getRoleCode();
+            }
+            m.put("operatorRoleCode", roleCode);
             m.put("actionCode", log.getActionCode());
             m.put("targetType", log.getTargetType());
             m.put("targetId", log.getTargetId());

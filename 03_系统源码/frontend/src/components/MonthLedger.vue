@@ -198,7 +198,7 @@
             <div class="stu-block__title">
               与同班比较
               <span class="stu-block__hint">
-                参照同班 {{ detail.baseline.peers }} 名本月请过假的同学，共 {{ detail.baseline.classStudents }} 人在册
+                参照同班 {{ detail.baseline.peerCount }} 名本月请过假的同学，共 {{ detail.baseline.classStudents }} 人在册
               </span>
             </div>
             <div v-for="m in compareRows" :key="m.label" class="cmp-row">
@@ -339,10 +339,24 @@ const compareRows = computed(() => {
       avg: fmtDay(x.avg),
       mePct: Math.max(3, Math.round((Number(x.me) / max) * 100)),
       avgPct: Math.max(3, Math.round((Number(x.avg) / max) * 100)),
-      rank: x.rank ? `第 ${x.rank} 名` : '—'
+      rank: rankText(x.rank)
     }
   })
 })
+
+/**
+ * 名次文案：后端返回 {rank, tied, total} 对象，而不是单个数字。
+ * 并列时写“并列第 N 名”，并带上总人数，避免“第 [object Object] 名”。
+ */
+function rankText(pos) {
+  if (!pos) return '—'
+  if (typeof pos === 'number') return `第 ${pos} 名`
+  const rank = Number(pos.rank)
+  if (!rank || Number.isNaN(rank)) return '—'
+  const tied = Number(pos.tied) > 1
+  const total = Number(pos.total)
+  return `${tied ? '并列' : ''}第 ${rank} 名${total ? ` / 共 ${total} 人` : ''}`
+}
 
 function fmtDay(v) {
   if (v == null || v === '') return '—'

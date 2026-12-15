@@ -103,6 +103,27 @@ public class ScopeService {
         }
     }
 
+    /**
+     * 授权粒度守卫：viewLevel=MAJOR（学院分管领导）的授权止于专业。
+     *
+     * <p>个人级接口必须在服务端拒绝，不能让前端"隐藏按钮"充当权限：
+     * 直接改 URL 就能拿到某个学生的请假记录，等于把授权层级作废。
+     * 拒绝时写一条 DENIED 审计，和越权访问其他对象的口径保持一致。
+     */
+    private void denyPersonalScope(SysUser me, String action, Long targetId, String note) {
+        if ("MAJOR".equals(scopeService.viewLevel(me.getId()))) {
+            audit(me, action, targetId, "DENIED", note);
+            throw new BusinessException(403, "本岗位授权止于专业：不提供学生个人请假明细");
+        }
+    }
+
+    /** 默认看不到请假原因的岗位：关注提示只能要求核实返校/在校情况。 */
+    private static final Set<String> NO_REASON_ROLES = Set.of("ATTENDANCE", "DORM", "MANAGER", "TEACHER");
+
+    private boolean reasonVisible(SysUser me) {
+        return scopeService.roleCodes(me.getId()).stream().noneMatch(NO_REASON_ROLES::contains);
+    }
+
     // ============================ 层级树 ============================
 
     /**
@@ -285,6 +306,8 @@ public class ScopeService {
     public Map<String, Object> classStudents(LoginUser login, Long classId, String dateStr, String keyword) {
         SysUser me = requireUser(login);
         requireScopeRole(me, classId, "非职责岗位访问班级名册");
+        // 班级名册是逐人明细，低于"专业"授权层级，学院分管领导不能看
+        denyPersonalScope(me, "SCOPE_CLASS_VIEW", classId, "学院领导越权访问班级个人名册");
         Set<Long> visible = visibleClassIds(me);
         if (classId == null || !visible.contains(classId)) {
             audit(me, "SCOPE_CLASS_VIEW", classId, "DENIED", "越权访问班级名册");
@@ -393,6 +416,14 @@ public class ScopeService {
                                              Long classId, Long studentId, String dateStr, String keyword) {
         SysUser me = requireUser(login);
         requireScopeRole(me, classId, "非职责岗位访问名册明细");
+        // 学院分管领导只能看学院/专业汇总：传 studentId 或 keyword 会退化成按个人筛选，
+        // 汇总计数照样能反推出某个学生的状态，所以一律拒绝；classId 属于专业以下的层级，也拒绝。
+        if ("MAJOR".equals(scopeService.viewLevel(me.getId()))
+                && (studentId != null || classId != null || (keyword != null && !keyword.isBlank()))) {
+            audit(me, "SCOPE_STUDENT_VIEW", studentId != null ? studentId : classId, "DENIED",
+                    "学院领导按个人或班级筛选名册");
+            throw new BusinessException(403, "本岗位授权止于专业：名册只按学院 / 专业汇总，不支持按班级或个人筛选");
+        }
         LocalDate date = parseDate(dateStr);
         LocalDateTime dayStart = date.atStartOfDay();
         LocalDateTime dayEnd = date.plusDays(1).atStartOfDay();
@@ -507,14 +538,79 @@ public class ScopeService {
         }
 
         long total = studentCount.values().stream().mapToLong(Long::longValue).sum();
+        String viewLevel = scopeService.viewLevel(me.getId());
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("date", date.toString());
         data.put("scopeLevel", scopeService.scopeLevel(me.getId()));
-        data.put("viewLevel", scopeService.viewLevel(me.getId()));
+        data.put("viewLevel", viewLevel);
         data.put("scope", scopeInfo(collegeId, majorId, classId));
-        data.put("students", rows);
+        if ("MAJOR".equals(viewLevel)) {
+            // 学院分管领导的最大下钻粒度止于专业：不返回逐人请假状态/单号，只给专业级汇总。
+            // 需要看个人请假的岗位（院长/党政联席会/管理员/考勤）不受影响。
+            data.put("students", List.of());
+            data.put("majors", majorAggregates(scope, classOfStudent, users, leaves, pending));
+        } else {
+            data.put("students", rows);
+        }
         data.put("summary", summaryOf(total, onLeaveTotal, pendingTotal, rows.size(), scope.size()));
         return data;
+    }
+
+    /**
+     * 专业级汇总：每个专业的学生数、在假人数、待审人数与班级数。
+     *
+     * <p>供学院分管领导（viewLevel=MAJOR）使用，避免把学生个人请假明细下发到只授权到专业的岗位。
+     * 这里不做"按姓名/学号筛选"：单学生的汇总行本身就能反推个人状态，筛选入口必须在控制器层拒绝。
+     */
+    private List<Map<String, Object>> majorAggregates(List<OrgClass> scope,
+                                                      Map<Long, Long> classOfStudent,
+                                                      Map<Long, SysUser> users,
+                                                      Map<Long, Map<String, Object>> leaves,
+                                                      Map<Long, Map<String, Object>> pending) {
+        Map<Long, long[]> counters = new LinkedHashMap<>();
+        Map<Long, Set<Long>> classSets = new LinkedHashMap<>();
+        for (OrgClass org : scope) {
+            if (org.getMajorId() == null) {
+                continue;
+            }
+            counters.computeIfAbsent(org.getMajorId(), k -> new long[3]);
+            classSets.computeIfAbsent(org.getMajorId(), k -> new LinkedHashSet<>()).add(org.getId());
+        }
+        for (Map.Entry<Long, Long> entry : classOfStudent.entrySet()) {
+            SysUser s = users.get(entry.getKey());
+            if (s == null || (s.getEnabled() != null && s.getEnabled() == 0)) {
+                continue;
+            }
+            OrgClass org = null;
+            for (OrgClass c : scope) {
+                if (c.getId().equals(entry.getValue())) {
+                    org = c;
+                    break;
+                }
+            }
+            if (org == null || org.getMajorId() == null) {
+                continue;
+            }
+            long[] counter = counters.computeIfAbsent(org.getMajorId(), k -> new long[3]);
+            counter[0]++;
+            if (leaves.containsKey(s.getId())) {
+                counter[1]++;
+            } else if (pending.containsKey(s.getId())) {
+                counter[2]++;
+            }
+        }
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map.Entry<Long, long[]> entry : counters.entrySet()) {
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("majorId", entry.getKey());
+            row.put("majorName", nameOfMajor(entry.getKey()));
+            row.put("classCount", classSets.getOrDefault(entry.getKey(), Set.of()).size());
+            row.put("studentCount", entry.getValue()[0]);
+            row.put("onLeave", entry.getValue()[1]);
+            row.put("pending", entry.getValue()[2]);
+            out.add(row);
+        }
+        return out;
     }
 
     /**
@@ -525,6 +621,7 @@ public class ScopeService {
     public Map<String, Object> studentLeaves(LoginUser login, Long studentId, Integer limitParam) {
         SysUser me = requireUser(login);
         requireScopeRole(me, null, "非职责岗位访问学生请假记录");
+        denyPersonalScope(me, "SCOPE_STUDENT_VIEW", studentId, "学院领导越权访问学生请假记录");
         int limit = limitParam == null || limitParam < 1 ? 20 : Math.min(limitParam, 100);
         if (studentId == null) {
             throw new BusinessException(400, "缺少学生标识");
@@ -614,6 +711,12 @@ public class ScopeService {
                                            Long classId, String keyword) {
         SysUser me = requireUser(login);
         requireScopeRole(me, classId, "非职责岗位访问月度考勤台账");
+        // classId 会把台账降到"学生个人逐行"，keyword 也是按个人筛选；学院领导只能看专业及以上汇总
+        if ("MAJOR".equals(scopeService.viewLevel(me.getId()))
+                && (classId != null || (keyword != null && !keyword.isBlank()))) {
+            audit(me, "SCOPE_MONTH_VIEW", classId, "DENIED", "学院领导按班级或个人筛选月度台账");
+            throw new BusinessException(403, "本岗位授权止于专业：月度台账只到专业汇总，不提供班级逐人明细");
+        }
         LocalDate first = parseMonth(month);
         LocalDateTime from = first.atStartOfDay();
         LocalDateTime to = first.plusMonths(1).atStartOfDay();
@@ -865,6 +968,7 @@ public class ScopeService {
     public Map<String, Object> monthStudentDetail(LoginUser login, Long studentId, String month, Long requestedClassId) {
         SysUser me = requireUser(login);
         requireScopeRole(me, null, "非职责岗位访问学生月度请假");
+        denyPersonalScope(me, "SCOPE_STUDENT_VIEW", studentId, "学院领导越权访问学生月度请假");
         if (studentId == null) {
             throw new BusinessException(400, "缺少学生标识");
         }
@@ -912,7 +1016,8 @@ public class ScopeService {
         List<AttentionRules.Signal> signals = AttentionRules.evaluate(
                 times, days, dblOf(mine.get("maxDays")),
                 intOf(mine.get("bridgeCount")), intOf(mine.get("shortCount")),
-                topType, maxDaysCnt, peerBaseline, "本月");
+                topType, maxDaysCnt, peerBaseline, "本月",
+                reasonVisible(me));
 
         OrgClass org = classMapper.selectById(classId);
         long classStudents = studentCountByClass(List.of(classId)).getOrDefault(classId, 0L);

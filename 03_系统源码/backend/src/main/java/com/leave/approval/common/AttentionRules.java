@@ -70,6 +70,21 @@ public final class AttentionRules {
                                         int bridgeCount, int shortCount,
                                         String topType, int topTypeCount,
                                         Baseline baseline, String period) {
+        return evaluate(times, days, maxDays, bridgeCount, shortCount, topType, topTypeCount,
+                baseline, period, true);
+    }
+
+    /**
+     * 同上，但可指定当前岗位是否能查看请假事由。
+     *
+     * <p>考勤、查寝等岗位默认看不到请假原因，提示语只能是“核实返校/在校情况”；
+     * 若写“核实事由”，等于让没有权限的岗位去做它做不到的判断。
+     */
+    public static List<Signal> evaluate(int times, double days, double maxDays,
+                                        int bridgeCount, int shortCount,
+                                        String topType, int topTypeCount,
+                                        Baseline baseline, String period,
+                                        boolean reasonVisible) {
         List<Signal> out = new ArrayList<>();
         if (times <= 0) {
             return out;
@@ -126,10 +141,12 @@ public final class AttentionRules {
                     Signal.PATTERN));
         }
 
-        // 6) 单次偏长：单次达到一周及以上，属于需要核实事由的长假
+        // 6) 单次偏长：单次达到一周及以上，属于需要核实的长期离校
         if (maxDays >= LONG_DAYS) {
             out.add(new Signal("LONG_SINGLE", "单次偏长",
-                    "单次最长 " + one(maxDays) + " 天，建议核实事由与返校情况",
+                    reasonVisible
+                            ? "单次最长 " + one(maxDays) + " 天，建议核实返校与在校情况，并结合请假事由判断"
+                            : "单次最长 " + one(maxDays) + " 天，建议核实返校与在校情况；本岗位不可查看请假事由，如需了解请联系辅导员",
                     Signal.CARE));
         }
         return out;

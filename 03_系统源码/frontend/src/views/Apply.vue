@@ -9,7 +9,7 @@
       :closable="false"
       show-icon
       title="该申请被退回补充"
-      description="修改后可重新提交，审批将从第 1 级重新开始。"
+      :description="resubmitTip"
       class="resubmit-tip"
     />
 
@@ -104,6 +104,10 @@
             <span v-if="isRenew && !isResubmit && !renewable.length" class="field-tip-inline">
               暂无可续期的已批准请假单
             </span>
+          </div>
+          <div v-if="isRenew && !isResubmit" class="field-tip">
+            <el-icon><InfoFilled /></el-icon>
+            续假须从原单结束时间起算，中间不要留整天及以上空档；选择原单后会自动把其结束时间填入开始时间，可再微调。
           </div>
         </div>
       </section>
@@ -218,7 +222,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listTypes, myRequests, submitRequest, resubmitRequest, requestDetail, uploadAttachment, routePreview } from '../api/leave'
+import { listTypes, myRequests, submitRequest, resubmitRequest, requestDetail, requestSteps, uploadAttachment, routePreview } from '../api/leave'
 import { getProfile } from '../api/profile'
 import { useUserStore } from '../store/user'
 import { fmtMinute } from '../utils/format'
@@ -362,6 +366,31 @@ const needAttachment = computed(() => {
 /** 只有本人已批准/休假中的单可以续假。 */
 const renewable = computed(() => mine.value.filter((r) => ['APPROVED', 'ON_LEAVE'].includes(r.status)))
 
+/** 退回补充时审批人写的意见：显示在修改页，学生不用回详情页猜要补什么。 */
+const returnComment = ref('')
+/** 退回指定层级（0/空表示从第 1 级重审）。 */
+const returnTarget = ref(0)
+const resubmitTip = computed(() => {
+  const parts = []
+  if (returnComment.value) parts.push(`退回意见：${returnComment.value}`)
+  parts.push(returnTarget.value > 0
+    ? `重新提交后从第 ${returnTarget.value} 级继续审批`
+    : '修改后可重新提交，审批将从第 1 级重新开始')
+  return parts.join('。')
+})
+
+/** 选中原单或带 renew 进入时，把原单结束时间预填到开始时间（续假必须衔接）。 */
+function prefillRenewStart(endTime) {
+  if (!endTime || form.startTime) return
+  form.startTime = String(endTime).replace(' ', 'T').slice(0, 19)
+}
+
+watch(() => form.parentId, (id) => {
+  if (!id || isResubmit.value) return
+  const parent = renewable.value.find((r) => r.id === Number(id))
+  if (parent) prefillRenewStart(parent.endTime)
+})
+
 function slotText(row) { return formatLeaveRange(row) }
 
 /** 表单是否被改动：用于路由离开前提醒，避免理由与附件被静默丢弃。 */
@@ -388,6 +417,7 @@ onMounted(async () => {
     try {
       const parent = (await requestDetail(renewId)).data
       form.leaveTypeId = parent.leaveTypeId
+      prefillRenewStart(parent.endTime)
     } catch (e) {
       ElMessage.warning('原请假单信息读取失败，请手动选择')
     }
@@ -401,6 +431,15 @@ onMounted(async () => {
     form.offCampus = detail.offCampus || 'NO'
     form.destination = detail.destination || ''
     form.reason = detail.reason || ''
+    returnTarget.value = Number(detail.returnTargetLevel) || 0
+    // 退回意见在审批步骤里：取最近一条 RETURN 的 comment
+    try {
+      const steps = (await requestSteps(resubmitId)).data || []
+      const lastReturn = [...steps].reverse().find((s) => s.action === 'RETURN')
+      if (lastReturn?.comment) returnComment.value = lastReturn.comment
+    } catch (e) {
+      // 步骤读取失败不影响填写，提示语仍会说明将从第 1 级重审
+    }
   }
   dirty.value = false
 })

@@ -30,7 +30,7 @@
                         placeholder="选择日期" style="width:150px" @change="reload" />
         <el-button @click="resetFilters"><el-icon><RefreshLeft /></el-icon>重置</el-button>
         <div class="filterbar__spacer" />
-        <span class="filterbar__count"><b>{{ roomItems.length }}</b> 个房间</span>
+        <span class="filterbar__count"><b>{{ displayRooms.length }}</b> 个房间</span>
       </div>
 
       <MetricStrip :items="metrics" :columns="3" />
@@ -39,6 +39,9 @@
         <header class="panel__head">
           <div>
             <div class="panel__title">房间名册</div>
+            <div class="panel__desc">
+              状态口径：按所选日期判断，无有效请假记录显示为「在寝」；本页不记录查寝点名时点，需现场核实
+            </div>
           </div>
         </header>
 
@@ -47,20 +50,28 @@
             <el-button type="primary" plain @click="reload">重新加载</el-button>
           </EmptyState>
           <EmptyState
-            v-else-if="!loading && !roomItems.length"
+            v-else-if="!loading && !displayRooms.length && keyword"
+            icon="Search"
+            title="没有匹配的住宿学生"
+            desc="当前房间范围内没有姓名或学号匹配的学生，可清空关键字或放宽房间筛选。"
+          >
+            <el-button plain @click="keyword = ''; reload()">清空关键字</el-button>
+          </EmptyState>
+          <EmptyState
+            v-else-if="!loading && !displayRooms.length"
             icon="House"
             title="当前条件下无房间或住宿学生"
             desc="试着放宽区域、楼栋、楼层或房间筛选。"
           />
 
-          <article v-for="room in roomItems" :key="room.roomId" class="room">
+          <article v-for="room in displayRooms" :key="room.roomId" class="room">
             <header class="room__head">
               <div class="room__name">
                 <span class="room__no">{{ room.building }} {{ room.roomNo }}</span>
                 <span class="room__loc">{{ room.area }} · {{ room.floorNo }} 层</span>
               </div>
-              <span class="room__status" :class="{ 'is-warning': room.onLeaveCount > 0 }">
-                {{ room.onLeaveCount > 0 ? room.onLeaveCount + ' 人请假' : '无请假记录' }}
+              <span class="room__status" :class="room.onLeaveCount > 0 ? 'is-warning' : 'is-success'">
+                {{ room.onLeaveCount > 0 ? room.onLeaveCount + ' 人请假' : '本室无请假记录' }}
               </span>
             </header>
 
@@ -86,8 +97,9 @@
                     </template>
                   </div>
                 </div>
-                <span class="occ-status" :class="{ 'is-warning': o.onLeave }">
-                  {{ o.onLeave ? '请假' : '无请假记录' }}
+                <!-- 查寝看的是“人在不在寝”：无请假记录按在寝显示，但注明是推算口径 -->
+                <span class="occ-status" :class="o.onLeave ? 'is-warning' : 'is-success'">
+                  {{ o.onLeave ? '请假' : '在寝' }}
                 </span>
               </div>
             </div>
@@ -150,8 +162,15 @@ const rooms = computed(() => {
 
 const occupants = computed(() => roomItems.value.reduce((n, r) => n + (r.occupants?.length || 0), 0))
 
+/**
+ * 展示用房间列表：丢掉没有住宿学生的空房间。
+ * 之前按房号 + 关键字筛选无匹配时，101 仍会以“无请假记录 / 0 人”的空房间留在页面上，
+ * 看起来像“这间房没人请假”，实际是“没有任何符合条件的住宿学生”。
+ */
+const displayRooms = computed(() => roomItems.value.filter((r) => (r.occupants?.length || 0) > 0))
+
 const metrics = computed(() => [
-  { key: 'rooms', label: '房间数', value: roomItems.value.length, tone: 'brand' },
+  { key: 'rooms', label: '房间数', value: displayRooms.value.length, tone: 'brand' },
   { key: 'onLeave', label: '当天请假', value: onLeaveCount.value, unit: '人', tone: 'warning' },
   { key: 'occupants', label: '在册住宿', value: occupants.value, unit: '人', tone: 'success' }
 ])

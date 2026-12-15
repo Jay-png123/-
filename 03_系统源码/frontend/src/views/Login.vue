@@ -112,13 +112,13 @@ const demo = import.meta.env.DEV
   ? {
       password: '12345678',
       accounts: [
-        { label: '学生', username: '2024001001' },
-        { label: '学生（2班）', username: '2024001002' },
-        { label: '辅导员', username: 'teacher1' },
+        { label: '学生', username: '2024000001' },
+        { label: '学生（2班）', username: '2024000002' },
+        { label: '辅导员', username: 'counselor1' },
         { label: '学院领导', username: 'leader1' },
         { label: '院长', username: 'dean1' },
         { label: '党政联席会', username: 'committee1' },
-        { label: '任课教师', username: 'teacher3' },
+        { label: '任课教师', username: 'teacher1' },
         { label: '查寝人员', username: 'dorm1' },
         { label: '考勤人员', username: 'attendance1' },
         { label: '学院管理', username: 'manager1' },

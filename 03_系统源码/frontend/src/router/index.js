@@ -55,11 +55,14 @@ router.beforeEach((to) => {
   const raw = localStorage.getItem('user')
   const me = raw ? JSON.parse(raw) : null
   if (me?.mustChangePassword && to.path !== '/profile') return '/profile'
-  // 客户端按路由 meta.roles 做访问限制；服务端仍独立鉴权，前端隐藏/拦截不能替代后端授权
+  // 客户端按路由 meta.roles 做访问限制；服务端仍独立鉴权，前端隐藏/拦截不能替代后端授权。
+  // 无权限时带上被拒路由回到工作台，由工作台给出明确提示，避免“地址变了但没有任何解释”。
   const roles = to.meta?.roles
   if (roles && roles.length) {
     const store = useUserStore()
-    if (!roles.includes(store.role)) return '/dashboard'
+    if (!roles.includes(store.role)) {
+      return { path: '/dashboard', query: { denied: to.fullPath } }
+    }
   }
   return true
 })

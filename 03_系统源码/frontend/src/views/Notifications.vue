@@ -63,7 +63,7 @@
             <div class="row-item__main">
               <div class="row-item__title">
                 {{ n.title }}
-                <span class="notice-type">{{ TYPE_LABELS[n.type] || n.type }}</span>
+                <span class="notice-type">{{ typeLabel(n.type) }}</span>
               </div>
               <div v-if="n.content" class="notice-content">{{ n.content }}</div>
             </div>
@@ -101,14 +101,18 @@ const TYPE_LABELS = {
   LEAVE_SUBMIT: '请假提交',
   LEAVE_RESUBMIT: '重新提交',
   LEAVE_APPROVE: '审批通过',
+  LEAVE_REJECT: '审批驳回',
   LEAVE_RENEW_EXTEND: '续假批准',
   LEAVE_REVOKE: '申请撤销',
   LEAVE_ARCHIVE: '申请归档',
+  LEAVE_AUTO_FINISH: '自动办结',
   CHECKIN_STUDENT_CONFIRMED: '返校确认',
   CHECKIN_COMPLETED: '销假完成',
   CHECKIN_FOLLOW_UP: '跟进提醒',
   CHECKIN_OVERDUE: '逾期提醒'
 }
+/** 未知消息类型统一显示中文兜底，不在面向学生的页面暴露原始码。 */
+const typeLabel = (code) => TYPE_LABELS[code] || '系统通知'
 
 const readTabs = [
   { value: 'ALL', label: '全部' },

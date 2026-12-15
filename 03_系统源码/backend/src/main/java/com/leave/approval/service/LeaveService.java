@@ -487,7 +487,25 @@ public class LeaveService {
         LambdaQueryWrapper<LeaveRequest> qw = new LambdaQueryWrapper<LeaveRequest>()
                 .eq(LeaveRequest::getStudentId, me.getId());
         if (status != null && !status.isBlank()) {
-            qw.eq(LeaveRequest::getStatus, status);
+            // “已批准”在个人中心汇总里同时包含 APPROVED 与 ON_LEAVE（未开始 + 休假中），
+            // 列表筛选必须用同一口径，否则会出现“汇总 1 条、点进去 0 条”。
+            // 支持逗号分隔多状态，便于前端一次性传入 APPROVED,ON_LEAVE。
+            List<String> statuses = new ArrayList<>();
+            for (String part : status.split(",")) {
+                String code = part.trim();
+                if (code.isEmpty() || statuses.contains(code)) {
+                    continue;
+                }
+                statuses.add(code);
+                if ("APPROVED".equals(code)) {
+                    statuses.add("ON_LEAVE");
+                }
+            }
+            if (statuses.size() == 1) {
+                qw.eq(LeaveRequest::getStatus, statuses.get(0));
+            } else if (!statuses.isEmpty()) {
+                qw.in(LeaveRequest::getStatus, statuses);
+            }
         }
         if (typeName != null && !typeName.isBlank()) {
             qw.apply("EXISTS (SELECT 1 FROM leave_request_revision v " +

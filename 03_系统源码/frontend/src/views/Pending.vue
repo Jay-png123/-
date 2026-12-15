@@ -212,6 +212,15 @@
             <el-button :disabled="!!actingAction" @click="selectedAction = ''">取消</el-button>
             <el-button :type="actionTypes[selectedAction]" :loading="!!actingAction" native-type="submit">确认{{ actionLabels[selectedAction] }}</el-button>
           </div>
+          <!-- 动作后果写在按钮旁边：驳回是终态、退回可再生效、通过进入下一级 -->
+          <p class="action-tip" :class="`is-${selectedAction.toLowerCase()}`">
+            <el-icon><InfoFilled /></el-icon>
+            <span v-if="selectedAction === 'REJECT'">驳回是终态：申请立即结束，学生不能再次提交，需要重新发起申请。</span>
+            <span v-else-if="selectedAction === 'RETURN'">
+              退回补充：学生修改后可重新提交；{{ returnTarget > 0 ? `重提后从第 ${returnTarget} 级继续审批` : '重提后从第 1 级重新审批' }}。
+            </span>
+            <span v-else>通过本级：转入下一级审批人；本级已是末级时，申请状态变为已批准。</span>
+          </p>
         </el-form>
       </footer>
     </template>
@@ -230,7 +239,7 @@
 <script setup>
 import { ref, computed, onMounted, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { pendingRequests, requestDetail, requestSteps, approveRequest,
   listAttachments, fetchAttachmentBlob, previewAttachmentBlob, similarRequests } from '../api/leave'
 import { fmtTime, roleLabel } from '../utils/format'
@@ -336,8 +345,18 @@ async function load() {
   loading.value = true
   error.value = false
   try {
-    const res = await pendingRequests({ page: 1, pageSize: 20 })
-    list.value = res.data?.items || []
+    // 后端单页最多 100 条；这里按 total 逐页拉全，避免“第 21 条待办没有入口”。
+    const all = []
+    let page = 1
+    for (;;) {
+      const res = await pendingRequests({ page, pageSize: 100 })
+      const items = res.data?.items || []
+      const total = Number(res.data?.total || 0)
+      all.push(...items)
+      if (!items.length || all.length >= total || page >= 30) break
+      page += 1
+    }
+    list.value = all
   } catch (e) {
     error.value = true
   } finally {
@@ -448,6 +467,18 @@ async function onApprove() {
   if (action !== 'APPROVE' && !comment.value.trim()) {
     ElMessage.warning('请填写审批意见')
     return
+  }
+  // 驳回是终态：多一次确认，避免与“退回补充（可重提）”误选
+  if (action === 'REJECT') {
+    try {
+      await ElMessageBox.confirm(
+        '驳回后申请立即结束，学生不能再次提交，只能重新发起新申请。确定驳回吗？',
+        '确认驳回（终态）',
+        { type: 'warning', confirmButtonText: '确认驳回', cancelButtonText: '取消' }
+      )
+    } catch (e) {
+      return
+    }
   }
   actingAction.value = action
   const id = currentId.value
@@ -585,6 +616,24 @@ async function onApprove() {
 .comment-row :deep(.el-textarea__inner) { background: var(--bg-subtle); }
 .foot-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .foot-hint { margin-right: auto; font-size: 12.5px; color: var(--ink-400); }
+
+/* 动作后果提示：驳回=终态、退回=可重提、通过=进入下一级 */
+.action-tip {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  background: var(--bg-subtle);
+  color: var(--ink-600);
+}
+.action-tip .el-icon { margin-top: 2px; flex: none; }
+.action-tip.is-reject { background: var(--danger-soft); color: var(--danger); }
+.action-tip.is-return { background: var(--warning-soft); color: var(--warning); }
+.action-tip.is-approve { background: var(--brand-50); color: var(--brand-700); }
 
 .preview-frame { width: 100%; height: 60vh; border: 0; }
 .preview-image { max-width: 100%; max-height: 60vh; display: block; margin: 0 auto; }

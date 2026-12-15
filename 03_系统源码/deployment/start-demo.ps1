@@ -5,11 +5,12 @@
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -ResetData    # 重建演示库（答辩/截图前用）
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -ResetData -Seed mid  # 重建为中等规模演示数据
+#   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -ResetData -Seed mass # 重建为大规模演示数据（默认）
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -NoFrontend   # 只起后端
 #   powershell -ExecutionPolicy Bypass -File .\start-demo.ps1 -DbPassword 123456  # 非交互传入数据库口令
 #   powershell -ExecutionPolicy Bypass -File .\stop-demo.ps1                # 停止
 #
-# 参数：-ResetData 重建演示库；-Seed 种子规模（默认 mid=中等规模虚构学校；demo=最小种子，仅快速冒烟）；
+# 参数：-ResetData 重建演示库；-Seed 种子规模（默认 mass=1000 学生/34 班；mid=中等；demo=最小）；
 #       -SkipBuild 跳过 mvn package；-NoFrontend 不启前端；
 #       -DbPassword 本机 MySQL root 口令（不传则交互输入）；-MysqlExe 指定 mysql 客户端
 # ============================================================================
@@ -17,8 +18,8 @@ param(
     [switch]$ResetData,
     [switch]$SkipBuild,
     [switch]$NoFrontend,
-    [ValidateSet('demo', 'mid')]
-    [string]$Seed = 'mid',
+    [ValidateSet('demo', 'mid', 'mass')]
+    [string]$Seed = 'mass',
     [string]$DbPassword,
     [string]$MysqlExe = ''
 )
@@ -30,8 +31,9 @@ $repoRoot = Split-Path $srcDir -Parent
 $backendDir = Join-Path $srcDir 'backend'
 $frontendDir = Join-Path $srcDir 'frontend'
 $dbDir = Join-Path $srcDir 'database'
-# 种子二选一：mid=中等规模虚构学校（默认，96 学生/18 教职工/16 间宿舍）；demo=最小种子（仅快速冒烟，需显式 -Seed demo）
-$seedFile = if ($Seed -eq 'mid') { 'seed_mid_v1.sql' } else { 'seed_demo_v1.sql' }
+# 种子三选一：mass=大规模虚构学校（默认，1000 学生/34 班/1500 申请，配套完整审批链）；
+#             mid=中等规模（96 学生/8 班/16 间宿舍）；demo=最小种子（仅快速冒烟，需显式 -Seed demo）
+$seedFile = if ($Seed -eq 'mass') { 'seed_mass_v1.sql' } elseif ($Seed -eq 'mid') { 'seed_mid_v1.sql' } else { 'seed_demo_v1.sql' }
 $seedPath = Join-Path $dbDir $seedFile
 if (-not (Test-Path $seedPath)) { throw "未找到种子文件：$seedPath" }
 $jar = Join-Path $backendDir 'target\leave-approval-backend-0.1.0.jar'
@@ -206,20 +208,26 @@ if (-not $NoFrontend) {
 
 Step '演示账号（默认密码均为 12345678，均为虚构数据）'
 Write-Host @'
-  学生    2024001001 / 2024001002 / 2024002003（学号即账号）
-  辅导员  teacher1（软件工程2401班） / teacher2（2402班）
-  院领导  leader1（4-7 天逐级审批） / dean1（8-14 天逐级审批） / committee1（15-42 天逐级审批）
-  任课教师 teacher3（我的课程，按课表看请假学生）
-  查寝人员 dorm1（按楼栋房间看在寝情况）
-  考勤人员 attendance1（按班级看批准状态与有效时间）
-  学院管理 manager1（按授权学院看统计与导出）
-  管理员  admin1（归档、账号与授权、假别、规则、统计导出、审计）
+  学生     2024000001 ~ 2024001000（学号即账号；2024000004 有通知与在假记录）
+  辅导员   counselor1 ~ counselor34（counselor1 = 1 班）
+  院领导   leader1（信息工程学院）/ leader2（外国语学院）
+  院长     dean1 / dean2；党政联席会 committee1（两个学院）
+  任课教师 teacher1 ~ teacher6（我的课程，按课表看请假学生）
+  查寝人员 dorm1（A 区 10/11 栋）/ dorm2（B 区 12/13 栋）
+  考勤人员 attendance1（信息工程学院）/ attendance2（外国语学院）
+  学院管理 manager1 / manager2（按授权学院看统计与导出）
+  管理员   admin1（归档、账号与授权、假别、规则、统计导出、审计）
 '@ -ForegroundColor Gray
 
-if ($Seed -eq 'mid') {
+if ($Seed -eq 'mass') {
+    Write-Host @'
+  本次使用大规模种子：2 学院 / 4 专业 / 34 班 / 1000 学生 / 52 教职工 / 102 门课 / 172 间宿舍 / 1500 条申请。
+  演示库已按“每条待审申请都有当前审批节点”的规则生成，可逐级体验四级审批。
+'@ -ForegroundColor DarkGray
+} elseif ($Seed -eq 'mid') {
     Write-Host @'
   本次使用中等规模种子：2 学院 / 8 班 / 96 学生 / 18 教职工 / 24 课程 / 16 间宿舍（每间 6 人）。
-  除上面固定账号外，其余学生账号为学号（2024001xxx 起），密文口令同为 12345678。
+  学生账号为学号（2024001xxx 起），密文口令同为 12345678。
 '@ -ForegroundColor DarkGray
 }
 

@@ -2,6 +2,8 @@
   <div class="page-enter">
     <PageHeader title="系统管理" />
 
+    <div class="narrow-hint">窄屏下页签和表格可左右滑动查看；「归档」「授权」等操作在当前表格的最右侧。</div>
+
     <el-tabs v-model="tab" class="admin-tabs" @tab-change="onTabChange">
       <!-- 待归档 -->
       <el-tab-pane label="待归档" name="archivable">
@@ -167,7 +169,9 @@
                   <div class="panel__title">按状态</div>
                 </header>
                 <el-table :data="stats.byStatus" size="small">
-                  <el-table-column prop="name" label="状态" />
+                  <el-table-column label="状态">
+                    <template #default="{ row }">{{ statusName(row.name) }}</template>
+                  </el-table-column>
                   <el-table-column prop="count" label="数量" width="80" align="right" />
                 </el-table>
               </section>
@@ -215,8 +219,16 @@
             <el-table-column label="时间" width="160">
               <template #default="{ row }">{{ fmtTime(row.occurredAt) }}</template>
             </el-table-column>
-            <el-table-column label="操作人角色" width="130">
-              <template #default="{ row }">{{ roleLabel(row.operatorRoleCode) }}</template>
+            <el-table-column label="操作人" min-width="180">
+              <template #default="{ row }">
+                <div class="audit-op">
+                  <span class="audit-op__name">{{ row.operatorName || row.operatorUsername || (row.operatorId ? 'ID ' + row.operatorId : '—') }}</span>
+                  <span class="audit-op__meta">
+                    <template v-if="row.operatorUsername && row.operatorName">{{ row.operatorUsername }} · </template>
+                    {{ roleLabel(row.operatorRoleCode) }}
+                  </span>
+                </div>
+              </template>
             </el-table-column>
             <el-table-column label="动作" width="200" show-overflow-tooltip>
               <template #default="{ row }">{{ auditActionLabel(row.actionCode) }}</template>
@@ -303,6 +315,7 @@ import {
 } from '../api/admin'
 import { archiveRequest } from '../api/leave'
 import { ROLE_LABELS, fmtTime, roleLabel } from '../utils/format'
+import { requestStatusLabel } from '../utils/leaveStatus'
 import { saveBlob } from '../utils/download'
 import { formatLeaveRange } from '../utils/periodSlots'
 import { formatDays } from '../utils/leaveDays'
@@ -317,6 +330,9 @@ const userKeyword = ref('')
 const range = ref([])
 
 function slotText(row) { return formatLeaveRange(row) }
+
+/** 统计页按状态分组返回原始状态码，展示统一走状态字典，避免页面出现 ON_LEAVE 之类的英文码。 */
+const statusName = (code) => requestStatusLabel(code)
 
 const archivable = reactive({ items: [], page: 1, pageSize: 10, total: 0 })
 const archivableError = ref(false)
@@ -348,6 +364,7 @@ const AUDIT_ACTION_LABELS = {
   LEAVE_SUBMIT: '提交请假',
   LEAVE_RESUBMIT: '修改后重提',
   LEAVE_APPROVE: '审批处理',
+  LEAVE_APPROVE_: '审批处理',
   LEAVE_APPROVE_APPROVE: '审批通过',
   LEAVE_APPROVE_REJECT: '审批驳回',
   LEAVE_APPROVE_RETURN: '退回补充',
@@ -355,13 +372,23 @@ const AUDIT_ACTION_LABELS = {
   LEAVE_REVOKE: '撤销申请',
   LEAVE_ARCHIVE: '归档',
   LEAVE_EXPORT: '导出统计',
+  LEAVE_AUTO_FINISH: '自动办结',
   CHECKIN_: '返校销假',
   CHECKIN_STUDENT_CONFIRMED: '学生确认返校',
   CHECKIN_COUNSELOR_VERIFIED: '辅导员核验通过',
   CHECKIN_FOLLOW_UP: '销假跟进',
+  CHECKIN_ON_BEHALF: '代登记返校',
+  CHECKIN_OVERDUE_REVIEW: '逾期销假核实',
   ATTACHMENT_: '附件访问',
   ATTACHMENT_UPLOAD: '上传附件',
-  ATTACHMENT_DOWNLOAD: '下载附件'
+  ATTACHMENT_DOWNLOAD: '下载附件',
+  SCOPE_CLASS_VIEW: '查看班级信息',
+  SCOPE_STUDENT_VIEW: '查看学生明细',
+  SCOPE_MONTH_VIEW: '查看月度台账',
+  REASON_SIMILAR_VIEW: '查看相似申请',
+  DORM_ROSTER_VIEW: '查调查寝名册',
+  STATS_ACCESS: '访问统计',
+  STATS_STUDENT_VIEW: '查看统计学生明细'
 }
 const auditActionLabel = (code) => AUDIT_ACTION_LABELS[code] || code || '—'
 
@@ -484,6 +511,19 @@ async function onEnabledChange(row, value) {
 }
 
 async function onRoleChange(row, roleCode) {
+  if (!roleCode || roleCode === row.roles?.[0]) return
+  const from = roleLabel(row.roles?.[0])
+  const to = roleLabel(roleCode)
+  try {
+    // 角色变更会立刻改变该账号能看到的范围与可执行的动作，需二次确认
+    await ElMessageBox.confirm(
+      `将「${row.realName || row.username}」的角色由 ${from} 改为 ${to}？变更立即生效，原有数据范围可能需要重新设置。`,
+      '确认变更角色',
+      { type: 'warning', confirmButtonText: '确认变更', cancelButtonText: '取消' }
+    )
+  } catch (e) {
+    return
+  }
   await changeUserRole(row.id, roleCode)
   ElMessage.success('角色已更新')
   loadUsers()
@@ -600,4 +640,29 @@ async function loadActionsSafe() {
 @media (max-width: 1100px) {
   .stat-grid { grid-template-columns: 1fr; }
 }
+
+/* 窄屏：页签与表格都可能超出可视宽度，必须给出可滑动的容器和文字提示，
+   否则“统计/审计日志”页签和“归档”操作列会像消失一样。 */
+.narrow-hint {
+  display: none;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--brand-50);
+  color: var(--brand-700);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+@media (max-width: 768px) {
+  .narrow-hint { display: block; }
+  .admin-tabs :deep(.el-tabs__nav-scroll) { overflow-x: auto; }
+  .admin-tabs :deep(.el-tabs__nav) { white-space: nowrap; }
+  .admin-tabs :deep(.el-table .el-scrollbar__wrap) { overflow-x: auto; }
+  .admin-tabs :deep(.el-table__body-wrapper) { overflow-x: auto; }
+  .admin-tabs :deep(.el-table__fixed-right) { box-shadow: -6px 0 12px rgba(15, 23, 42, .08); }
+}
+
+.audit-op { display: flex; flex-direction: column; line-height: 1.35; }
+.audit-op__name { font-size: 13.5px; font-weight: 600; color: var(--ink-800); }
+.audit-op__meta { font-size: 12px; color: var(--ink-400); }
 </style>

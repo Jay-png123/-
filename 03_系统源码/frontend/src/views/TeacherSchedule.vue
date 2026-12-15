@@ -170,12 +170,22 @@ const conflictIds = computed(() => {
   return set
 })
 
-/** 与某门课同时段冲突的其他课程名，用于提示文案。 */
+/**
+ * 与某门课同时段冲突的其他课程：按“课程 + 教学班”去重后展示，
+ * 最多列 2 个，其余汇总成“等 N 个教学班”，避免同一门课名重复一串看不出冲突对象。
+ */
 function conflictWith(c) {
-  return courses.value
-    .filter((o) => o.courseId !== c.courseId && sameSlot(c, o))
-    .map((o) => o.name)
-    .join('、')
+  const uniq = new Map()
+  for (const o of courses.value) {
+    if (o.courseId === c.courseId || !sameSlot(c, o)) continue
+    uniq.set(`${o.name}|${o.className || ''}|${o.code || ''}`, o)
+  }
+  const list = [...uniq.values()]
+  if (!list.length) return ''
+  const shown = list.slice(0, 2).map((o) => (o.className ? `${o.name}（${o.className}）` : o.name))
+  return list.length > shown.length
+    ? `${shown.join('、')} 等 ${list.length} 个教学班`
+    : shown.join('、')
 }
 
 function slotText(row) { return formatLeaveRange(row) }

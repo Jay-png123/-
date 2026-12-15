@@ -43,6 +43,9 @@
           <p class="ui-empty__desc">网络或服务异常，请稍后重试。</p>
           <el-button type="primary" plain @click="load">重新加载</el-button>
         </div>
+        <EmptyState v-else-if="hasFilter" icon="Filter" title="没有符合条件的记录" :desc="filterHint">
+          <el-button plain @click="resetFilters">清除筛选</el-button>
+        </EmptyState>
         <EmptyState v-else icon="DocumentAdd" title="还没有请假记录">
           <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
         </EmptyState>
@@ -88,7 +91,17 @@
 
     <!-- 小屏用卡片列表替代横向滚动的表格 -->
     <div class="mobile-cards">
-      <article v-for="row in filteredList" :key="row.id" class="mobile-card" @click="openDetail(row)">
+      <article
+        v-for="row in filteredList"
+        :key="row.id"
+        class="mobile-card"
+        role="button"
+        tabindex="0"
+        :aria-label="`${row.requestNo} ${row.typeName} ${statusLabel(row.status)}`"
+        @click="openDetail(row)"
+        @keydown.enter.prevent="openDetail(row)"
+        @keydown.space.prevent="openDetail(row)"
+      >
         <div class="mc-head">
           <span class="mc-type">{{ row.typeName }}</span>
           <StatusTag :status="row.status" size="small" />
@@ -100,7 +113,10 @@
           <span class="mc-more">查看详情<el-icon><ArrowRight /></el-icon></span>
         </div>
       </article>
-      <EmptyState v-if="!loading && !filteredList.length" icon="DocumentAdd" title="还没有请假记录">
+      <EmptyState v-if="!loading && !filteredList.length && hasFilter" icon="Filter" title="没有符合条件的记录" :desc="filterHint">
+        <el-button plain @click="resetFilters">清除筛选</el-button>
+      </EmptyState>
+      <EmptyState v-else-if="!loading && !filteredList.length" icon="DocumentAdd" title="还没有请假记录">
         <el-button type="primary" @click="router.push('/apply')">新建请假</el-button>
       </EmptyState>
     </div>
@@ -292,6 +308,19 @@ function pickStatus(value) {
 
 /** 筛选已下推到服务端，列表即服务端过滤结果。 */
 const filteredList = computed(() => list.value)
+
+/** 是否处于筛选状态：用于区分“本来就没有记录”和“当前筛选没有结果”。 */
+const hasFilter = computed(() => Boolean(statusFilter.value || typeFilter.value))
+
+/** 空态里回显当前筛选条件，避免学生以为记录丢失。 */
+const filterHint = computed(() => {
+  const parts = []
+  if (statusFilter.value) {
+    parts.push(`状态「${statusOptions.find((s) => s.value === statusFilter.value)?.label || statusFilter.value}」`)
+  }
+  if (typeFilter.value) parts.push(`假别「${typeFilter.value}」`)
+  return parts.length ? `当前筛选：${parts.join('，')}。可切换上方状态或清除筛选查看全部记录。` : '可清除筛选查看全部记录。'
+})
 
 /** 清空筛选条件并回到第一页重新拉取。 */
 function resetFilters() {

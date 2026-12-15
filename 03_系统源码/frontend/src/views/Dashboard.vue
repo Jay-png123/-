@@ -1,5 +1,14 @@
 <template>
   <div class="page-enter">
+    <el-alert
+      v-if="deniedPath"
+      class="denied-alert"
+      type="warning"
+      show-icon
+      title="当前角色无权访问该页面，已返回工作台"
+      :description="`被拦截的地址：${deniedPath}。请从左侧菜单进入本角色可用的功能。`"
+      @close="dismissDenied"
+    />
     <PageHeader
       :eyebrow="isStudent ? '学生工作台' : '工作台'"
       :title="greeting + '，' + (user?.realName || '同学')"
@@ -132,7 +141,38 @@
       <div class="stack">
         <MetricStrip v-if="overviewCards.length" :items="overviewCards" :columns="Math.min(overviewCards.length, 4)" class="rise" />
 
-        <section class="panel rise" style="--i: 1">
+        <!-- 非审批岗位：先回答“我负责什么、从哪里开始”，避免首屏只有一句“暂无办理记录” -->
+        <section v-if="roleEntries.length" class="panel rise" style="--i: 0">
+          <header class="panel__head">
+            <span class="ui-icon-badge is-brand"><el-icon><Grid /></el-icon></span>
+            <div>
+              <div class="panel__title">我的岗位</div>
+            </div>
+          </header>
+          <div class="rows">
+            <article
+              v-for="entry in roleEntries"
+              :key="entry.to"
+              class="row-item is-hoverable"
+              role="button"
+              tabindex="0"
+              @click="router.push(entry.to)"
+              @keydown.enter="router.push(entry.to)"
+              @keydown.space.prevent="router.push(entry.to)"
+            >
+              <span class="row-icon is-brand"><el-icon><component :is="entry.icon" /></el-icon></span>
+              <div class="row-item__main">
+                <div class="row-item__title">{{ entry.label }}</div>
+                <div class="row-item__meta"><span>{{ entry.desc }}</span></div>
+              </div>
+              <div class="row-item__side">
+                <el-button link type="primary">进入<el-icon class="btn-arrow"><ArrowRight /></el-icon></el-button>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section v-if="isApprover" class="panel rise" style="--i: 1">
           <header class="panel__head">
             <div>
               <div class="panel__title">最近办理</div>
@@ -198,7 +238,7 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '../store/user'
 import { checkInRequest, myRequests, mySummary, handledRequests } from '../api/leave'
@@ -214,7 +254,15 @@ import RequestNo from '../components/RequestNo.vue'
 
 const store = useUserStore()
 const router = useRouter()
+const route = useRoute()
 const user = computed(() => store.user)
+
+/** 被路由守卫拦截的地址：用于在工作台给出无权限提示，而不是静默跳转。 */
+const deniedPath = computed(() => (typeof route.query.denied === 'string' ? route.query.denied : ''))
+
+function dismissDenied() {
+  router.replace({ path: '/dashboard' })
+}
 
 const isStudent = computed(() => store.role === 'STUDENT')
 const isCounselor = computed(() => store.role === 'COUNSELOR')
@@ -302,6 +350,41 @@ const overviewCards = computed(() => {
     cards.push({ key: 'archivable', label: '待归档', value: badges.value.archivable, to: '/admin', tone: 'success' })
   }
   return cards
+})
+
+/**
+ * 岗位入口：每个非学生角色都能在首屏看到“我负责什么、从哪里开始”。
+ * 只写入口与职责，不编造数字；需要计数时用 badges 里真实存在的项目。
+ */
+const roleEntries = computed(() => {
+  const entries = []
+  if (isDorm.value) {
+    entries.push({ label: '查寝名单', icon: 'HomeFilled', to: '/dorm',
+      desc: '按区域 → 楼栋 → 楼层 → 房间查看学生在寝 / 请假状态' })
+  }
+  if (isAttendance.value) {
+    entries.push({ label: '考勤查询', icon: 'Calendar', to: '/attendance',
+      desc: '学院 → 专业 → 班级 → 学生四级下钻，查看批复状态与月度台账' })
+  }
+  if (isManager.value) {
+    entries.push({ label: '学院统计', icon: 'DataAnalysis', to: '/manager-stats',
+      desc: '本授权学院的统计、重点关注学生与台账导出' })
+  }
+  if (isLecturer.value) {
+    entries.push({ label: '我的课程', icon: 'Tickets', to: '/teacher-schedule',
+      desc: '按课表查看当天请假学生与节次冲突' })
+  }
+  if (isAdmin.value) {
+    entries.push({ label: '管理后台', icon: 'Setting', to: '/admin',
+      desc: '待归档、账号与授权、假别、审批规则、统计与审计日志' })
+  }
+  if (isCounselor.value) {
+    entries.push({ label: '销假核验', icon: 'CircleCheck', to: '/check-in-pending',
+      desc: '核验学生返校确认，处理逾期未销假' })
+    entries.push({ label: '班级名册', icon: 'User', to: '/scope-board',
+      desc: '查看本班学生当日请假状态' })
+  }
+  return entries
 })
 
 // ---------- 时间比较 ----------
@@ -470,6 +553,7 @@ async function submitCheckIn() {
 <style scoped>
 .btn-arrow { margin-left: 4px; }
 .sep { color: var(--ink-300); }
+.denied-alert { margin-bottom: 16px; }
 
 .count-pill {
   margin-left: auto;

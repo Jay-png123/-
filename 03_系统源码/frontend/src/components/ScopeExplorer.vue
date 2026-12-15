@@ -13,11 +13,11 @@
     <section class="panel roster__panel">
       <!-- 工具栏：常用操作集中一处；状态/搜索为主行，组织范围收进第二行 -->
       <div class="filterbar roster__filterbar">
-        <el-segmented v-model="statusFilter" :options="statusOptions" class="roster__seg" />
-        <el-input v-model="keyword" class="roster__search" placeholder="搜索姓名 / 学号 / 班级" clearable>
+        <el-segmented v-if="!isMajorLevel" v-model="statusFilter" :options="statusOptions" class="roster__seg" />
+        <el-input v-if="!isMajorLevel" v-model="keyword" class="roster__search" placeholder="搜索姓名 / 学号 / 班级" clearable>
           <template #prefix><el-icon><Search /></el-icon></template>
         </el-input>
-        <span v-if="filtering" class="roster__hit">命中 <b>{{ matchedCount }}</b> 人</span>
+        <span v-if="filtering && !isMajorLevel" class="roster__hit">命中 <b>{{ matchedCount }}</b> 人</span>
         <span class="filterbar__spacer" />
         <el-date-picker v-model="localDate" type="date" value-format="YYYY-MM-DD"
                         placeholder="统计日期" style="width: 150px" @change="onDateChange" />
@@ -48,6 +48,7 @@
           <el-option v-for="m in majorOptions" :key="m.value" :label="m.label" :value="m.orgId" />
         </el-select>
         <el-select
+          v-if="!isMajorLevel"
           v-model="selectedClass"
           class="roster__sel roster__sel--class"
           placeholder="全部班级"
@@ -82,13 +83,38 @@
         <template v-else>
           <span class="scope-line__tag">职责范围</span>
           <span class="scope-line__text">{{ scopeText }}</span>
+          <span v-if="isMajorLevel" class="scope-line__hint">
+            本岗位层级止于专业：名册只提供专业汇总，不展示学生个人请假明细
+          </span>
         </template>
         <span class="scope-line__spacer" />
         <el-button link type="primary" :loading="loading" @click="load">刷新</el-button>
       </div>
 
+      <!-- 学院分管领导：止于专业的汇总表，不下发学生个人请假明细 -->
+      <el-table
+        v-if="isMajorLevel"
+        :data="visibleMajorRows"
+        v-loading="loading"
+        :max-height="tableHeight"
+        row-key="majorId"
+      >
+        <template #empty>
+          <EmptyState v-if="!loading && loadError" icon="WarningFilled" title="名册加载失败">
+            <el-button @click="load">重试</el-button>
+          </EmptyState>
+          <EmptyState v-else-if="!loading" icon="OfficeBuilding" title="当前范围内没有专业数据" />
+        </template>
+        <el-table-column prop="majorName" label="专业" min-width="220" />
+        <el-table-column prop="classCount" label="班级数" width="100" />
+        <el-table-column prop="studentCount" label="在册学生" width="120" />
+        <el-table-column prop="onLeave" label="当前在假" width="120" />
+        <el-table-column prop="pending" label="审批中学生" width="130" />
+      </el-table>
+
       <!-- 学生平铺列表：一行一人，归属班级单独成列 -->
       <el-table
+        v-else
         :data="visibleRows"
         v-loading="loading"
         :max-height="tableHeight"
@@ -232,9 +258,14 @@ const localDate = ref(props.date || nowInput().slice(0, 10))
 const statusFilter = ref('ALL')
 const keyword = ref('')
 const students = ref([])
+/** 专业级汇总（viewLevel=MAJOR 的岗位使用，例如学院分管领导）。 */
+const majorRows = ref([])
 const orgMeta = ref({ scopeLevel: 'COLLEGE', viewLevel: 'CLASS', colleges: [] })
 const loading = ref(false)
 const loadError = ref(false)
+
+/** 学院分管领导等岗位的最大下钻粒度止于专业：只展示专业汇总，不展示学生个人请假明细。 */
+const isMajorLevel = computed(() => orgMeta.value.viewLevel === 'MAJOR')
 
 /**
  * 焦点：当前列表锁定在哪个组织节点上。
@@ -396,6 +427,13 @@ const classOptions = computed(() => {
   return out
 })
 
+/** 专业级汇总按当前学院/专业筛选后再展示（学院领导只能看到专业粒度）。 */
+const visibleMajorRows = computed(() => {
+  if (!isMajorLevel.value) return majorRows.value
+  const allowed = new Set(majorOptions.value.map((m) => m.orgId))
+  return majorRows.value.filter((r) => allowed.has(r.majorId))
+})
+
 /** 三个下拉当前指向的节点：班级优先，其次专业，最后学院；都没选就是全部。 */
 function currentFocusNode() {
   const cls = classOptions.value.find(k => k.orgId === selectedClass.value)
@@ -484,6 +522,11 @@ const matchedCount = computed(() => (focus.value ? focusFiltered.value.length : 
 
 /** 面包屑右侧的补充说明：当前范围有多大。 */
 const scopeDetail = computed(() => {
+  if (isMajorLevel.value) {
+    const rows = visibleMajorRows.value
+    const total = rows.reduce((n, r) => n + (r.studentCount || 0), 0)
+    return `${rows.length} 个专业 · ${total} 名学生（专业级汇总）`
+  }
   const f = focus.value
   if (!f) return ''
   const parts = [`${focusStudents.value.length} 名学生`]
@@ -531,13 +574,27 @@ const visibleRows = computed(() =>
  * ------------------------------------------------------------------ */
 
 const metrics = computed(() => {
+  if (isMajorLevel.value) {
+    const sum = visibleMajorRows.value.reduce((acc, r) => {
+      acc.total += r.studentCount || 0
+      acc.onLeave += r.onLeave || 0
+      acc.pending += r.pending || 0
+      return acc
+    }, { total: 0, onLeave: 0, pending: 0 })
+    return [
+      { key: 'total', label: '在册学生', value: sum.total, unit: '人', tone: 'neutral', hint: '当前范围内在册人数' },
+      { key: 'onLeave', label: '当前在假', value: sum.onLeave, unit: '人', tone: 'warning', hint: '当日生效的请假' },
+      { key: 'pending', label: '审批中学生', value: sum.pending, unit: '人', tone: 'danger', hint: '处于待审批状态的学生数（非本人待办）' }
+    ]
+  }
   const list = focus.value ? focusStudents.value : students.value
   const onLeave = list.filter((s) => s.leaveStatus === 'ON_LEAVE').length
   const pending = list.filter((s) => s.leaveStatus === 'PENDING').length
   return [
     { key: 'total', label: '在册学生', value: list.length, unit: '人', tone: 'neutral', hint: '当前范围内在册人数' },
     { key: 'onLeave', label: '当前在假', value: onLeave, unit: '人', tone: 'warning', hint: '当日生效的请假' },
-    { key: 'pending', label: '待审批', value: pending, unit: '件', tone: 'danger', hint: '等待分级审批' }
+    // 口径：这里数的是“范围内的学生”，不是“我的待办”；本人待办看审批中心。
+    { key: 'pending', label: '审批中学生', value: pending, unit: '人', tone: 'danger', hint: '范围内处于待审批状态的学生数（非本人待办，本人任务见审批中心）' }
   ]
 })
 
@@ -610,12 +667,14 @@ async function load() {
     if (current !== seq) return
     orgMeta.value = treeRes.data || { scopeLevel: 'COLLEGE', viewLevel: 'CLASS', colleges: [] }
     students.value = studentRes.data?.students || []
+    majorRows.value = studentRes.data?.majors || []
     await autoSelectSingles()
     emit('ready', orgMeta.value)
   } catch (e) {
     if (current === seq) {
       loadError.value = true
       students.value = []
+      majorRows.value = []
       orgMeta.value = { scopeLevel: 'COLLEGE', viewLevel: 'CLASS', colleges: [] }
     }
   } finally {
